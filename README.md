@@ -62,7 +62,7 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - **Cache, Sessão e Locks Distribuídos:** Redis 7 através da biblioteca `go-redis/v9` (incluindo Lua Scripts para rotação de tokens, *rate limit* e *Leader Election* do bot do Telegram).
 - **Segurança e Criptografia:** Hashing de senhas com **Argon2id** (concorrência limitada a 8 derivações simultâneas) em conformidade com recomendações do OWASP, JWTs assinados com HMAC-SHA256 (`iss`/`aud` validados) e Refresh Tokens opacos de 32 bytes.
 - **Migrações:** `golang-migrate` (`migrate/migrate:v4.18.1`) para versionamento estrutural das 18 tabelas no PostgreSQL.
-- **Provedores de Mercado e Dados:** Yahoo Finance API (cotações, autocomplete, histórico 10y, câmbio e índices), Investidor10, Fundamentus, API oficial da B3, Finviz, StockAnalysis, Banco Central do Brasil (BCB), ANBIMA e Brapi.
+- **Provedores de Mercado e Dados:** Yahoo Finance API (cotações, autocomplete, histórico 10y, câmbio e índices), Investidor10, Fundamentus, API oficial da B3, Finviz, StockAnalysis, Banco Central do Brasil (BCB), BrasilAPI (feriados nacionais) e Brapi.
 - **Otimização do `DividendWorker` (Skip Pattern):** O `DividendWorker` delega a conciliação para `dividend.Resolve` (`internal/dividend`): se valor bruto (`< 1e-6`), data de pagamento e tipo forem equivalentes ao registro existente no banco, o `UPDATE` é suprimido, evitando escritas desnecessárias no PostgreSQL.
 - **Concorrência:** Uso de Goroutines e `sync.WaitGroup` para enriquecimento paralelo de carteiras, *auto-backfill* histórico assíncrono e execução coordenada de workers em background.
 
@@ -72,7 +72,7 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - **Cliente HTTP e Sessão:** Wrapper `apiFetch` (`src/lib/api.ts`) com envio automático de credenciais e middleware Next.js utilizando **`jose`** para validação JWT na borda.
 - **Arquitetura Modular de Componentes:** Páginas e views decompostas em subdiretórios especializados (`dashboard/`, `ui/`, `portfolio/analysis/`, `portfolio/daily-report/`, `portfolio/modals/`, `portfolio/transactions/`, `portfolio/treasury/`).
 - **Estilização:** CSS nativo (Glassmorphism e suporte nativo a Tema Claro/Escuro via `ThemeProvider`).
-- **Gráficos:** **Lightweight Charts** (TradingView) para séries temporais de ativos e **Recharts** para gráficos analíticos, distribuição e proventos.
+- **Gráficos:** **Lightweight Charts** (TradingView) para a curva de evolução patrimonial e rentabilidade das carteiras (`PortfolioChart.tsx` em Renda Variável, Renda Fixa e Tesouro Direto) e **Recharts** para comparação com benchmarks, alocação estratégica em pizza, renda passiva e histórico mensal/anual de proventos.
 - **Testes Unitários:** Vitest e React Testing Library.
 - **Testes de Integração/E2E:** Playwright.
 
@@ -104,10 +104,10 @@ O sistema consulta APIs externas e realiza raspagem estruturada de dados (Web Sc
 - **Fundamentos Globais (`internal/market`):** Scraping via regex em `https://finviz.com/quote.ashx?t={symbol}` para extrair EPS (ttm), Book/sh e Dividend %.
 - **Fallback de Proventos US (`internal/dividend`):** Scraping via `goquery` em `stockanalysis.com/stocks/{ticker}/dividend/` e `/etf/{ticker}/dividend/` para `STOCK_US` e `ETF_US`. A Data Com (`CumDate`) é calculada recuando a `ExDivDate` para o dia útil imediatamente anterior (`PreviousBusinessDay`).
 
-### 5. Banco Central (BCB), ANBIMA e Brapi (Renda Fixa, Feriados e Índices)
+### 5. Banco Central (BCB), BrasilAPI (Feriados ANBIMA) e Brapi (Renda Fixa, Feriados e Índices)
 - **BCB (`bcb_client.go` / `bcb_provider.go`):** Séries históricas oficiais de **CDI**, **SELIC** e **IPCA** para rentabilidade de renda fixa e comparação de benchmarks.
 - **Brapi (`brapi_provider.go`):** Provedor primário de séries históricas dos benchmarks **IBOV** e **IFIX** (com fallback automático para Yahoo Finance).
-- **ANBIMA (`anbima_client.go`):** Sincronização da tabela oficial de feriados nacionais (`anbima_holidays`) utilizada nos cálculos de dias úteis (`DU/252`) do Tesouro Direto e na supressão de resumos diários em feriados.
+- **BrasilAPI / Feriados (`anbima_client.go`):** O `AnbimaClient` consulta feriados nacionais via BrasilAPI (`https://brasilapi.com.br/api/feriados/v1/{year}`) e os persiste na tabela `anbima_holidays`, utilizada nos cálculos de dias úteis (`DU/252`) do Tesouro Direto e na supressão de resumos diários em feriados.
 
 ---
 
@@ -185,17 +185,24 @@ A aba **Tesouro Direto** permite exportar e importar integralmente o histórico 
 ## 📊 Arquitetura Global e Modelagem de Dados
 
 ### 1. Diagrama de Blocos de Alto Nível
-Ilustra a orquestração do Docker Compose, proxy reverso Caddy, camada de persistência e integrações externas:
+Ilustra a orquestração do Docker Compose, proxy reverso Caddy, camada de persistência, observabilidade e integrações externas:
 
 ```mermaid
 graph TD
-    Client["Navegador do Usuário"] -->|HTTPS| Caddy["Proxy Reverso Caddy"]
-    Caddy -->|"/api/*"| GoAPI["Backend API em Go"]
+    Client["Navegador do Usuário"] -->|"HTTPS / WSS"| Caddy["Proxy Reverso Caddy"]
+    Caddy -->|"/api/* (REST + WS)"| GoAPI["Backend API em Go"]
     Caddy -->|"/"| NextJS["Frontend Next.js"]
     
     subgraph "Camada de Dados"
         GoAPI -->|"Leitura/Escrita"| PG[("PostgreSQL 16")]
         GoAPI -->|"Sessão, Cache e Locks"| Redis[("Redis 7")]
+    end
+
+    subgraph "Observabilidade"
+        Prometheus["Prometheus"] -->|"Scrape /metrics"| GoAPI
+        Promtail["Promtail"] -->|"Logs Docker"| Loki["Loki"]
+        Grafana["Grafana"] -->|"Métricas e Logs"| Prometheus
+        Grafana -->|"Agregação de Logs"| Loki
     end
     
     subgraph "Integrações Externas"
@@ -205,7 +212,7 @@ graph TD
         GoAPI -->|"Proventos Oficiais BR"| B3["B3 API"]
         GoAPI -->|"Fundamentos Globais"| Finviz["Finviz Scraper"]
         GoAPI -->|"Proventos US (Fallback)"| StockAnalysis["StockAnalysis Scraper"]
-        GoAPI -->|"Taxas, Feriados e Índices"| RFExt["BCB / ANBIMA / Brapi"]
+        GoAPI -->|"Taxas, Feriados e Índices"| RFExt["BCB / BrasilAPI / Brapi"]
         GoAPI -->|"Bot, Alertas e Digest"| Telegram["Telegram Bot API"]
     end
 ```
@@ -343,21 +350,28 @@ sequenceDiagram
     Note over Cliente, DB: "Fluxo de Registro (POST /api/v1/auth/register)"
     Cliente->>Handler: Envia JSON (Nome, Email, Senha)
     Handler->>Service: Register(ctx, name, email, password)
+    Service->>Repo: GetUserByEmail(ctx, email)
+    Repo->>DB: SELECT FROM "user" WHERE email = $1
+    DB-->>Repo: Não encontrado
     Note over Service: Hashing Argon2id (semáforo máx. 8)
     Service->>Repo: CreateUser(ctx, name, email, hash)
     Repo->>DB: INSERT INTO "user"
     DB-->>Repo: Usuário criado
-    Repo-->>Service: OK
+    opt "email == ADMIN_EMAIL"
+        Service->>Repo: UpdateUserRole(ctx, user.ID, "ADMIN")
+    end
     Service-->>Handler: Usuário
     Handler-->>Cliente: Status 201 Created
 
     Note over Cliente, Redis: "Fluxo de Login (POST /api/v1/auth/login)"
     Cliente->>Handler: Envia JSON (Email, Senha)
     Handler->>Service: Login(ctx, email, password)
+    Service->>Redis: loginEmailRateLimitScript (rate_limit:auth:login:email:<sha256>, máx. 5/15m)
     Service->>Repo: GetUserByEmail(ctx, email)
     Repo->>DB: SELECT FROM "user" WHERE email = $1
     DB-->>Repo: Usuário com PasswordHash
     Note over Service: Validação Argon2id (ou dummy hash se inexistente)
+    Service->>Redis: DEL rate_limit:auth:login:email:<sha256>
     Service->>Service: GenerateAccessToken (JWT 15m) + GenerateRefreshToken (32 bytes)
     Service->>Redis: SET refresh_token:<token> (12h) + SADD user_active_tokens:<userID>
     Service-->>Handler: user, accessToken, refreshToken
@@ -370,7 +384,8 @@ sequenceDiagram
     alt "Token em rotated_token:<oldToken> dentro do Grace Period (30s)"
         Redis-->>Service: GRACE_PERIOD + userID + existingNewToken
         Service-->>Handler: userID, existingNewToken
-        Handler-->>Cliente: Atualiza cookies + Status 200 OK
+        Handler->>Service: GetUserByID + GenerateAccessToken(user)
+        Handler-->>Cliente: Atualiza cookies HttpOnly + Status 200 OK
     else "Token em rotated_token fora do Grace Period (Replay Attack)"
         Redis->>Redis: SMEMBERS + DEL user_active_tokens:<userID> e refresh_token:*
         Redis-->>Service: REPLAY_ATTACK
@@ -467,6 +482,11 @@ sequenceDiagram
     else "Taxa Encontrada"
         DB-->>Repo: Taxa de Câmbio (ex: 5.0000)
     end
+
+    opt "Venda ou Saída (SELL / CONVERSION_OUT)"
+        Service->>Repo: GetTransactionsByPortfolioID(ctx, portfolioID, userID)
+        Note over Service: "validateSellQuantity valida saldo cronológico em custódia"
+    end
     
     Note over Service: "Calcula TotalCost = (Qtd * Preço) +/- Fee"
     Service->>Repo: CreateTransaction(ctx, tx)
@@ -474,14 +494,25 @@ sequenceDiagram
     DB-->>Repo: Transação salva
     
     rect rgb(200, 220, 255)
-        Note over Service: "Goroutine de Auto-Cura (timeout 3m)"
+        Note over Service: "Goroutine de Auto-Cura (triggerAssetBackfillAsync, timeout 3m)"
         Service->>Repo: GetDailyPrices(bgCtx, assetID, ultimos_7_dias)
-        alt "Sem histórico recente ou transação antiga"
+        alt "Já possui histórico nos últimos 7 dias"
             Service->>Repo: GetOldestPriceDate(bgCtx, assetID)
-            Service->>Service: BackfillHistoricalPrices ou BackfillGap (até range=10y)
-            Service->>Provider: Busca série histórica de fechamento
+            opt "executedAt < oldestDate"
+                Service->>Service: BackfillGap(bgCtx, ticker, executedAt)
+                Service->>Provider: Busca cotações faltantes
+                Provider-->>Service: Cotações diárias
+                Service->>Repo: SaveDailyPrices
+            end
+        else "Sem histórico nos últimos 7 dias"
+            Service->>Service: BackfillHistoricalPrices(bgCtx, assetID, ticker)
+            Service->>Provider: Busca série histórica (range=10y)
             Provider-->>Service: Cotações diárias
             Service->>Repo: SaveDailyPrices
+        end
+        opt "Ativo USD em carteira BRL"
+            Service->>Repo: Garante ativo USDBRL=X
+            Service->>Service: BackfillHistoricalPrices(bgCtx, usdBrlID, "USDBRL=X")
         end
     end
     
@@ -514,8 +545,9 @@ sequenceDiagram
     end
     
     Service-->>Handler: BulkImportResult (Success, Errors)
-    Handler-->>Cliente: Status 200 OK (ou 206 se houver erros parciais)
+    Handler-->>Cliente: Status 200 OK com BulkImportResult (Success, Errors)
 ```
+*Nota: Em Renda Fixa (`/fixed-income/bulk`) e Tesouro Direto (`/treasury/bulk`), erros parciais retornam status `206 Partial Content`.*
 
 ---
 
@@ -547,17 +579,23 @@ sequenceDiagram
     participant Cliente as "Navegador (Frontend)"
     participant PortfolioHandler as "portfolio.Handler"
     participant PortfolioSvc as "portfolio.Service"
+    participant PortfolioRepo as "portfolio.Repository (PostgreSQL)"
     participant MarketSvc as "market.Service"
-    participant Redis as "Redis (fundamentals:v2:*)"
+    participant Redis as "Redis (quote / fundamentals:v2:*)"
     participant Scraper as "market.Scraper"
     participant Fundamentus as "Fundamentus (B3)"
     participant Finviz as "Finviz (Global)"
 
     Cliente->>PortfolioHandler: GET /api/v1/portfolios/{id}
     PortfolioHandler->>PortfolioSvc: GetPortfolioDetails(ctx, portfolioID, userID)
-    Note over PortfolioSvc: sync.WaitGroup para busca concorrente por ativo
+    PortfolioSvc->>PortfolioRepo: GetPortfolioByID + GetTransactionsByPortfolioID
+    PortfolioRepo-->>PortfolioSvc: Carteira e transações
+    Note over PortfolioSvc: "Consolida posições cronológicas (calculator.UpdatePositionOnTransaction)"
+    Note over PortfolioSvc: "sync.WaitGroup para busca concorrente por ativo ativo"
     
     par "Para cada posição ativa da carteira"
+        PortfolioSvc->>MarketSvc: GetQuote(ctx, ticker) (+ câmbio se multimoeda)
+        MarketSvc-->>PortfolioSvc: Cotação atual + métricas (CalculatePositionMetrics)
         PortfolioSvc->>MarketSvc: GetFundamentals(ctx, ticker)
         MarketSvc->>Redis: GET fundamentals:v2:<ticker>
         alt "Cache Hit"
@@ -574,10 +612,11 @@ sequenceDiagram
                 Note over Scraper: Regex extrai EPS (ttm), Book/sh e Dividend %
             end
             Note over Scraper: Calcula Preço Justo de Graham
-            MarketSvc->>MarketSvc: Busca cotação e calcula Preço Teto de Bazin
+            MarketSvc->>MarketSvc: GetQuote(ctx, ticker) e calcula Preço Teto de Bazin
             MarketSvc->>Redis: SET fundamentals:v2:<ticker> (TTL 1h)
-            MarketSvc-->>PortfolioSvc: Fundamentos e Preços Teto
         end
+        MarketSvc-->>PortfolioSvc: Fundamentos (GrahamValue, BazinValue, BookValue, EPS)
+        Note over PortfolioSvc: "Calcula P/VP e P/L via calculator.CalculateValuationRatios"
     end
     
     PortfolioSvc-->>PortfolioHandler: Portfólio + Posições + Indicadores
@@ -638,7 +677,7 @@ sequenceDiagram
     participant Redis as "Redis (dividends:v2:*)"
     participant Primary as "Fonte Primária (Investidor10)"
     participant Fallback1 as "Fallback 1 (Fundamentus / StockAnalysis)"
-    participant Fallback2 as "Fallback 2 (B3)"
+    participant Fallback2 as "Fallback 2 (B3 — apenas rotas BR)"
 
     Worker->>Gateway: GetDividends(ctx, ticker, assetType)
     Gateway->>Redis: GET dividends:v2:<ticker>
@@ -660,7 +699,9 @@ sequenceDiagram
             end
         end
         
-        Gateway->>Redis: SET dividends:v2:<ticker>
+        opt "len(validEvents) > 0"
+            Gateway->>Redis: SET dividends:v2:<ticker> (TTL 1h)
+        end
         Gateway-->>Worker: []dividend.Event consolidados
     end
 ```
@@ -671,11 +712,14 @@ A cada **6 horas** (configurável via `DIVIDEND_WORKER_INTERVAL`), o `DividendWo
 
 ```mermaid
 flowchart TD
-    A["Event retornado pelo Gateway"] --> B{"Existe registro no BD com mesma\ncum_date e type, diferença <= R$ 0,05\n(ou Dividendo/específico com mesma payment_date)?"}
-    B -- "Não" --> F["INSERT / UPSERT novo registro em asset_event"]
-    B -- "Sim" --> E{"|gross_amount diff| < 1e-6 E\npayment_date idêntica E\ntipo resolvido idêntico?"}
+    A["Event retornado pelo Gateway"] --> B1{"1ª Passagem: Existe no BD não pareado com\nmesma cum_date, mesmo type e |diff| <= R$ 0,05?"}
+    B1 -- "Sim" --> D["ResolveEventType(existing, incoming)"]
+    B1 -- "Não" --> B2{"2ª Passagem: Existe no BD não pareado com\nmesma cum_date, mesma payment_date,\num lado Dividendo genérico e |diff| <= R$ 0,05?"}
+    B2 -- "Não" --> F["INSERT / UPSERT novo registro em asset_event"]
+    B2 -- "Sim" --> D
+    D --> E{"|gross_amount diff| < 1e-6 E\npayment_date idêntica E\ntipo resolvido idêntico?"}
     E -- "Sim" --> G["SKIP — sem escrita no BD"]
-    E -- "Não" --> H["UPDATE type, gross_amount e payment_date"]
+    E -- "Não" --> H["UPDATE type, gross_amount, net_amount,\npayment_date e updated_at"]
 
     style G fill:#ffd60a,color:#000
     style F fill:#2d6a4f,color:#fff
@@ -740,7 +784,7 @@ Exigem sessão com role `ADMIN` ou cabeçalho `X-Admin-Key` correspondente a `AD
 - **`DividendWorker`** (Padrão: **`6h`** via `DIVIDEND_WORKER_INTERVAL`): Sincroniza proventos via `dividend.Gateway` + `dividend.Resolve` com pausa de 2s entre ativos e envia notificações de proventos pagos hoje via Telegram (`NotifyPaidDividends`).
 - **`DailyWorker`** (Padrão: **`6h`** via `DAILY_WORKER_INTERVAL`): Atualiza preços diários de fechamento na tabela `asset_daily_price` com pausa de **350ms** entre ativos.
 - **`FixedIncomeWorker`** (Padrão: **`6h`** via `FI_WORKER_INTERVAL`): Sincroniza séries históricas em `index_rates` usando o `IndexRegistry` para **`CDI`**, **`SELIC`**, **`IPCA`** (BCB), **`IFIX`**, **`IBOV`** (Brapi com fallback Yahoo) e **`SP500`** (Yahoo).
-- **`AnbimaHolidayWorker`** (Padrão: **`6h`** via `ANBIMA_WORKER_INTERVAL`): Sincroniza a tabela de feriados nacionais da ANBIMA (`anbima_holidays`).
+- **`AnbimaHolidayWorker`** (Padrão: **`6h`** via `ANBIMA_WORKER_INTERVAL`): Sincroniza feriados nacionais da BrasilAPI na tabela `anbima_holidays`.
 - **`AlertWorker`** (Padrão: **`1m`** via `ALERT_CHECK_INTERVAL`): Monitora alertas `ACTIVE` agrupando por ticker (evitando N+1), atualiza atomicamente para `TRIGGERED` no PostgreSQL *antes* do envio e notifica via Telegram em goroutine.
 - **`DailyDigestWorker`** (Padrão: **`15m`** via `DAILY_DIGEST_INTERVAL`, ativo quando `TELEGRAM_BOT_TOKEN` está configurado): Envia o resumo diário de fechamento no Telegram às **19:00 BRT** (`TELEGRAM_DIGEST_HOUR`/`TELEGRAM_DIGEST_MINUTE`) em dias úteis que não sejam feriados ANBIMA, consolidando patrimônio, variação diária, maiores altas/baixas, proventos e vencimentos próximos.
 
@@ -751,12 +795,12 @@ Exigem sessão com role `ADMIN` ou cabeçalho `X-Admin-Key` correspondente a `AD
 sequenceDiagram
     autonumber
     participant Worker as "alert.AlertWorker"
-    participant DB as "PostgreSQL (alert)"
+    participant DB as "PostgreSQL (alert, asset, user, user_telegram_link)"
     participant Market as "market.Service"
     participant Telegram as "telegram.BotRunner"
 
     Note over Worker, Telegram: "Ciclo executado a cada 1 minuto (agrupado por ticker)"
-    Worker->>DB: SELECT * FROM alert WHERE status = 'ACTIVE'
+    Worker->>DB: GetActiveAlerts(ctx) (JOIN asset, user e LEFT JOIN user_telegram_link WHERE status = 'ACTIVE')
     DB-->>Worker: Lista de Alertas Ativos
     
     loop "Para cada ticker único"
@@ -770,9 +814,11 @@ sequenceDiagram
                 alt "Atualização atômica bem-sucedida (era ACTIVE)"
                     DB-->>Worker: OK
                     rect rgb(230, 245, 230)
-                        Note over Worker, Telegram: "Notificação assíncrona em goroutine"
-                        Worker->>Telegram: SendAlertMessage(chatID, ticker, currentVal, targetVal)
-                        Telegram-->>Worker: Mensagem enviada via Telegram API
+                        Note over Worker, Telegram: "Goroutine assíncrona de notificação"
+                        opt "tgService != nil e TelegramChatID != nil"
+                            Worker->>Telegram: SendAlertMessage(chatID, ticker, currentVal, targetVal)
+                            Telegram-->>Worker: Mensagem enviada via Telegram API
+                        end
                     end
                 else "Já disparado concorrentemente"
                     DB-->>Worker: Erro
@@ -811,29 +857,36 @@ O bot do Telegram (`gopkg.in/telebot.v3`) atua como uma interface conversacional
 sequenceDiagram
     autonumber
     participant Usuário as "Usuário no Chat / Web"
-    participant Frontend as "Cliente Web stock-pulse"
-    participant API as "Backend API em Go"
+    participant Frontend as "Cliente Web (SettingsPage)"
+    participant HTTPHandler as "telegram.HTTPHandler (Go)"
+    participant Bot as "telegram.BotRunner / Handlers (mesmo processo Go)"
     participant Redis as "Redis Cache"
-    participant Bot as "Telegram Bot (telebot.v3)"
-    participant DB as "PostgreSQL (user_telegram_link, transaction)"
+    participant DB as "PostgreSQL (user_telegram_link, portfolio, transaction)"
 
     Note over Usuário, DB: "Fluxo de Emparelhamento de Contas (Pairing)"
-    Usuário->>Frontend: Solicita vinculação do Telegram
-    Frontend->>API: POST /api/v1/telegram/link
-    API->>Redis: SET telegram_link:<token> = userID (TTL 10m)
-    API-->>Frontend: Link https://t.me/Bot?start=<token>
+    Usuário->>Frontend: Clica em "Vincular Conta"
+    Frontend->>HTTPHandler: POST /api/v1/telegram/link
+    HTTPHandler->>Redis: SET telegram_link:<token> = userID (TTL 10m)
+    HTTPHandler-->>Frontend: JSON { token, bot_username }
+    Note over Frontend: "Monta https://t.me/<bot_username>?start=<token> e inicia polling GET /telegram/status (1s, máx 30x)"
     
     Usuário->>Bot: Clica no link e envia /start <token>
-    Bot->>API: HandleStart(token, chatID)
-    API->>Redis: GETDEL telegram_link:<token>
-    Redis-->>API: userID
-    API->>DB: INSERT INTO user_telegram_link (user_id, telegram_chat_id)
-    DB-->>API: OK
-    Bot-->>Usuário: "Conta vinculada com sucesso!"
+    Bot->>Redis: GETDEL telegram_link:<token>
+    Redis-->>Bot: userID
+    Bot->>DB: INSERT INTO user_telegram_link (user_id, telegram_chat_id)
+    alt "Erro no INSERT"
+        Bot->>Redis: Restaura telegram_link:<token> (TTL 10m)
+    else "Sucesso"
+        DB-->>Bot: OK
+        Bot-->>Usuário: "Conta vinculada com sucesso!"
+    end
 
-    Note over Usuário, DB: "FSM de Lançamento de Operação (Assistente 5 Passos)"
+    Note over Usuário, DB: "FSM de Lançamento de Operação (/operacao rápido vai direto para CONFIRM_OP; sem args inicia 5 passos)"
     Usuário->>Bot: Envia /menu e clica em "💵 Lançar Op." (ou envia /operacao)
-    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_TICKER (TTL 1h)
+    Bot->>DB: GetPortfolios(ctx, userID)
+    Bot->>Redis: GET telegram_active_portfolio:<chatID> (resolveActivePortfolio)
+    Bot->>DB: GetPortfolioDetails(ctx, portfolioID, userID)
+    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_TICKER (com portfolio_id/name, TTL 1h)
     Bot-->>Usuário: Botões inline de ativos da carteira ativa
     
     Usuário->>Bot: Seleciona ativo ou digita ticker (ex: "PETR4")
@@ -857,9 +910,8 @@ sequenceDiagram
     Bot-->>Usuário: "Passo 5/5 — Taxas / Corretagem (ou Sem Taxas)?"
     
     Usuário->>Bot: Clica em "0️⃣ Sem Taxas"
-    Bot->>API: Executa portfolioSvc.AddTransaction(ctx, userID, tx)
-    API->>DB: INSERT INTO transaction
-    DB-->>API: OK
+    Bot->>DB: portfolioSvc.AddTransaction(ctx, userID, tx) -> INSERT INTO transaction
+    DB-->>Bot: OK
     Bot->>Redis: DEL telegram_state:<chatID>
     Bot-->>Usuário: "Operação lançada com sucesso!"
 ```
