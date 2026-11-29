@@ -1,25 +1,28 @@
 # stock-pulse 📈
 
-O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitoramento financeiro. O sistema apresenta uma arquitetura moderna composta por um backend robusto em Golang e um frontend moderno em Next.js, orquestrados via Docker Compose. Ele fornece cotações em tempo real, rastreamento de listas de favoritos (watchlists), processamento e projeção de renda fixa, scraping de dados fundamentais, sistemas de alertas de preço automatizados por e-mail e integração bidirecional com bot do Telegram.
+O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitoramento financeiro. O sistema apresenta uma arquitetura moderna composta por um backend robusto em Golang e um frontend moderno em Next.js, orquestrados via Docker Compose. Ele fornece cotações em tempo real via WebSockets, rastreamento de listas de favoritos (watchlists), processamento e projeção de renda fixa e Tesouro Direto, pipeline multi-fonte de proventos, scraping de dados fundamentais, sistemas de alertas de preço e resumo diário de fechamento automatizados via bot bidirecional do Telegram.
 
 ---
 
 ## 📑 Índice de Navegação
 - [🚀 Funcionalidades Core (Core Features)](#funcionalidades-core-core-features)
 - [🛠️ Stack Tecnológica](#stack-tecnológica)
-  - [Backend (Golang 1.24)](#backend-golang-124)
+  - [Backend (Golang 1.25)](#backend-golang-125)
   - [Frontend (Next.js 14)](#frontend-nextjs-14)
   - [Infraestrutura e DevOps](#infraestrutura-e-devops)
 - [📡 Integração com Provedores de Dados](#integração-com-provedores-de-dados)
-- [💱 Arquitetura Multimoeda e Taxas de Câmbio](#arquitetura-multimoeda-e-taxas-de-câmbio)
-- [📦 Especificação de Importação de Arquivos CSV](#especificação-de-importação-de-arquivos-csv)
-- [🏛️ Especificação de Import/Export CSV — Tesouro Direto](#️-especificação-de-importexport-csv--tesouro-direto)
+- [💱 Arquitetura Multimoeda, Taxas e Câmbio](#arquitetura-multimoeda-taxas-e-câmbio)
+- [📦 Especificação de Importação e Exportação CSV](#especificação-de-importação-e-exportação-csv)
+  - [Renda Variável (`transactions/bulk`)](#1-renda-variável-transactionsbulk)
+  - [Renda Fixa (`fixed-income/bulk`)](#2-renda-fixa-fixed-incomebulk)
+  - [Backup Completo da Carteira (`.zip`)](#3-backup-completo-da-carteira-zip)
+  - [Tesouro Direto (`treasury/bulk` e `treasury/export`)](#4-tesouro-direto-treasurybulk-e-treasuryexport)
 - [📊 Arquitetura Global e Modelagem de Dados](#arquitetura-global-e-modelagem-de-dados)
 - [🔍 Detalhamento de Módulos Core](#detalhamento-de-módulos-core)
-  - [1. Autenticação e Segurança (Auth)](#1-autenticação-e-segurança-auth)
-  - [2. Inserção de Transações e Auto-Cura (Transactions, Bulk Import & Backfill)](#2-inserção-de-transações-e-auto-cura-transactions-bulk-import--backfill)
+  - [1. Autenticação, Segurança e RBAC (Auth)](#1-autenticação-segurança-e-rbac-auth)
+  - [2. Inserção de Transações, Conversões e Auto-Cura (Transactions, Bulk Import & Backfill)](#2-inserção-de-transações-conversões-e-auto-cura-transactions-bulk-import--backfill)
   - [3. Scraping e Motor de Avaliação (Fundamentals & Valuation)](#3-scraping-e-motor-de-avaliação-fundamentals--valuation)
-  - [4. Módulo de Proventos (Dividends & Yields)](#4-módulo-de-proventos-dividends--yields)
+  - [4. Módulo de Proventos (`internal/dividend` & Yields)](#4-módulo-de-proventos-internaldividend--yields)
   - [5. Trabalhadores em Segundo Plano (Background Workers)](#5-trabalhadores-em-segundo-plano-background-workers)
   - [6. Integração com Bot do Telegram (Telegram Bot)](#6-integração-com-bot-do-telegram-telegram-bot)
 - [📂 Arquitetura do Repositório (Monorepo Layout)](#arquitetura-do-repositório-monorepo-layout)
@@ -33,181 +36,204 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 
 ## 🚀 Funcionalidades Core (Core Features)
 
-- **Streaming de Dados em Tempo Real:** Conexões via WebSockets garantem atualizações instantâneas dos preços dos ativos no painel do usuário sem a necessidade de recarregar a página.
-- **Gestão de Carteiras Modular:** Acompanhe a rentabilidade, o histórico de transações e o preço médio de ativos nacionais (B3) e internacionais. A interface é organizada em seções especializadas: Renda Variável, Renda Fixa, Transações, Dividendos e Diário de Bordo. Suporta a edição nativa de transações, desdobramentos (splits), grupamentos (reverse splits), bonificações e importação em lote via arquivo CSV.
-- **Mecanismo de Renda Fixa & Tesouro Direto:** Módulo isolado para acompanhamento de renda fixa (CDBs, Tesouro Direto, LCI, LCA) com evolução de juros compostos e tabelas de rendimento líquido. O `treasury_service` gerencia exclusivamente as operações de aplicação/resgate do Tesouro Direto, incluindo exportação e importação integral em `.csv`.
-- **Motor Financeiro e Precisão Matemática (`calculator`):** Um motor de domínio isolado (`internal/calculator`) que executa os cálculos de preço médio, ajustes retroativos por splits/grupamentos/bonificações, TWRR, múltiplos fundamentalistas e comparações financeiras com margem de tolerância a ponto flutuante (`1e-6`).
-- **Desduplicação e Sincronização Inteligente de Proventos:** O `DividendGateway` orquestra dados de múltiplas fontes (B3, Fundamentus, StockAnalysis, Yahoo) e aplica desduplicação de rendimentos mensais em ETFs (ex: `SPYI11.SA`), além de *fuzzy matching* com tolerância de R$ 0,05 para evitar registros duplicados por centavos de ajuste.
+- **Streaming de Dados em Tempo Real:** Conexões via WebSockets (`internal/websocket`) garantem atualizações instantâneas dos preços dos ativos no painel do usuário sem a necessidade de recarregar a página.
+- **Gestão de Carteiras Modular:** Acompanhe rentabilidade, histórico de transações e preço médio de ativos nacionais (B3) e internacionais em múltiplas carteiras, com suporte à definição de carteira padrão (`is_default`). A interface é organizada em **7 abas especializadas** com atalhos de teclado (`[1-7]`): **Ativos** (Renda Variável), **Renda Fixa**, **Tesouro Direto**, **Operações**, **Proventos**, **Análise** e **Diário de Bordo**. Suporta edição nativa de transações, taxas operacionais (`fee`), desdobramentos (`SPLIT`), grupamentos (`REVERSE_SPLIT`), bonificações (`BONUS`), conversões societárias atômicas (`CONVERSION_OUT` / `CONVERSION_IN` via `UnitOfWork`), importação em lote via CSV e exportação completa em `.zip`.
+- **Mecanismo de Renda Fixa & Tesouro Direto:** Módulo isolado (`internal/fixedincome`) para acompanhamento de renda fixa (CDBs, LCI, LCA, Tesouro Direto) com evolução de juros compostos, `IndexRegistry` multi-provedor (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`) e calendário oficial de feriados da ANBIMA (`DU/252`). O `treasury_service.go` gerencia exclusivamente as aplicações e resgates do Tesouro Direto com controle de lotes FIFO (`treasury_depletions`), cálculo de IOF, IR regressivo e taxa B3, além de endpoints dedicados de exportação e importação em `.csv`.
+- **Motor Financeiro e Precisão Matemática (`calculator`):** Domínio isolado (`internal/calculator`) que executa cálculos de preço médio, ajustes retroativos por splits/grupamentos/bonificações/conversões, TWRR, múltiplos fundamentalistas e comparações financeiras com tolerância a ponto flutuante (`FinancialEpsilon = 1e-6`).
+- **Pipeline Centralizado de Proventos (`internal/dividend`):** Toda coleta, normalização, deduplicação, validação e resolução de proventos é centralizada no pacote `internal/dividend`. O `dividend.Gateway` orquestra rotas sequenciais de fallback entre **Investidor10** (fonte primária universal), **Fundamentus**, **B3** e **StockAnalysis**, aplicando o pipeline `Normalize -> Deduplicate -> Validate -> Resolve` com *fuzzy matching* de R$ 0,05 e *Skip Pattern* (`< 1e-6`) para evitar duplicatas e escritas desnecessárias no banco.
 - **Filtros Inteligentes no Histórico de Operações (Smart Fallback):** O histórico de transações utiliza inicialização dinâmica de filtros: prioriza mês/ano atuais quando há movimentações e faz fallback gracioso para o ano corrente ou para a visão global ("Todos"), impedindo a exibição acidental de tabelas vazias.
-- **Arquitetura Frontend Desacoplada:** Gerenciamento de estado global no frontend via `PortfolioContext` para eliminar *prop-drilling* em views e modais, aliado ao cliente HTTP `apiFetch` centralizado para controle padronizado de requisições e erros.
-- **Múltiplas Watchlists:** Permite criar listas personalizadas para acompanhar diferentes estratégias de investimentos.
-- **Bot do Telegram Integrado:** Bot interativo bidirecional que permite aos usuários consultar relatórios financeiros, gráficos e lançar operações diretamente pelo chat. A sessão e a FSM de cadastro de transações são gerenciadas no Redis.
-- **Scraping e Motores de Valuation (P/L, P/VP, Yield):** Cálculo em tempo real dos preços teto intrínsecos de Benjamin Graham e Décio Bazin. Os indicadores fundamentais de mercado são obtidos via web scraping (Fundamentus para ativos da B3 e Finviz para o mercado global).
-- **Livro de Registro de Transações Unificado (Ledger):** Consolida operações de Renda Variável e Renda Fixa em um leiaute de linha única, com filtragem avançada por carteira, ativo e data. Possui uma coluna nativa de "Impacto Real Diário" para medir instantaneamente a contribuição diária de P&L de cada ativo.
-- **Alertas de Preços Assíncronos (Asynchronous Alerts):** Trabalhadores em segundo plano monitoram os preços dos ativos configurados pelos usuários a cada 1 minuto, disparando notificações imediatas via bot do Telegram quando os limites configurados são atingidos.
-- **Segurança Robusta:** Autenticação baseada em Cookies `HttpOnly` e `Secure` contendo tokens JWT de curta duração combinada com verificação no Redis para Refresh Tokens opacos, além de configurações rígidas de CORS e CSRF.
-- **Observabilidade Completa:** Integração com Prometheus, Grafana, Loki e Promtail para exportação de métricas e agregação centralizada de logs em tempo real.
+- **Arquitetura Frontend Desacoplada:** Gerenciamento de estado global no frontend via `PortfolioContext` para eliminar *prop-drilling* em views e modais, aliado ao cliente HTTP `apiFetch` centralizado para controle padronizado de requisições e renovação transparente de sessão.
+- **Múltiplas Watchlists:** Permite criar listas personalizadas para acompanhar diferentes estratégias de investimento (`internal/watchlist`).
+- **Bot do Telegram Integrado:** Bot interativo bidirecional sob *Leader Election* no Redis (`StartWithLeaderElection`), com **14 comandos nativos**, lançamento rápido em linha única (`/operacao`) e assistente conversacional FSM de 5 etapas mantido no Redis. Também envia notificações automáticas de proventos pagos no dia (`"Caiu na conta!"`), alertas de preço e resumo diário de fechamento (`DailyDigestWorker` às 19:00 BRT em dias úteis).
+- **Scraping e Motores de Valuation (P/L, P/VP, Yield):** Cálculo dinâmico dos preços teto intrínsecos de Benjamin Graham e Décio Bazin. Os indicadores fundamentais de mercado são obtidos via web scraping (Fundamentus para ativos `.SA` da B3 e Finviz para o mercado global).
+- **Livro de Registro de Transações Unificado (Ledger):** O módulo `internal/history` consolida operações de Renda Variável, Renda Fixa e Tesouro Direto em uma visão unificada, combinada no painel de Diário de Bordo com métricas de impacto diário de cada ativo.
+- **Alertas de Preços Assíncronos:** Trabalhadores em segundo plano monitoram os preços dos ativos configurados pelos usuários a cada 1 minuto, disparando notificações imediatas via bot do Telegram quando os limites configurados são atingidos.
+- **Segurança Robusta, RBAC e Hardening:** Autenticação baseada em cookies `HttpOnly` e `Secure` (`SameSite=Lax`) contendo JWTs de curta duração combinada com **Refresh Token Rotation (RTR)** atômico via Lua Script no Redis com *Grace Period* de 30s e detecção de *Replay Attack*. Inclui hashing Argon2id com semáforo de concorrência e mitigação contra *timing attacks*, invalidação imediata de credenciais pós-troca de senha/exclusão de conta, controle de acesso baseado em papéis (`USER` / `ADMIN` + `ADMIN_API_KEY`), *Rate Limiting* distribuído via Redis, `RequestSizeLimit` (1 MB JSON / 15 MB Multipart), `SecurityHeaders` e políticas estritas de CORS.
+- **Documentação OpenAPI e Observabilidade Completa:** Swagger UI interativo exposto em `/api/v1/swagger` (`internal/docs`), além de integração com Prometheus, Grafana, Loki e Promtail para exportação de métricas e agregação centralizada de logs JSON (`slog`).
 
 ---
 
 ## 🛠️ Stack Tecnológica
 
-### Backend (Golang 1.24)
-- **Arquitetura de Domínio (DDD):** Separação clara de responsabilidades em pacotes isolados: `calculator` (motor matemático), `portfolio` (desacoplado em `dividend_service.go` e `performance_service.go`), `fixedincome` (desacoplado em `treasury_service.go`), `market`, `auth`, `alert`, `telegram`, `worker`.
-- **Roteamento e HTTP:** `go-chi` (com middlewares customizados de CORS, autenticação e coleta de métricas).
+### Backend (Golang 1.25)
+- **Arquitetura de Domínio (DDD):** Separação clara de responsabilidades em pacotes isolados sob `backend/internal/`: `calculator` (motor matemático), `dividend` (gateway e pipeline de proventos), `portfolio` (carteiras, `dividend_service.go`, `performance_service.go`, `worker_dividend.go`), `fixedincome` (renda fixa e `treasury_service.go`), `market` (cotações, benchmarks e scraping de fundamentos), `history` (ledger unificado), `watchlist`, `auth`, `alert`, `telegram`, `websocket`, `worker`, `database` (`UnitOfWork`), `middleware`, `docs`, `httputils` e `config`.
+- **Roteamento e HTTP:** `go-chi/chi/v5` com middlewares customizados de cabeçalhos defensivos, CORS, métricas Prometheus, limite de tamanho de requisição, autenticação JWT, RBAC administrativo e *rate limiting* via Redis.
 - **Banco de Dados Relacional:** PostgreSQL 16 utilizando o pool de conexões do driver nativo `pgx/v5`.
-- **Cache e Controle de Sessão:** Redis 7 através da biblioteca `go-redis/v9`.
-- **Segurança e Criptografia:** Hashing de senhas utilizando o algoritmo Argon2id em conformidade com as recomendações do OWASP e tokens de acesso JWT assinados com HMAC-SHA256.
-- **Migrações:** `golang-migrate` para gerenciar a evolução estrutural das tabelas.
-- **Provedores de Mercado:** Yahoo Finance API (Cotações em tempo real e busca autocomplete) e Scraping estruturado de dados (Fundamentus, Finviz e StockAnalysis).
-- **Otimização do `DividendWorker` (Skip Pattern):** O `DividendWorker` (em `portfolio/`) implementa *fuzzy matching* ao sincronizar proventos: se o valor e a data de pagamento forem matematicamente idênticos (diferença `< 1e-6`) ao registro existente, o `UPDATE` é suprimido, evitando escritas desnecessárias no PostgreSQL.
-- **Concorrência:** Uso intenso de Goroutines para gerenciamento do ciclo de vida dos alertas, sincronização de dividendos históricos e backfill de carteiras.
+- **Cache, Sessão e Locks Distribuídos:** Redis 7 através da biblioteca `go-redis/v9` (incluindo Lua Scripts para rotação de tokens, *rate limit* e *Leader Election* do bot do Telegram).
+- **Segurança e Criptografia:** Hashing de senhas com **Argon2id** (concorrência limitada a 8 derivações simultâneas) em conformidade com recomendações do OWASP, JWTs assinados com HMAC-SHA256 (`iss`/`aud` validados) e Refresh Tokens opacos de 32 bytes.
+- **Migrações:** `golang-migrate` (`migrate/migrate:v4.18.1`) para versionamento estrutural das 18 tabelas no PostgreSQL.
+- **Provedores de Mercado e Dados:** Yahoo Finance API (cotações, autocomplete, histórico 10y, câmbio e índices), Investidor10, Fundamentus, API oficial da B3, Finviz, StockAnalysis, Banco Central do Brasil (BCB), ANBIMA e Brapi.
+- **Otimização do `DividendWorker` (Skip Pattern):** O `DividendWorker` delega a conciliação para `dividend.Resolve` (`internal/dividend`): se valor bruto (`< 1e-6`), data de pagamento e tipo forem equivalentes ao registro existente no banco, o `UPDATE` é suprimido, evitando escritas desnecessárias no PostgreSQL.
+- **Concorrência:** Uso de Goroutines e `sync.WaitGroup` para enriquecimento paralelo de carteiras, *auto-backfill* histórico assíncrono e execução coordenada de workers em background.
 
 ### Frontend (Next.js 14)
 - **Framework:** React 18 escrito em TypeScript (App Router do Next.js 14).
-- **Gerenciamento de Estado Global:** `PortfolioContext` centralizado para compartilhamento de estado e métodos entre abas e modais sem *prop drilling*.
-- **Cliente HTTP Centralizado:** Wrapper `apiFetch` para chamadas padronizadas à API REST, tratamento unificado de resposta e envio de credenciais.
-- **Arquitetura Modular de Componentes:** Páginas e abas decompostas em subdiretórios especializados (`modals/`, `transactions/`, `treasury/`, `analysis/`).
-- **Estilização:** CSS nativo (Glassmorphism e suporte nativo ao Modo Escuro).
-- **Gráficos:** Lightweight Charts (TradingView) para renderização eficiente do histórico dos ativos.
-- **Testes Unitários:** Vitest e React Testing Library (garantindo alta cobertura).
+- **Gerenciamento de Estado Global:** `PortfolioContext` e `AuthContext` centralizados para compartilhamento de estado e métodos entre abas e modais sem *prop drilling*.
+- **Cliente HTTP e Sessão:** Wrapper `apiFetch` (`src/lib/api.ts`) com envio automático de credenciais e middleware Next.js utilizando **`jose`** para validação JWT na borda.
+- **Arquitetura Modular de Componentes:** Páginas e views decompostas em subdiretórios especializados (`dashboard/`, `ui/`, `portfolio/analysis/`, `portfolio/daily-report/`, `portfolio/modals/`, `portfolio/transactions/`, `portfolio/treasury/`).
+- **Estilização:** CSS nativo (Glassmorphism e suporte nativo a Tema Claro/Escuro via `ThemeProvider`).
+- **Gráficos:** **Lightweight Charts** (TradingView) para séries temporais de ativos e **Recharts** para gráficos analíticos, distribuição e proventos.
+- **Testes Unitários:** Vitest e React Testing Library.
 - **Testes de Integração/E2E:** Playwright.
 
 ### Infraestrutura e DevOps
-- **Orquestração:** Docker Compose.
-- **Proxy Reverso:** Caddy (com roteamento unificado local, compressão gzip/zstd e tratamento de cabeçalhos).
+- **Orquestração:** Docker Compose (`docker-compose.yml` para desenvolvimento local com hot-reload e `docker-compose.prod.yml` com isolamento de portas, imagens multi-stage non-root e `docker-socket-proxy`).
+- **Proxy Reverso:** Caddy 2 (compressão gzip/zstd, roteamento `/api/*` e frontend, cabeçalhos de segurança e bloqueio externo de `/metrics`).
 - **Monitoramento:** Coleta de métricas e agregação de logs com Prometheus, Grafana, Loki e Promtail.
 
 ---
 
 ## 📡 Integração com Provedores de Dados
 
-O sistema opera dinamicamente realizando consultas em APIs externas e fazendo raspagem de dados (Web Scraping) para compor as cotações e fundamentos:
+O sistema consulta APIs externas e realiza raspagem estruturada de dados (Web Scraping) para compor cotações, proventos, fundamentos e indexadores:
 
-### 1. Yahoo Finance API (Cotações e Autocomplete)
+### 1. Yahoo Finance API (Cotações, Histórico e Câmbio)
 - **Busca de Ativos:** `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}`
-- **Histórico e Preços:** `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=10y` (busca histórico de até 10 anos).
+- **Cotações e Histórico:** `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}` (cotações intradiárias, série histórica de até `10y` para *backfill*, par cambial `BRL=X` para conversão histórica USD/BRL e índices `^GSPC` e fallback para `^BVSP`/`IFIX.SA`).
 
-### 2. Integração B3 e Fundamentus (Proventos e Fundamentos da B3)
-- **Histórico de Proventos:** A fonte primária oficial de dividendos e JCP para ativos nacionais (Ações, FIIs, Fiagros e ETFs) é a própria **B3 (Bolsa de Valores do Brasil)**. O `DividendGateway` orquestra a captura consultando as APIs da B3 e, em caso de indisponibilidade, realiza um fallback transparente para o **Fundamentus**. O gateway utiliza um algoritmo de **Fuzzy Matching** na camada de aplicação para identificar e unificar correções de centavos entre as múltiplas fontes, evitando duplicatas e garantindo precisão na Data Com.
-- **Fundamentos:** Extração baseada em expressões regulares (regex) de P/VP, P/L, LPA, VPA e Dividend Yield a partir do endpoint `/detalhes.php` do Fundamentus.
+### 2. Investidor10 (Fonte Primária Universal de Proventos)
+- **Histórico de Proventos (`internal/dividend`):** Fonte primária universal configurada no `dividend.Gateway` para ativos brasileiros (`STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR`) e internacionais (`STOCK_US`, `ETF_US`), extraindo Data Com, Data de Pagamento, Valor Bruto e Tipo via `goquery`.
 
-### 3. Finviz (Fundamentos do Mercado Internacional)
-- **Raspagem de Indicadores:** `GET https://finviz.com/quote.ashx?t={symbol}` para obter LPA (EPS), valor patrimonial (Book/sh) e dividendos de ativos globais usando expressões regulares.
+### 3. Fundamentus e B3 (Fundamentos B3 & Fallbacks de Proventos)
+- **Fundamentos (`internal/market`):** Extração via regex de LPA, VPA, VP/Cota e Dividend Yield a partir de `/detalhes.php?papel={ticker}` no Fundamentus.
+- **Fallbacks de Proventos (`internal/dividend`):**
+  - **Fundamentus (1º Fallback BR):** Scraping HTML (com decodificação ISO-8859-1) em `proventos.php` e `fii_proventos.php`.
+  - **B3 (2º Fallback BR):** API REST oficial da B3 (`GetListedCashDividends` / `GetListedFundDividends`) com payloads em Base64 e *rate limiting* interno (1 requisição a cada 2s).
 
-### 4. StockAnalysis (Proventos Globais e ETFs)
-- Provedor prioritário de dividendos históricos internacionais e fallback para ETFs brasileiros ausentes no Fundamentus.
-- Alinha a captura com base na data de corte da custódia (**Record Date**) para garantir conformidade com a legislação financeira.
+### 4. Finviz e StockAnalysis (Mercado Internacional)
+- **Fundamentos Globais (`internal/market`):** Scraping via regex em `https://finviz.com/quote.ashx?t={symbol}` para extrair EPS (ttm), Book/sh e Dividend %.
+- **Fallback de Proventos US (`internal/dividend`):** Scraping via `goquery` em `stockanalysis.com/stocks/{ticker}/dividend/` e `/etf/{ticker}/dividend/` para `STOCK_US` e `ETF_US`. A Data Com (`CumDate`) é calculada recuando a `ExDivDate` para o dia útil imediatamente anterior (`PreviousBusinessDay`).
 
----
-
-## 💱 Arquitetura Multimoeda e Taxas de Câmbio
-
-Para suportar carteiras com múltiplos ativos globais (e.g. uma carteira cuja moeda base é o Real contendo ativos em Dólar), o sistema aplica a seguinte regra de precificação cambial:
-
-$$\text{Custo Total da Transação} = \text{Quantidade} \times \text{Preço Unitário} \times \text{Taxa de Câmbio}$$
-
-- **Ativos Nacionais (Moeda igual à da carteira):** A taxa de câmbio é travada em `1.0`.
-- **Ativos Estrangeiros (Moeda diferente):** O sistema recupera a taxa de câmbio histórica na data de execução da transação (usando o par cambial correspondente, ex: `USDBRL=X`), fixando de forma definitiva o custo de aquisição na moeda base do portfólio. Isso protege o preço médio do ativo contra oscilações e volatilidade cambial subsequentes.
+### 5. Banco Central (BCB), ANBIMA e Brapi (Renda Fixa, Feriados e Índices)
+- **BCB (`bcb_client.go` / `bcb_provider.go`):** Séries históricas oficiais de **CDI**, **SELIC** e **IPCA** para rentabilidade de renda fixa e comparação de benchmarks.
+- **Brapi (`brapi_provider.go`):** Provedor primário de séries históricas dos benchmarks **IBOV** e **IFIX** (com fallback automático para Yahoo Finance).
+- **ANBIMA (`anbima_client.go`):** Sincronização da tabela oficial de feriados nacionais (`anbima_holidays`) utilizada nos cálculos de dias úteis (`DU/252`) do Tesouro Direto e na supressão de resumos diários em feriados.
 
 ---
 
-## 📦 Especificação de Importação de Arquivos CSV
+## 💱 Arquitetura Multimoeda, Taxas e Câmbio
 
-O stock-pulse permite importar em massa transações a partir de arquivos de texto delimitados por vírgula (`.csv`).
-Formato de colunas obrigatório (a linha de cabeçalho `DATE, TICKER, TYPE, QUANTITY, PRICE` ou `DATA, ...` é ignorada automaticamente):
+Para suportar carteiras globais (por exemplo, carteira com moeda base `BRL` contendo ativos cotados em `USD`), o sistema aplica as seguintes regras de precificação e custo:
 
-`DATE, TICKER, TYPE, QUANTITY, PRICE`
-
-- **DATE (Data):** Suporta os formatos `YYYY-MM-DD` (padrão internacional) ou `DD/MM/YYYY` (padrão nacional).
-- **TICKER:** Código de negociação do ativo (ex: PETR4.SA, AAPL).
-- **TYPE (Tipo):**
-  - `BUY` / `SELL`: Operações padrão de compra e venda.
-  - `BONUS`: Bonificação de ações. A quantidade indica o número de cotas recebidas e o preço define o custo atribuído.
-  - `SPLIT` / `REVERSE_SPLIT`: Desdobramentos e grupamentos corporativos. A quantidade especifica a proporção da operação.
-- **QUANTITY:** Quantidade negociada (aceita floats).
-- **PRICE:** Preço unitário (aceita floats, exceto para splits/reverse splits/bonus onde pode ser zero).
+- **Custo da Transação (Moeda do Ativo):**
+  - **Compras e Entradas (`BUY`, `CONVERSION_IN`, etc.):** $\text{TotalCost} = (\text{Quantidade} \times \text{Preço Unitário}) + \text{Taxa (Fee)}$
+  - **Vendas e Saídas (`SELL`, `CONVERSION_OUT`):** $\text{TotalCost} = (\text{Quantidade} \times \text{Preço Unitário}) - \text{Taxa (Fee)}$
+- **Taxa de Câmbio na Data da Operação (`ExchangeRate`):**
+  - **Ativos na Mesma Moeda da Carteira:** A taxa de câmbio é travada em `1.0`.
+  - **Ativos em Moeda Estrangeira:** Se o usuário não informar a taxa manualmente, o sistema recupera a cotação cambial histórica na data da transação (usando o par correspondente, ex: `USDBRL=X`, via consulta **LOCF** no banco e micro-backfill se necessário). O motor financeiro (`calculator.UpdatePositionOnTransaction`) converte o custo total da compra para a moeda base usando essa taxa histórica travada, protegendo o preço médio contra oscilações cambiais futuras.
 
 ---
 
-## 🏛️ Especificação de Import/Export CSV — Tesouro Direto
+## 📦 Especificação de Importação e Exportação CSV
 
-A aba **Tesouro Direto** permite exportar e importar todo o histórico de operações de aplicação e resgate em formato `.csv`. O arquivo gerado pelo botão **📤 Exportar** pode ser reimportado integralmente pelo botão **📥 Importar**, servindo como backup ou para migração entre carteiras.
+### 1. Renda Variável (`transactions/bulk`)
+Endpoint: `POST /api/v1/portfolios/{id}/transactions/bulk` (`multipart/form-data`, campo `file`).
 
-### Formato do CSV
-O arquivo contém um cabeçalho fixo na primeira linha, seguido de uma operação por linha:
+- **Delimitador obrigatório:** ponto e vírgula (`;`).
+- **Colunas:** 5 obrigatórias + 2 opcionais (se a primeira coluna do cabeçalho for `Date` ou `Data`, a linha é ignorada automaticamente):
 
-`ticker,treasury_type,maturity_date,has_coupons,type,quantity,unit_price,contracted_rate,transaction_date`
+  `Date;Ticker;Type;Quantity;UnitPrice;ExchangeRate;Fee`
 
-| Coluna | Tipo | Descrição | Exemplo |
+| Coluna | Obrigatória | Descrição | Exemplo |
 |---|---|---|---|
-| `ticker` | string | Nome do título no formato do Tesouro Nacional | `TESOURO SELIC 2027` |
-| `treasury_type` | string | Tipo do título: `SELIC`, `PREFIXADO` ou `IPCA+` | `SELIC` |
-| `maturity_date` | date | Data de vencimento no formato `YYYY-MM-DD` | `2027-03-01` |
-| `has_coupons` | boolean | Se o título paga cupons semestrais (`true` / `false`) | `false` |
-| `type` | string | Tipo da operação: `SUBSCRIPTION` (aplicação) ou `REDEMPTION` (resgate) | `SUBSCRIPTION` |
-| `quantity` | float | Quantidade de frações negociadas | `0.5` |
-| `unit_price` | float | Preço unitário na data da operação (R$) | `14523.87` |
-| `contracted_rate` | float | Taxa contratada (% a.a.). Para Selic é o spread; para Prefixado e IPCA+ é a taxa inteira | `6.40` |
-| `transaction_date` | date | Data de execução da operação no formato `YYYY-MM-DD` | `2024-01-15` |
+| `Date` | Sim | Data da operação em `YYYY-MM-DD` ou `DD/MM/YYYY` | `2025-01-15` |
+| `Ticker` | Sim | Código de negociação do ativo | `PETR4.SA` ou `AAPL` |
+| `Type` | Sim | `BUY`, `SELL`, `BONUS`, `SPLIT`, `REVERSE_SPLIT`, `CONVERSION_IN`, `CONVERSION_OUT` | `BUY` |
+| `Quantity` | Sim | Quantidade negociada ou fator do evento (`> 0`) | `100` |
+| `UnitPrice` | Sim | Preço unitário na moeda do ativo (`> 0` para `BUY`, `SELL`, `CONVERSION_IN`; aceita `0` nos demais) | `35.00` |
+| `ExchangeRate` | Não | Taxa de câmbio opcional; se omitida, usa a cotação histórica via LOCF | `5.00` |
+| `Fee` | Não | Taxa/corretagem da operação (`>= 0`) | `4.50` |
 
-### Endpoints Relacionados
-- `GET /api/v1/portfolios/{id}/treasury/transactions` — Retorna todas as operações do Tesouro em JSON (usado pelo botão Exportar para gerar o CSV).
-- `POST /api/v1/portfolios/{id}/treasury/transactions` — Registra uma operação individual (chamado sequencialmente pelo botão Importar para cada linha do CSV).
+### 2. Renda Fixa (`fixed-income/bulk`)
+Endpoint: `POST /api/v1/portfolios/{portfolioID}/fixed-income/bulk` (`multipart/form-data`, campo `file`).
 
-> [!NOTE]
-> Durante a importação, cada linha é processada e enviada individualmente para a API. Ao final, uma notificação exibe o total de operações com sucesso e o total de erros.
+- **Delimitador obrigatório:** ponto e vírgula (`;`).
+- **Colunas (7 obrigatórias):** `Date;AssetName;Type;Value;Indexer;Rate;MaturityDate` (cabeçalho iniciado por `Date`/`Data` ignorado automaticamente).
+
+### 3. Backup Completo da Carteira (`.zip`)
+Endpoint: `GET /api/v1/portfolios/{id}/export`
+
+Gera e baixa um arquivo `stock-pulse-backup-{nome-da-carteira}.zip` contendo dois CSVs delimitados por `;`:
+- `renda_variavel.csv` (`Date;Ticker;Type;Quantity;UnitPrice;ExchangeRate;Fee`)
+- `renda_fixa.csv` (`Date;AssetName;Type;Value;Indexer;Rate;MaturityDate`)
+
+### 4. Tesouro Direto (`treasury/bulk` e `treasury/export`)
+A aba **Tesouro Direto** permite exportar e importar integralmente o histórico de aplicações e resgates via endpoints dedicados no backend:
+
+- **Exportação:** `GET /api/v1/portfolios/{portfolioID}/treasury/export` — gera `tesouro-direto-{portfolioID}.csv` delimitado por `;`.
+- **Importação em Lote:** `POST /api/v1/portfolios/{portfolioID}/treasury/bulk` — aceita arquivos delimitados por `;` ou `,` (fallback automático quando o arquivo usa vírgula).
+- **Operação Individual:** `GET /api/v1/portfolios/{portfolioID}/treasury/transactions` e `POST /api/v1/portfolios/{portfolioID}/treasury/transactions`.
+
+#### Ordem e Formato das Colunas
+
+`Date;Ticker;Type;Quantity;UnitPrice;ContractedRate;TreasuryType;MaturityDate;HasCoupons`
+
+| Coluna | Obrigatória na Importação | Tipo | Descrição | Exemplo |
+|---|---|---|---|---|
+| `Date` | Sim | date | Data da operação (`YYYY-MM-DD` ou `DD/MM/YYYY`) | `2024-01-15` |
+| `Ticker` | Sim | string | Nome do título no Tesouro Nacional | `TESOURO SELIC 2027` |
+| `Type` | Sim | string | `SUBSCRIPTION` (aceita `APLICACAO`, `COMPRA`, `BUY`) ou `REDEMPTION` (aceita `RESGATE`, `VENDA`, `SELL`) | `SUBSCRIPTION` |
+| `Quantity` | Sim | float | Quantidade de frações negociadas (`> 1e-6`) | `1.0` |
+| `UnitPrice` | Sim | float | Preço unitário na data da operação (`> 1e-6`) | `15000.00` |
+| `ContractedRate` | Não | float | Taxa contratada (% a.a.). Padrão `0` se omitida | `0.10` |
+| `TreasuryType` | Não | string | `SELIC`, `PREFIXADO` ou `IPCA+` (inferido do `Ticker` se omitido) | `SELIC` |
+| `MaturityDate` | Não | date | Data de vencimento `YYYY-MM-DD` ou `DD/MM/YYYY` (inferida do ano no `Ticker` ou +2 anos se omitida) | `2027-03-01` |
+| `HasCoupons` | Não | boolean | Se paga cupons semestrais (`true`/`sim`/`s`/`1`; inferido se omitido) | `false` |
 
 ---
 
 ## 📊 Arquitetura Global e Modelagem de Dados
 
 ### 1. Diagrama de Blocos de Alto Nível
-Ilustra a orquestração do Docker Compose, proxy reverso Caddy e fluxo de requisições:
+Ilustra a orquestração do Docker Compose, proxy reverso Caddy, camada de persistência e integrações externas:
 
 ```mermaid
 graph TD
-    Client[Navegador do Usuário] -->|HTTPS| Caddy[Proxy Reverso Caddy]
-    Caddy -->|/api/*| GoAPI[Backend API em Go]
-    Caddy -->|/| NextJS[Frontend Next.js]
+    Client["Navegador do Usuário"] -->|HTTPS| Caddy["Proxy Reverso Caddy"]
+    Caddy -->|"/api/*"| GoAPI["Backend API em Go"]
+    Caddy -->|"/"| NextJS["Frontend Next.js"]
     
-    subgraph Camada de Dados
-        GoAPI -->|Leitura/Escrita| PG[(PostgreSQL 16)]
-        GoAPI -->|Sessão e Cache| Redis[(Redis 7)]
+    subgraph "Camada de Dados"
+        GoAPI -->|"Leitura/Escrita"| PG[("PostgreSQL 16")]
+        GoAPI -->|"Sessão, Cache e Locks"| Redis[("Redis 7")]
     end
     
-    subgraph Integrações Externas
-        GoAPI -->|Cotações| Yahoo[Yahoo Finance API]
-        GoAPI -->|Dados Oficiais B3| B3[B3 API]
-        GoAPI -->|Fundamentos B3| Fundamentus[Fundamentus Scraper]
-        GoAPI -->|Dados Globais| Finviz[Finviz Scraper]
-        GoAPI -->|Telegram| Telegram[Telegram Bot]
+    subgraph "Integrações Externas"
+        GoAPI -->|"Cotações, Histórico e Câmbio"| Yahoo["Yahoo Finance API"]
+        GoAPI -->|"Proventos (Primário)"| Investidor10["Investidor10 Scraper"]
+        GoAPI -->|"Fundamentos e Proventos BR"| Fundamentus["Fundamentus Scraper"]
+        GoAPI -->|"Proventos Oficiais BR"| B3["B3 API"]
+        GoAPI -->|"Fundamentos Globais"| Finviz["Finviz Scraper"]
+        GoAPI -->|"Proventos US (Fallback)"| StockAnalysis["StockAnalysis Scraper"]
+        GoAPI -->|"Taxas, Feriados e Índices"| RFExt["BCB / ANBIMA / Brapi"]
+        GoAPI -->|"Bot, Alertas e Digest"| Telegram["Telegram Bot API"]
     end
 ```
 
 ### 2. Modelo de Banco de Dados (PostgreSQL Schema)
-A plataforma gerencia a persistência relacional de forma rígida através de **13 tabelas** estruturadas no PostgreSQL:
+A plataforma gerencia a persistência relacional através de **18 tabelas** versionadas em `backend/migrations/`:
 
 1. **`"user"`**
-   - **Propósito:** Armazena as contas dos usuários cadastrados na plataforma.
-   - **Colunas Principais:** `id` (UUID, PK), `email` (VARCHAR, UNIQUE), `password_hash` (VARCHAR, contendo hash Argon2id), `name` (VARCHAR), `created_at`, `updated_at`.
+   - **Propósito:** Armazena as contas e papéis de acesso dos usuários cadastrados.
+   - **Colunas Principais:** `id` (UUID, PK), `email` (VARCHAR, UNIQUE), `password_hash` (VARCHAR, Argon2id), `name` (VARCHAR), `role` (VARCHAR(20), `'USER'` ou `'ADMIN'`, padrão `'USER'`), `created_at`, `updated_at`.
 2. **`portfolio`**
-   - **Propósito:** Agrupa ativos e transações sob uma determinada carteira pertencente a um usuário.
-   - **Colunas Principais:** `id` (UUID, PK), `user_id` (UUID, FK -> `"user"`), `name` (VARCHAR), `base_currency` (VARCHAR, ex: 'BRL', 'USD'), `is_default` (BOOLEAN), `created_at`.
-   - **Constraint:** `UNIQUE (user_id, name)` impede carteiras com nomes duplicados para o mesmo usuário. `UNIQUE (user_id) WHERE is_default = true` assegura que exista no máximo uma carteira padrão por usuário.
+   - **Propósito:** Agrupa ativos e transações sob uma carteira pertencente a um usuário.
+   - **Colunas Principais:** `id` (UUID, PK), `user_id` (UUID, FK -> `"user"`), `name` (VARCHAR), `base_currency` (VARCHAR, ex: `'BRL'`, `'USD'`), `is_default` (BOOLEAN), `created_at`.
+   - **Constraints:** `UNIQUE (user_id, name)` e índice único parcial `UNIQUE (user_id) WHERE is_default = true`.
 3. **`asset`**
-   - **Propósito:** Cadastro global de ativos e instrumentos de mercado (ações, FIIs, pares cambiais, ETFs).
-   - **Colunas Principais:** `id` (UUID, PK), `ticker` (VARCHAR, UNIQUE), `name` (VARCHAR), `asset_type` (VARCHAR, ex: 'STOCK', 'FII', 'CURRENCY'), `currency` (VARCHAR), `is_active` (BOOLEAN), `created_at`, `updated_at`.
+   - **Propósito:** Cadastro global de ativos e instrumentos de mercado (ações, FIIs, ETFs, BDRs, criptomoedas, pares cambiais, títulos do Tesouro).
+   - **Colunas Principais:** `id` (UUID, PK), `ticker` (VARCHAR, UNIQUE), `name` (VARCHAR), `asset_type` (VARCHAR, ex: `'STOCK_BR'`, `'FII'`, `'CURRENCY'`), `currency` (VARCHAR), `is_active` (BOOLEAN), `created_at`, `updated_at`.
 4. **`asset_daily_price`**
-   - **Propósito:** Série temporal histórica dos preços diários de fechamento dos ativos para cálculo de evolução e rentabilidade.
-   - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `asset`), `price_date` (DATE), `close_price` (DECIMAL), `created_at`.
-   - **Constraint:** `UNIQUE (asset_id, price_date)` garante integridade da série de preços.
+   - **Propósito:** Série temporal histórica dos preços diários de fechamento dos ativos.
+   - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `asset`), `price_date` (DATE), `close_price` (DECIMAL(15,6)), `created_at`.
+   - **Constraint:** `UNIQUE (asset_id, price_date)`.
 5. **`asset_event`**
-   - **Propósito:** Registra eventos corporativos históricos (dividendos, JCP, splits, grupamentos e bonificações) associados aos ativos.
-   - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `asset`), `type` (VARCHAR), `gross_amount` (DECIMAL), `net_amount` (DECIMAL), `split_factor` (DECIMAL), `cum_date` (DATE), `payment_date` (DATE), `created_at`, `updated_at`.
+   - **Propósito:** Registra proventos (dividendos, JCP, rendimentos, amortizações) e eventos associados aos ativos.
+   - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `asset`), `type` (VARCHAR), `gross_amount` (DECIMAL(15,6)), `net_amount` (DECIMAL(15,6)), `split_factor` (DECIMAL(10,4)), `cum_date` (DATE — Data Com), `payment_date` (DATE), `created_at`, `updated_at`.
+   - **Constraint:** `UNIQUE (asset_id, cum_date, type, gross_amount)` (`asset_event_unique_key`).
 6. **`transaction`**
    - **Propósito:** Livro-razão de transações executadas em ativos de renda variável pertencentes a uma carteira.
-   - **Colunas Principais:** `id` (UUID, PK), `portfolio_id` (UUID, FK -> `portfolio`), `asset_id` (UUID, FK -> `asset`), `type` (VARCHAR), `quantity` (DECIMAL), `unit_price` (DECIMAL), `total_cost` (DECIMAL), `exchange_rate` (DECIMAL), `executed_at` (DATE), `created_at`.
+   - **Colunas Principais:** `id` (UUID, PK), `portfolio_id` (UUID, FK -> `portfolio`), `asset_id` (UUID, FK -> `asset`), `type` (VARCHAR), `quantity` (DECIMAL(18,8)), `unit_price` (DECIMAL(15,6)), `total_cost` (DECIMAL(18,6)), `fee` (DECIMAL(15,6)), `exchange_rate` (DECIMAL(10,4)), `executed_at` (DATE), `created_at`.
 7. **`watchlist`**
    - **Propósito:** Define listas de monitoramento personalizadas criadas pelos usuários.
    - **Colunas Principais:** `id` (UUID, PK), `user_id` (UUID, FK -> `"user"`), `name` (VARCHAR), `created_at`.
@@ -215,145 +241,157 @@ A plataforma gerencia a persistência relacional de forma rígida através de **
 8. **`watchlist_item`**
    - **Propósito:** Relação muitos-para-muitos conectando ativos cadastrados a watchlists.
    - **Colunas Principais:** `id` (UUID, PK), `watchlist_id` (UUID, FK -> `watchlist`), `asset_id` (UUID, FK -> `asset`), `added_at`.
-   - **Constraint:** `UNIQUE (watchlist_id, asset_id)` previne duplicação do mesmo ativo na lista.
+   - **Constraint:** `UNIQUE (watchlist_id, asset_id)`.
 9. **`alert`**
-   - **Propósito:** Registra limites de alertas de preço de compra ou venda monitorados ativamente por trabalhadores em background.
-   - **Colunas Principais:** `id` (UUID, PK), `user_id` (UUID, FK -> `"user"`), `asset_id` (UUID, FK -> `asset`), `target_price` (DECIMAL), `condition` (VARCHAR, ex: 'ABOVE', 'BELOW'), `status` (VARCHAR, ex: 'ACTIVE', 'TRIGGERED'), `triggered_at` (TIMESTAMPTZ), `created_at`.
+   - **Propósito:** Registra limites de alertas de preço monitorados pelo `AlertWorker`.
+   - **Colunas Principais:** `id` (UUID, PK), `user_id` (UUID, FK -> `"user"`), `asset_id` (UUID, FK -> `asset`), `target_price` (DECIMAL(15,6)), `condition` (VARCHAR, `'ABOVE'` / `'BELOW'`), `status` (VARCHAR, `'ACTIVE'` / `'TRIGGERED'`), `triggered_at` (TIMESTAMPTZ), `created_at`.
 10. **`user_telegram_link`**
-    - **Propósito:** Armazena o mapeamento seguro entre a conta interna do usuário no banco relacional e seu ID de chat no Telegram.
+    - **Propósito:** Mapeamento seguro entre a conta do usuário e seu `chat_id` no Telegram.
     - **Colunas Principais:** `user_id` (UUID, PK, FK -> `"user"`), `telegram_chat_id` (BIGINT, UNIQUE), `created_at`.
 11. **`fixed_income_assets`**
-    - **Propósito:** Cadastro de investimentos de renda fixa do portfólio (CDB, LCI, Tesouro, etc.).
-    - **Colunas Principais:** `id` (UUID, PK), `portfolio_id` (UUID, FK -> `portfolio`), `institution` (VARCHAR), `type` (VARCHAR), `debt_type` (VARCHAR), `indexer` (VARCHAR, ex: 'CDI', 'SELIC', 'PRE'), `rate` (NUMERIC), `maturity_date` (DATE), `created_at`, `updated_at`.
+    - **Propósito:** Cadastro de títulos privados de renda fixa do portfólio (CDB, LCI, LCA, etc.).
+    - **Colunas Principais:** `id` (UUID, PK), `portfolio_id` (UUID, FK -> `portfolio`), `institution` (VARCHAR), `type` (VARCHAR), `debt_type` (VARCHAR), `indexer` (VARCHAR, ex: `'CDI'`, `'SELIC'`, `'PRE'`), `rate` (NUMERIC(10,4)), `maturity_date` (DATE), `created_at`, `updated_at`.
 12. **`fixed_income_transactions`**
-    - **Propósito:** Histórico de movimentações de aplicação (aporte) e resgate associadas aos contratos de renda fixa.
-    - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `fixed_income_assets`), `type` (VARCHAR), `amount` (NUMERIC), `date` (DATE), `created_at`.
+    - **Propósito:** Histórico de aplicações e resgates associadas aos contratos de renda fixa.
+    - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `fixed_income_assets`), `type` (VARCHAR), `amount` (NUMERIC(15,4)), `date` (DATE), `created_at`.
 13. **`index_rates`**
-    - **Propósito:** Série temporal de taxas diárias de indexadores macroeconômicos (CDI, SELIC) para rentabilidade de renda fixa.
-    - **Colunas Principais:** `indexer` (VARCHAR), `date` (DATE), `rate` (NUMERIC).
+    - **Propósito:** Série temporal de taxas/cotações diárias de indexadores e benchmarks (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`).
+    - **Colunas Principais:** `indexer` (VARCHAR), `date` (DATE), `rate` (NUMERIC(15,8)).
     - **Chave Primária:** `PRIMARY KEY (indexer, date)`.
+14. **`anbima_holidays`**
+    - **Propósito:** Feriados financeiros nacionais publicados pela ANBIMA para contagem de dias úteis (`DU/252`) e supressão de digest em feriados.
+    - **Colunas Principais:** `holiday_date` (DATE, PK), `description` (VARCHAR), `created_at`.
+15. **`treasury_assets`**
+    - **Propósito:** Especialização de títulos públicos do Tesouro Direto (Class Table Inheritance sobre `asset`).
+    - **Colunas Principais:** `id` (UUID, PK, FK -> `asset`), `treasury_type` (VARCHAR: `'SELIC'`, `'PREFIXADO'`, `'IPCA+'`), `maturity_date` (DATE), `has_coupons` (BOOLEAN), `created_at`, `updated_at`.
+16. **`treasury_transactions`**
+    - **Propósito:** Registro lote-a-lote de aplicações (`SUBSCRIPTION`) e resgates (`REDEMPTION`) do Tesouro Direto com controle de saldo restante para FIFO e tributos realizados.
+    - **Colunas Principais:** `id` (UUID, PK), `portfolio_id` (UUID, FK -> `portfolio`), `asset_id` (UUID, FK -> `treasury_assets`), `type` (VARCHAR), `quantity` (NUMERIC(18,8)), `unit_price` (NUMERIC(15,6)), `contracted_rate` (NUMERIC(10,4)), `remaining_quantity` (NUMERIC(18,8)), `transaction_date` (DATE), `gross_amount`, `iof_tax`, `ir_tax`, `b3_fee`, `net_amount` (NUMERIC(15,2)), `created_at`, `updated_at`.
+17. **`treasury_prices`**
+    - **Propósito:** Série histórica diária de preços de venda, resgate, taxa e curva teórica de títulos do Tesouro Direto.
+    - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `treasury_assets`), `price_date` (DATE), `yield_rate` (NUMERIC(10,4)), `selling_price` (NUMERIC(15,6)), `redemption_price` (NUMERIC(15,6)), `theoretical_price` (NUMERIC(15,6)), `created_at`.
+    - **Constraint:** `UNIQUE (asset_id, price_date)`.
+18. **`treasury_depletions`**
+    - **Propósito:** Tabela associativa que vincula cada resgate aos lotes de aplicação consumidos segundo ordem FIFO.
+    - **Colunas Principais:** `id` (UUID, PK), `subscription_transaction_id` (UUID, FK -> `treasury_transactions`), `redemption_transaction_id` (UUID, FK -> `treasury_transactions`), `quantity` (NUMERIC(18,8)), `created_at`.
 
 ### 3. Registro de Chaves do Redis (Redis Key Registry)
-A camada de cache e sessão gerencia as seguintes chaves mapeadas no Redis 7:
+A camada de cache, sessão, rate limiting e coordenação distribuída utiliza as seguintes chaves no Redis 7:
 
-- **`refresh_token:<token>`**
-  - **Tipo:** String | **TTL:** 12 horas (43200 segundos)
-  - **Propósito:** Armazena o ID do usuário correspondente ao Refresh Token opaco. Usado para validação de sessão na rota `/refresh` sem rotação (GET-only).
-- **`quote:<symbol>`**
-  - **Tipo:** String | **TTL:** 60 segundos
-  - **Propósito:** Cache temporário de cotações financeiras estruturadas buscadas em tempo real na Yahoo Finance API.
-- **`dividends:<symbol>`**
-  - **Tipo:** String | **TTL:** 12 horas
-  - **Propósito:** Cache com o histórico consolidado de proventos obtidos via web scraping ou fallbacks.
-- **`fx:BRL=X:10y`**
-  - **Tipo:** String | **TTL:** 12 horas
-  - **Propósito:** Cache do histórico de taxas de câmbio de 10 anos do par USD/BRL obtido do Yahoo Finance.
-- **`fundamentals:v2:<symbol>`**
-  - **Tipo:** String | **TTL:** 12 horas
-  - **Propósito:** Cache de indicadores fundamentais (e.g. LPA, VPA, P/L, P/VP, GrahamValue, BazinValue) raspados do Fundamentus/Finviz.
-- **`telegram_link:{token}`**
-  - **Tipo:** String | **TTL:** 10 minutos (600 segundos)
-  - **Propósito:** Token hexadecimal temporário gerado pela API web para emparelhamento seguro entre o usuário e o chat ID do bot do Telegram.
-- **`telegram_active_portfolio:{chatID}`**
-  - **Tipo:** String | **TTL:** 365 dias (31536000 segundos)
-  - **Propósito:** Guarda o UUID da carteira selecionada como ativa no contexto do chat do usuário no Telegram.
-- **`telegram_state:{chatID}`**
-  - **Tipo:** String | **TTL:** 1 hora (3600 segundos)
-  - **Propósito:** Armazena o estado atual da FSM de cadastro de transações via bot (tipo do ativo, quantidade, preço unitário, etc.).
+- **Autenticação, Sessão e Rate Limiting:**
+  - **`refresh_token:<token>`** (`String` | TTL padrão: **12h**, `JWT_REFRESH_TOKEN_TTL`): Armazena o `user_id` vinculado ao Refresh Token ativo. Consumido e rotacionado atomicamente em `POST /api/v1/auth/refresh`.
+  - **`rotated_token:<token>`** (`Hash` | TTL: `JWT_REFRESH_TOKEN_TTL`): Guarda `user_id`, `new_token` e `rotated_at` para permitir reuso idempotente dentro do **Grace Period** padrão de **30 segundos** (`JWT_REFRESH_GRACE_PERIOD`) e identificar *Replay Attacks* após essa janela. (`used_refresh_token:<token>` permanece suportada como fallback legado no Lua Script).
+  - **`user_active_tokens:<userID>`** (`Set` | TTL: `JWT_REFRESH_TOKEN_TTL`): Conjunto dos Refresh Tokens ativos do usuário para revogação em massa em casos de *Replay Attack*, troca de senha ou exclusão de conta.
+  - **`pwd_changed_at:<userID>`** e **`revoked_user:<userID>`** (`String` | TTL padrão: **15m**, `JWT_ACCESS_TOKEN_TTL`): Invalidação imediata de Access Tokens JWT já emitidos após troca de senha ou exclusão da conta.
+  - **`rate_limit:*`** (`String` | TTL por janela): Contadores distribuídos por IP (`rate_limit:auth:login:*`, `rate_limit:auth:register:*`, `rate_limit:auth:refresh:*`, `rate_limit:telegram:link:*`), por usuário autenticado (`rate_limit:market:invalidate:*`) e por hash SHA-256 do e-mail (`rate_limit:auth:login:email:*`).
+- **Mercado, Câmbio e Fundamentos:**
+  - **`quote:<symbol>`** (`String` | TTL padrão: **5m**, `REDIS_TTL_QUOTES`): Cache JSON de cotações em tempo real do Yahoo Finance.
+  - **`benchmarks:summary:v1`** (`String` | TTL: `REDIS_TTL_QUOTES`): Cache consolidado dos benchmarks (`^BVSP`, `^GSPC`, `BRL=X`, `IFIX.SA`).
+  - **`dividends:v2:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_DIVIDENDS`): Cache com os eventos de proventos processados pelo pipeline de `internal/dividend`.
+  - **`fx:BRL=X:10y`** (`String` | TTL padrão: **1h**, `REDIS_TTL_EXCHANGE_RATES`): Mapa de taxas de câmbio históricas de 10 anos do par USD/BRL.
+  - **`fundamentals:v2:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_FUNDAMENTALS`): Cache de indicadores fundamentais (EPS, BookValue, DividendYield, GrahamValue e BazinValue).
+- **Telegram e Workers:**
+  - **`telegram_link:<token>`** (`String` | TTL: **10 minutos**): Token hexadecimal de uso único (`GetDel`) para vinculação segura do chat do Telegram à conta web.
+  - **`telegram_active_portfolio:<chatID>`** (`String` | TTL: **365 dias**): UUID da carteira selecionada como ativa no bot do Telegram.
+  - **`telegram_state:<chatID>`** (`String` | TTL: **1 hora**): Estado JSON da FSM conversacional (lançamento de operação ou criação de alerta).
+  - **`lock:telegram_bot_poller`** (`String` | TTL: **30 segundos**, renovado a cada 10s): Lock de *Leader Election* garantindo apenas uma instância ativa fazendo *long polling* no Telegram.
+  - **`notified_dividend:*`** e **`daily_digest_sent:*`** (`String` | TTL: **48 horas**): Chaves de deduplicação impedindo notificações duplicadas de proventos pagos e resumos diários no mesmo dia.
 
 ---
 
 ## 🔍 Detalhamento de Módulos Core
 
-### 1. Autenticação e Segurança (Auth)
-A autenticação do stock-pulse é baseada em sessões web híbridas e seguras sem armazenar estado no backend da aplicação, aderente às melhores práticas do OWASP.
-- **Hashing de Senha:** Implementado com o algoritmo **Argon2id** nativo, protegendo a base de dados contra ataques de dicionário ou rainbow tables.
+### 1. Autenticação, Segurança e RBAC (Auth)
+A autenticação do stock-pulse é baseada em cookies seguros combinados com controle de rotação e revogação no Redis:
+- **Hashing e Proteção contra Timing Attacks:** Senhas são derivadas com **Argon2id** (`m=64MB, t=1, p=4`), limitadas por um semáforo de no máximo **8 hashes simultâneos** (`argon2Semaphore`) para evitar exaustão de memória. Quando um e-mail não existe no login, o serviço compara contra um `dummyPasswordHash` Argon2id válido para equalizar o tempo de resposta.
 - **Estrutura de Tokens:**
-  - `AccessToken`: JWT assinado via HMAC-SHA256, contendo dados do usuário e expiração configurável (padrão de **15 minutos**, ajustável via `JWT_ACCESS_TOKEN_TTL`). Transmitido via cookies seguros (`HttpOnly`, `Secure`, `SameSite=Lax`).
-  - `RefreshToken`: String opaca aleatória de 32 bytes gerada de forma segura e armazenada no Redis sob a chave `refresh_token:<token>` com expiração configurável (padrão de **12 horas**, ajustável via `JWT_REFRESH_TOKEN_TTL`). As sessões ativas do usuário são rastreadas em `user_active_tokens:<userID>`.
-- **Refresh Token Rotation (RTR) e Detecção de Replay Attack**:
-  - A cada renovação no endpoint `POST /api/v1/auth/refresh`, o refresh token antigo é invalidado e consumido, gerando um novo refresh token e um novo access token (`RotateRefreshToken`). Ambos os cookies são atualizados no cliente.
-  - O token consumido é mantido em `used_refresh_token:<token>` pelo tempo de vida do TTL.
-  - Caso um token já consumido seja reapresentado (tentativa de *Replay Attack*), o sistema detecta o comprometimento, revoga imediatamente **todas as sessões ativas do usuário** (`user_active_tokens:<userID>`), limpa os cookies e rejeita com `401 Unauthorized`.
+  - `AccessToken`: JWT (`HS256`, `iss="stock-pulse-api"`, `aud="stock-pulse-client"`) contendo `user_id`, `email` e `role`, com expiração padrão de **15 minutos** (`JWT_ACCESS_TOKEN_TTL`), enviado em cookie `HttpOnly`, `Secure` (fora de `development`) e `SameSite=Lax`.
+  - `RefreshToken`: Token opaco aleatório de 32 bytes armazenado no Redis (`refresh_token:<token>`, padrão **12 horas**, `JWT_REFRESH_TOKEN_TTL`) e rastreado em `user_active_tokens:<userID>`.
+- **Refresh Token Rotation (RTR) Atômico com Grace Period:**
+  - A renovação em `POST /api/v1/auth/refresh` executa o Lua Script `rotateRefreshTokenScript` atomicamente no Redis.
+  - O token consumido gera um novo `refresh_token` e grava metadados em `rotated_token:<oldToken>`. Caso abas paralelas no navegador reenviem o token antigo dentro da janela de tolerância de **30 segundos** (`JWT_REFRESH_GRACE_PERIOD`), o servidor retorna idempotentemente o `new_token` já emitido (`GRACE_PERIOD`).
+  - Se um token rotacionado for reapresentado **após** o Grace Period (tentativa de *Replay Attack*), o script revoga imediatamente **todas as sessões ativas do usuário** (`user_active_tokens:<userID>`), limpa os cookies e retorna `401 Unauthorized`.
+- **RBAC e Gestão de Conta:** Suporta papéis `USER` e `ADMIN` (o primeiro usuário cadastrado recebe `ADMIN` pela migração `000014`, ou via variável `ADMIN_EMAIL`), além de chave de serviço `ADMIN_API_KEY` (`X-Admin-Key`).
+- **Rate Limiting e Hardening HTTP:** Limitadores por IP no Redis para registro (5/min), login (10/min + bloqueio por hash de e-mail após 5 falhas em 15m), refresh (30/min) e link do Telegram (10/min), além de `RequestSizeLimit` (1 MB JSON / 15 MB Multipart) e `SecurityHeaders`.
 
 #### Endpoints de API:
-- `POST /api/v1/auth/register` - Criação de conta de usuário.
-- `POST /api/v1/auth/login` - Autenticação e geração de cookies de sessão.
-- `POST /api/v1/auth/logout` - Revogação de tokens e limpeza de cookies.
-- `POST /api/v1/auth/refresh` - Renovação de sessão com rotação de tokens (RTR).
-- `GET /api/v1/auth/me` - Retorna informações do usuário atual (requer autenticação).
+- `POST /api/v1/auth/register` — Criação de conta de usuário.
+- `POST /api/v1/auth/login` — Autenticação e injeção dos cookies de sessão.
+- `POST /api/v1/auth/logout` — Revogação do refresh token e limpeza de cookies.
+- `POST /api/v1/auth/refresh` — Renovação da sessão com RTR atômico e Grace Period.
+- `GET /api/v1/auth/me` — Dados do usuário autenticado.
+- `PUT /api/v1/user/profile` — Atualização de nome e e-mail do usuário.
+- `PUT /api/v1/user/password` — Troca de senha com revogação de todas as sessões e access tokens (`pwd_changed_at`).
+- `DELETE /api/v1/user/` — Exclusão da conta mediante confirmação da senha atual (`revoked_user`).
+- `GET /api/v1/admin/users` e `PATCH /api/v1/admin/users/{id}/role` — Listagem e gestão de papéis (`RequireAdmin`).
 
 #### Componentes de Código (Go):
-- **Handlers:** `auth.Handler.Register`, `auth.Handler.Login`, `auth.Handler.Logout`, `auth.Handler.Refresh`, `auth.Handler.Me`
-- **Services:** `auth.Service.Register`, `auth.Service.Login`, `auth.Service.RotateRefreshToken`, `auth.Service.RevokeRefreshToken`, `auth.Service.ValidateRefreshToken`, `auth.Service.GenerateAccessToken`
-- **Repositories:** `auth.Repository.CreateUser`, `auth.Repository.GetUserByEmail`, `auth.Repository.GetUserByID`
+- **Handlers:** `auth.Handler.Register`, `Login`, `Logout`, `Refresh`, `Me`, `UpdateProfile`, `UpdatePassword`, `DeleteUser`, `ListUsersAdmin`, `UpdateUserRoleAdmin`.
+- **Services:** `auth.Service.Register`, `Login`, `RotateRefreshToken`, `RevokeRefreshToken`, `RevokeAllUserSessions`, `ValidateRefreshToken`, `GenerateAccessToken`, `UpdateProfile`, `UpdatePassword`, `DeleteUser`, `UpdateUserRole`.
+- **Middlewares:** `middleware.AuthRequired`, `middleware.RequireAdmin`, `middleware.RateLimit*`, `middleware.RequestSizeLimit`, `middleware.SecurityHeaders`, `middleware.CORS`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Cliente as Navegador do Usuário
-    participant Handler as auth.Handler
-    participant Service as auth.Service
-    participant Repo as auth.Repository
-    participant DB as PostgreSQL ("user")
-    participant Redis as Redis (refresh_token:*, used_refresh_token:*, user_active_tokens:*)
+    participant Cliente as "Navegador do Usuário"
+    participant Handler as "auth.Handler"
+    participant Service as "auth.Service"
+    participant Repo as "auth.Repository"
+    participant DB as "PostgreSQL (user)"
+    participant Redis as "Redis (refresh/rotated/active)"
 
-    %% Cadastro
-    Note over Cliente, DB: Fluxo de Registro (POST /api/v1/auth/register)
-    Cliente->>Handler: Envia JSON (Email, Nome, Senha)
-    Handler->>Service: Register(ctx, user)
-    Note over Service: Hashing Argon2id da Senha
-    Service->>Repo: CreateUser(ctx, email, hash, nome)
+    Note over Cliente, DB: "Fluxo de Registro (POST /api/v1/auth/register)"
+    Cliente->>Handler: Envia JSON (Nome, Email, Senha)
+    Handler->>Service: Register(ctx, name, email, password)
+    Note over Service: Hashing Argon2id (semáforo máx. 8)
+    Service->>Repo: CreateUser(ctx, name, email, hash)
     Repo->>DB: INSERT INTO "user"
-    DB-->>Repo: UUID do usuário criado
+    DB-->>Repo: Usuário criado
     Repo-->>Service: OK
-    Service-->>Handler: Usuário criado
+    Service-->>Handler: Usuário
     Handler-->>Cliente: Status 201 Created
 
-    %% Login
-    Note over Cliente, Redis: Fluxo de Login (POST /api/v1/auth/login)
+    Note over Cliente, Redis: "Fluxo de Login (POST /api/v1/auth/login)"
     Cliente->>Handler: Envia JSON (Email, Senha)
-    Handler->>Service: Login(ctx, email, senha)
+    Handler->>Service: Login(ctx, email, password)
     Service->>Repo: GetUserByEmail(ctx, email)
     Repo->>DB: SELECT FROM "user" WHERE email = $1
-    DB-->>Repo: Registro do Usuário
-    Repo-->>Service: Dados com Senha Hasteada
-    Note over Service: Validação da senha com Argon2id
-    Service->>Service: GenerateAccessToken (JWT, TTL 15m)
-    Note over Service: Cria RefreshToken opaco (32 bytes)
-    Service->>Redis: SET refresh_token:<token> = userID (TTL 12h) + SADD user_active_tokens:<userID>
-    Service-->>Handler: Tokens (Access e Refresh)
-    Note over Handler: Injeta nos cookies HttpOnly (access_token, refresh_token)
-    Handler-->>Cliente: Status 200 OK
+    DB-->>Repo: Usuário com PasswordHash
+    Note over Service: Validação Argon2id (ou dummy hash se inexistente)
+    Service->>Service: GenerateAccessToken (JWT 15m) + GenerateRefreshToken (32 bytes)
+    Service->>Redis: SET refresh_token:<token> (12h) + SADD user_active_tokens:<userID>
+    Service-->>Handler: user, accessToken, refreshToken
+    Handler-->>Cliente: Cookies HttpOnly + Status 200 OK
 
-    %% Refresh com RTR
-    Note over Cliente, Redis: Fluxo de Refresh com RTR (POST /api/v1/auth/refresh)
-    Cliente->>Handler: Envia cookie com Refresh Token
+    Note over Cliente, Redis: "Fluxo de Refresh com RTR e Grace Period (POST /api/v1/auth/refresh)"
+    Cliente->>Handler: Envia cookie refresh_token
     Handler->>Service: RotateRefreshToken(ctx, oldToken)
-    alt Token já consumido em used_refresh_token (Replay Attack)
-        Service->>Redis: SMembers + DEL todas as chaves em user_active_tokens:<userID>
-        Service-->>Handler: Erro de Replay Attack (401 Unauthorized)
-        Handler->>Cliente: Limpa cookies + Status 401
-    else Token ativo válido
-        Service->>Redis: DEL refresh_token:<oldToken> + SREM user_active_tokens
-        Service->>Redis: SET used_refresh_token:<oldToken> = userID (TTL 12h)
-        Service->>Service: GenerateRefreshToken (Novo token)
-        Service->>Redis: SET refresh_token:<newToken> + SADD user_active_tokens
-        Service-->>Handler: userID, newRefreshToken
+    Note over Service, Redis: Lua Script atômico (rotateRefreshTokenScript)
+    alt "Token em rotated_token:<oldToken> dentro do Grace Period (30s)"
+        Redis-->>Service: GRACE_PERIOD + userID + existingNewToken
+        Service-->>Handler: userID, existingNewToken
+        Handler-->>Cliente: Atualiza cookies + Status 200 OK
+    else "Token em rotated_token fora do Grace Period (Replay Attack)"
+        Redis->>Redis: SMEMBERS + DEL user_active_tokens:<userID> e refresh_token:*
+        Redis-->>Service: REPLAY_ATTACK
+        Service-->>Handler: Erro de reutilização de token
+        Handler-->>Cliente: Limpa cookies + Status 401 Unauthorized
+    else "Token ativo válido"
+        Redis->>Redis: DEL refresh_token:<oldToken> + SET refresh_token:<newToken> + HSET rotated_token:<oldToken>
+        Redis-->>Service: ROTATED + userID + newRefreshToken
         Handler->>Service: GetUserByID + GenerateAccessToken(user)
-        Service-->>Handler: newAccessToken
-        Note over Handler: Injeta novos cookies HttpOnly (access_token e refresh_token)
-        Handler-->>Cliente: Status 200 OK
+        Handler-->>Cliente: Injeta novos cookies HttpOnly + Status 200 OK
     end
 ```
 
 ---
 
-### 2. Inserção de Transações e Auto-Cura (Transactions, Bulk Import & Backfill)
-O gerenciamento do histórico de transações é centralizado e atua ativamente para garantir a consistência cambial e histórica da carteira de forma transparente.
-- **Inserção de Transação:** Através da chamada do endpoint `POST /api/v1/portfolios/{id}/transactions`, o sistema invoca a função `portfolio.Handler.AddTransaction`.
-- **Importação em Massa via CSV:** Ao enviar um arquivo delimitado contendo transações para o endpoint `POST /api/v1/portfolios/{id}/transactions/bulk` (`portfolio.Handler.BulkImportTransactions`), o `portfolio.Service` valida a carteira, faz a leitura das linhas sequencialmente e executa o processamento individual chamando `s.AddTransaction` em um loop para cada linha. Não há transação SQL global para todo o CSV; cada linha executa separadamente suas inserções no PostgreSQL e pode disparar goroutines de preenchimento histórico assíncrono.
-- **Conversão de Câmbio LOCF (Last Observation Carried Forward):** Se a moeda do ativo for diferente da moeda base da carteira, a API busca a cotação cambial histórica exata do dia da transação. Caso a taxa específica daquela data não esteja gravada, executa-se uma query inteligente que seleciona a cotação mais próxima registrada no passado:
+### 2. Inserção de Transações, Conversões e Auto-Cura (Transactions, Bulk Import & Backfill)
+O gerenciamento do histórico de transações atua ativamente para garantir consistência cambial, saldo de custódia e séries históricas:
+- **Inserção Individual e Edição:** `POST /api/v1/portfolios/{id}/transactions` e `PUT /api/v1/portfolios/{id}/transactions/{txId}` validam propriedade da carteira (anti-IDOR), saldo disponível para vendas/saídas (`validateSellQuantity`), calculam o `TotalCost` considerando taxas (`fee`) e resolvem o câmbio histórico automático.
+- **Conversões Societárias Atômicas:** `POST /api/v1/portfolios/{id}/conversions` (`portfolio.Service.ConvertAsset`) registra atomicamente via `UnitOfWork` uma saída (`CONVERSION_OUT`) do ativo de origem e uma entrada (`CONVERSION_IN`) no ativo de destino, disparando o *backfill* histórico do ativo destino.
+- **Importação em Massa via CSV:** `POST /api/v1/portfolios/{id}/transactions/bulk` (`portfolio.Service.BulkAddTransactions`) lê arquivos delimitados por `;` linha a linha e chama `s.AddTransaction` individualmente, retornando `BulkImportResult` (contagem de sucessos e lista de erros por linha).
+- **Conversão de Câmbio LOCF (Last Observation Carried Forward):** Para ativos em moeda diferente da base da carteira, consulta no PostgreSQL a cotação cambial da data da operação ou a imediatamente anterior disponível:
   ```sql
   SELECT p.close_price 
   FROM asset_daily_price p 
@@ -362,33 +400,36 @@ O gerenciamento do histórico de transações é centralizado e atua ativamente 
   ORDER BY p.price_date DESC LIMIT 1
   ```
 - **Processo de Auto-Cura (Auto-Healing):**
-  - **Micro-Backfills Síncronos (`BackfillGap`):** Se uma taxa cambial estiver faltando na base local durante a execução da transação, a API roda sincronamente o `BackfillGap` no par cambial (`USDBRL=X`) para buscar os preços faltantes no Yahoo Finance.
-  - **Preenchimento Histórico Assíncrono (`BackfillHistoricalPrices` / `BackfillGap`):** Se a base não possuir série temporal histórica do ativo importado (últimos 7 dias vazios) ou se a transação inserida for anterior à cotação mais antiga registrada localmente no banco de dados, uma Goroutine em background é disparada com um contexto temporário de **3 minutos** (`context.WithTimeout`) para preencher a série histórica e alinhar as cotações, cobrando o período de até **10 anos** (`range=10y`) obtido do Yahoo Finance de forma assíncrona.
+  - **Micro-Backfills Síncronos (`BackfillGap`):** Se a taxa cambial estiver ausente localmente durante uma transação, a API executa `BackfillGap` sincronamente para o par cambial (ex: `USDBRL=X`) buscando cotações faltantes no Yahoo Finance.
+  - **Preenchimento Histórico Assíncrono (`BackfillHistoricalPrices` / `BackfillGap`):** Em background (goroutine com timeout de **3 minutos**), verifica se há histórico recente nos últimos 7 dias ou se a transação é anterior à data local mais antiga (`GetOldestPriceDate`), preenchendo até **10 anos** (`range=10y`) de histórico de fechamento (e de `USDBRL=X` para ativos USD em carteiras BRL).
 
 #### Endpoints de API:
-- `POST /api/v1/portfolios/{id}/transactions` - Registra uma nova transação.
-- `POST /api/v1/portfolios/{id}/transactions/bulk` - Importação em lote via CSV.
-- `GET /api/v1/portfolios/{id}/transactions` - Lista transações do portfólio.
-- `PUT /api/v1/portfolios/{id}/transactions/{txId}` - Atualiza transação existente.
-- `DELETE /api/v1/portfolios/{id}/transactions/{txId}` - Remove uma transação.
+- `GET /api/v1/portfolios` e `POST /api/v1/portfolios` — Lista e cria carteiras.
+- `GET /api/v1/portfolios/{id}`, `PUT /api/v1/portfolios/{id}/default`, `DELETE /api/v1/portfolios/{id}` — Detalhes, definição de carteira padrão e remoção.
+- `GET /api/v1/portfolios/{id}/transactions`, `POST /api/v1/portfolios/{id}/transactions`, `PUT /api/v1/portfolios/{id}/transactions/{txId}`, `DELETE /api/v1/portfolios/{id}/transactions/{txId}` — CRUD de transações de renda variável.
+- `POST /api/v1/portfolios/{id}/conversions` — Conversão/incorporação societária atômica entre ativos.
+- `POST /api/v1/portfolios/{id}/transactions/bulk` — Importação em lote via CSV (`;`).
+- `GET /api/v1/portfolios/{id}/performance`, `GET /api/v1/portfolios/{id}/dividends`, `GET /api/v1/portfolios/{id}/export` — Rentabilidade com benchmarks, proventos calculados e exportação `.zip`.
+- `GET /api/v1/portfolios/{portfolioID}/history/` — Ledger unificado (`internal/history`: Renda Variável, Renda Fixa e Tesouro Direto).
+- `GET /api/v1/assets/search`, `GET /api/v1/assets/{ticker}`, `GET /api/v1/quotes/{ticker}`, `GET /api/v1/market/benchmarks`, `POST /api/v1/market/quotes/invalidate` — Busca, metadados, cotações, benchmarks e invalidação de cache.
+- `GET /api/v1/admin/assets` e `PATCH /api/v1/admin/assets/{id}` — Catálogo global e ajuste administrativo de tipo de ativo (`RequireAdmin`).
 
 #### Componentes de Código (Go & TypeScript):
-- **Handlers (Go):** `portfolio.Handler.AddTransaction`, `portfolio.Handler.BulkImportTransactions`
-- **Services (Go):** `portfolio.Service.AddTransaction`, `portfolio.Service.BulkAddTransactions`, `portfolio.DividendService`, `portfolio.PerformanceService`, `portfolio.Service.BackfillGap`, `portfolio.Service.BackfillHistoricalPrices`
-- **Motor Financeiro (Go):** `calculator.UpdatePositionOnTransaction`, `calculator.DetermineAssetType`, `calculator.CalculatePositionMetrics`
-- **Repositories (Go):** `portfolio.Repository.GetPortfolioByID`, `portfolio.Repository.GetAssetAndCurrencyByTicker`, `portfolio.Repository.CreateAsset`, `portfolio.Repository.GetExchangeRateByDate` (usando o método LOCF), `portfolio.Repository.CreateTransaction`, `portfolio.Repository.GetDailyPrices`, `portfolio.Repository.GetOldestPriceDate`
-- **Frontend (TSX):** `TransactionHistory.tsx` (componente modularizado em `src/components/portfolio/transactions/` com inicialização inteligente de filtros `setFilterTxYear` e `setFilterTxMonth`)
+- **Handlers (Go):** `portfolio.Handler`, `history.Handler`, `fixedincome.Handler`, `market.Handler`.
+- **Services (Go):** `portfolio.Service` (`AddTransaction`, `UpdateTransaction`, `ConvertAsset`, `BulkAddTransactions`, `BackfillGap`, `BackfillHistoricalPrices`, `GetPortfolioDividends`, `GetPortfolioPerformance`), `history.Service`, `fixedincome.Service`.
+- **Motor Financeiro (Go):** `calculator.UpdatePositionOnTransaction`, `calculator.DetermineAssetType`, `calculator.CalculatePositionMetrics`.
+- **Frontend (TSX):** `TransactionHistory.tsx` e subcomponentes em `src/components/portfolio/transactions/` (`TransactionFilterBar.tsx`, `TransactionGroupList.tsx`).
 
 #### Diagrama 1: Fluxo de Transação Individual (Single Transaction Flow)
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Cliente as Navegador do Usuário
-    participant Handler as portfolio.Handler
-    participant Service as portfolio.Service
-    participant Repo as portfolio.Repository
-    participant DB as PostgreSQL (asset, transaction, asset_daily_price)
-    participant Provider as Yahoo Finance API
+    participant Cliente as "Navegador do Usuário"
+    participant Handler as "portfolio.Handler"
+    participant Service as "portfolio.Service"
+    participant Repo as "portfolio.Repository"
+    participant DB as "PostgreSQL (asset, transaction, asset_daily_price)"
+    participant Provider as "Yahoo Finance API"
     
     Cliente->>Handler: POST /api/v1/portfolios/{id}/transactions
     Handler->>Service: AddTransaction(ctx, userID, tx)
@@ -397,439 +438,346 @@ sequenceDiagram
     Repo->>DB: SELECT FROM portfolio WHERE id = $1
     DB-->>Repo: Carteira (Moeda Base: BRL)
     
-    Service->>Repo: GetAssetAndCurrencyByTicker(ctx, Ticker)
-    alt Ativo não existe no Banco
+    Service->>Repo: GetAssetMetadataByTicker(ctx, Ticker)
+    alt "Ativo não existe no Banco"
         Repo->>DB: SELECT FROM asset WHERE ticker = $1
-        DB-->>Repo: Erro (Not Found)
+        DB-->>Repo: pgx.ErrNoRows
         Service->>Provider: GetQuote(ctx, Ticker)
-        Provider-->>Service: Dados do Ativo (Moeda: USD)
+        Provider-->>Service: Dados do Ativo (ex: AAPL, Moeda: USD)
         Service->>Repo: CreateAsset(ctx, ticker, nome, tipo, moeda)
         Repo->>DB: INSERT INTO asset
         DB-->>Repo: assetID
-    else Ativo Existe
+    else "Ativo Existe"
         DB-->>Repo: assetID, USD
     end
     
-    %% Validação Cambial / LOCF
-    Note over Service, DB: Validação Cambial (Ativo USD vs Carteira BRL)
+    Note over Service, DB: "Validação Cambial (Ativo USD vs Carteira BRL)"
     Service->>Repo: GetExchangeRateByDate(ctx, "USDBRL=X", dataTx)
     Repo->>DB: LOCF Query (busca cotação <= dataTx)
     
-    alt Taxa Não Encontrada (Cache/DB Miss)
+    alt "Taxa Não Encontrada"
         DB-->>Repo: Sem resultados
-        Service->>Service: Executa síncrono BackfillGap("USDBRL=X", dataTx)
-        Service->>Provider: Busca histórico pontual de USDBRL=X
+        Service->>Service: BackfillGap("USDBRL=X", dataTx) síncrono
+        Service->>Provider: Busca histórico de USDBRL=X
         Provider-->>Service: Taxa de Câmbio
-        Service->>Repo: Salva taxa no banco
+        Service->>Repo: SaveDailyPrices
         Repo->>DB: INSERT INTO asset_daily_price
-        Service->>Repo: GetExchangeRateByDate (Tenta novamente)
-        Repo->>DB: SELECT close_price FROM asset_daily_price
-        DB-->>Repo: Taxa recuperada (ex: 5.1200)
-    else Taxa Encontrada
-        DB-->>Repo: Taxa de Câmbio (ex: 5.1200)
+        Service->>Repo: GetExchangeRateByDate (nova tentativa)
+        DB-->>Repo: Taxa recuperada (ex: 5.0000)
+    else "Taxa Encontrada"
+        DB-->>Repo: Taxa de Câmbio (ex: 5.0000)
     end
     
-    Note over Service: Calcula custo total (Qtd * Preço * Taxa)
+    Note over Service: "Calcula TotalCost = (Qtd * Preço) +/- Fee"
     Service->>Repo: CreateTransaction(ctx, tx)
     Repo->>DB: INSERT INTO transaction
     DB-->>Repo: Transação salva
-    Repo-->>Service: Registro da Transação
     
-    %% Goroutine de Auto-Cura
-    Note over Service: Dispara Goroutine de Auto-Cura (3m timeout)
     rect rgb(200, 220, 255)
-        go-->>Service: Executa em Background
+        Note over Service: "Goroutine de Auto-Cura (timeout 3m)"
         Service->>Repo: GetDailyPrices(bgCtx, assetID, ultimos_7_dias)
-        alt Sem histórico recente ou transação antiga
+        alt "Sem histórico recente ou transação antiga"
             Service->>Repo: GetOldestPriceDate(bgCtx, assetID)
-            Repo->>DB: SELECT MIN(price_date) FROM asset_daily_price
-            DB-->>Repo: Menor data local
-            Service->>Service: Roda BackfillHistoricalPrices ou BackfillGap (background)
-            Service->>Provider: Busca cotações históricas (até 10 anos - range=10y)
-            Provider-->>Service: Dados Históricos de Fechamento
-            Service->>Repo: Insere série histórica
-            Repo->>DB: INSERT INTO asset_daily_price (várias linhas)
+            Service->>Service: BackfillHistoricalPrices ou BackfillGap (até range=10y)
+            Service->>Provider: Busca série histórica de fechamento
+            Provider-->>Service: Cotações diárias
+            Service->>Repo: SaveDailyPrices
         end
     end
     
     Service-->>Handler: Transação confirmada
-    Handler-->>Cliente: Status 201 Created com dados da transação
+    Handler-->>Cliente: Status 201 Created
 ```
 
 #### Diagrama 2: Fluxo de Importação em Lote via CSV (Bulk Import Flow)
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Cliente as Navegador (Arquivo CSV)
-    participant Handler as portfolio.Handler
-    participant Service as portfolio.Service
-    participant Repo as portfolio.Repository
-    participant DB as PostgreSQL (portfolio, transaction)
+    participant Cliente as "Navegador (CSV delimitado por ;)"
+    participant Handler as "portfolio.Handler"
+    participant Service as "portfolio.Service"
+    participant Repo as "portfolio.Repository"
+    participant DB as "PostgreSQL (portfolio, transaction)"
     
-    Cliente->>Handler: POST /api/v1/portfolios/{id}/transactions/bulk (Upload CSV)
+    Cliente->>Handler: POST /api/v1/portfolios/{id}/transactions/bulk
     Handler->>Service: BulkAddTransactions(ctx, userID, portfolioID, file)
     Service->>Repo: GetPortfolioByID(ctx, portfolioID, userID)
     Repo->>DB: SELECT FROM portfolio WHERE id = $1
     DB-->>Repo: Carteira
-    Note over Service: Valida arquivo e ignora cabeçalho
+    Note over Service: Lê CSV (Comma=';') e ignora cabeçalho Date/Data
     
-    loop Para cada registro no CSV (Linha por linha)
-        Note over Service: Processa dados (Data, Ticker, Tipo, Qtd, Preço)
+    loop "Para cada linha do CSV"
+        Note over Service: Valida Date, Ticker, Type, Quantity, UnitPrice, ExchangeRate e Fee
         Service->>Service: AddTransaction(ctx, userID, tx)
-        Note over Service: Executa individualmente validações, taxas de câmbio e inserção
-        Service->>DB: INSERT INTO transaction e triggers de backfill
+        Service->>DB: INSERT INTO transaction + auto-backfill
         DB-->>Service: OK
     end
     
-    Service-->>Handler: BulkImportResult (Sucesso, Lista de Erros)
-    Handler-->>Cliente: Status 200 OK com estatísticas e erros encontrados
+    Service-->>Handler: BulkImportResult (Success, Errors)
+    Handler-->>Cliente: Status 200 OK (ou 206 se houver erros parciais)
 ```
 
 ---
 
 ### 3. Scraping e Motor de Avaliação (Fundamentals & Valuation)
-O sistema calcula dinamicamente indicadores fundamentalistas e o preço justo sob premissas matemáticas tradicionais.
-- **Busca de Fundamentos:** Ao acessar a rota de carregamento da carteira `GET /api/v1/portfolios/{id}`, a API orquestra através do `portfolio.Service` tarefas concorrentes usando uma estrutura de sincronização `sync.WaitGroup` para recuperar em paralelo as cotações de mercado e os fundamentos de todos os ativos sob custódia daquele usuário.
-- **Mecanismo de Scraping:**
-  - **Ativos B3 (`.SA`):** O módulo `FundamentusScraper` realiza a leitura de páginas do site Fundamentus via regex no endpoint `/detalhes.php` coletando os valores de LPA (Lucro Por Ação), VPA (Valor Patrimonial por Ação) e Dividend Yield.
-  - **Ativos Internacionais:** O `Scraper` faz requisições ao Finviz (`/quote.ashx`) processando regex para buscar EPS (Earnings Per Share), Book Value (valor contábil por ação) e dividendos acumulados.
+O sistema calcula dinamicamente indicadores fundamentalistas e preço justo sob premissas clássicas de valuation:
+- **Busca Paralela de Fundamentos:** Ao carregar `GET /api/v1/portfolios/{id}`, `portfolio.Service.GetPortfolioDetails` dispara goroutines coordenadas via `sync.WaitGroup` para buscar cotações e indicadores fundamentalistas de cada ativo ativo da carteira.
+- **Mecanismo de Scraping (`internal/market/scraper.go`):**
+  - **Ativos B3 (`.SA`):** `Scraper.ScrapeFundamentus` consulta `/detalhes.php?papel={ticker}` via regex para extrair **LPA**, **VPA** (com fallback para **VP/Cota**) e **Div. Yield**.
+  - **Ativos Internacionais:** `Scraper.ScrapeFinviz` consulta `/quote.ashx?t={ticker}` via regex para extrair **EPS (ttm)**, **Book/sh** e **Dividend %**.
 - **Fórmulas de Valuation Aplicadas:**
-  - **Preço Justo de Benjamin Graham:** Define o limite máximo ideal para compra de ativos de valor estável:
+  - **Preço Justo de Benjamin Graham:**
     $$\text{Graham Value} = \sqrt{22.5 \times \text{LPA} \times \text{VPA}}$$
-  - **Preço Teto de Décio Bazin:** Utiliza a distribuição anual de rendimentos para projetar um preço justo com base em uma taxa de desconto exigida de 6%:
-    $$\text{Bazin Value} = \frac{\text{Dividendo Anual}}{0.06}$$
-    onde o dividendo anual absoluto é calculado a partir de:
-    $$\text{Dividendo Anual} = \text{Preço Atual} \times \left(\frac{\text{Dividend Yield}}{100}\right)$$
-- **Scraping e Orquestração de Dividendos (`DividendGateway`):**
-  - Integra dados de múltiplas fontes (`B3DividendSource`, `FundamentusDividendSource`, `StockAnalysisDividendSource`, `YahooDividendSource`).
-  - **Filtro de Desduplicação (Fuzzy Matching):** Agrupa dividendos de FIIs e ações para evitar registros duplicados quando combinando fontes diferentes (ex: primária B3 + secundária Fundamentus). Ignora ajustes de diferença absolutas de poucos centavos (≤ R$ 0,05).
+  - **Preço Teto de Décio Bazin:** Calculado em `market.Service.GetFundamentals` usando a cotação atual do ativo e taxa mínima exigida de 6% a.a.:
+    $$\text{Bazin Value} = \frac{\text{Preço Atual} \times \left(\frac{\text{Dividend Yield}}{100}\right)}{0.06}$$
+- **Múltiplos Calculados (`calculator.CalculateValuationRatios`):** P/VP e P/L calculados a partir do preço atual, Book Value e EPS.
 
 #### Endpoints de API:
-- `GET /api/v1/portfolios/{id}` - Retorna a carteira com métricas e múltiplos fundamentalistas integrados.
-- `GET /api/v1/portfolios/{id}/dividends` - Retorna a série de dividendos e proventos projetados/pagos ao portfólio.
+- `GET /api/v1/portfolios/{id}` — Retorna a carteira com posições consolidadas, cotações, Graham, Bazin, P/VP e P/L.
+- `GET /api/v1/market/benchmarks` — Retorna resumo cacheado dos principais índices de mercado (`IBOV`, `SP500`, `USDBRL`, `IFIX`).
 
 #### Componentes de Código (Go & TypeScript):
-- **Motor Financeiro (Go):** `calculator.CalculateValuationRatios`, `calculator.DetermineAssetType`
-- **Structs de Scraping (Go):** `market.Scraper`, `market.FundamentusScraper`, `market.StockAnalysisScraper`, `market.DividendGateway`
-- **Métodos (Go):** `Scraper.GetFundamentals`, `Scraper.ScrapeFundamentus`, `Scraper.ScrapeFinviz`, `FundamentusScraper.GetDividends`, `StockAnalysisScraper.GetDividends`, `market.Service.GetFundamentals` (que gerencia o cache Redis e orquestração).
-- **Frontend (TSX):** `PortfolioAnalysis.tsx` (descomposto em `src/components/portfolio/analysis/`).
+- **Motor Financeiro (Go):** `calculator.CalculateValuationRatios`, `calculator.DetermineAssetType`.
+- **Market Data & Scraping (Go):** `market.Scraper` (`GetFundamentals`, `ScrapeFundamentus`, `ScrapeFinviz`), `market.Service` (`GetQuote`, `GetFundamentals`, `GetBenchmarks`, `InvalidateQuoteCache`).
+- **Frontend (TSX):** `PortfolioAnalysis.tsx` e subcomponentes em `src/components/portfolio/analysis/`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Cliente as Navegador (Frontend)
-    participant PortfolioHandler as portfolio.Handler
-    participant PortfolioSvc as portfolio.Service
-    participant MarketSvc as market.Service
-    participant Redis as Redis (fundamentals:v2:*)
-    participant Scraper as market.Scraper
-    participant Fundamentus as Fundamentus (B3)
-    participant Finviz as Finviz (Global)
-    participant DB as PostgreSQL (asset_event, transaction)
+    participant Cliente as "Navegador (Frontend)"
+    participant PortfolioHandler as "portfolio.Handler"
+    participant PortfolioSvc as "portfolio.Service"
+    participant MarketSvc as "market.Service"
+    participant Redis as "Redis (fundamentals:v2:*)"
+    participant Scraper as "market.Scraper"
+    participant Fundamentus as "Fundamentus (B3)"
+    participant Finviz as "Finviz (Global)"
 
     Cliente->>PortfolioHandler: GET /api/v1/portfolios/{id}
     PortfolioHandler->>PortfolioSvc: GetPortfolioDetails(ctx, portfolioID, userID)
-    Note over PortfolioSvc: Cria sync.WaitGroup para busca concorrente de ativos
+    Note over PortfolioSvc: sync.WaitGroup para busca concorrente por ativo
     
-    par Para cada ativo da carteira
+    par "Para cada posição ativa da carteira"
         PortfolioSvc->>MarketSvc: GetFundamentals(ctx, ticker)
         MarketSvc->>Redis: GET fundamentals:v2:<ticker>
-        alt Cache Hit
+        alt "Cache Hit"
             Redis-->>MarketSvc: JSON com fundamentos
-        else Cache Miss (12h TTL)
+        else "Cache Miss (TTL padrão 1h)"
             MarketSvc->>Scraper: GetFundamentals(ctx, ticker)
-            alt Ativo Nacional (.SA)
+            alt "Ativo Nacional (.SA)"
                 Scraper->>Fundamentus: GET detalhes.php?papel=TICKER
-                Fundamentus-->>Scraper: HTML brutas
-                Note over Scraper: Executa Regex para extrair LPA, VPA, Yield (%)
-            else Ativo Global (Internacional)
+                Fundamentus-->>Scraper: HTML bruto
+                Note over Scraper: Regex extrai LPA, VPA (ou VP/Cota) e Div. Yield
+            else "Ativo Global (Internacional)"
                 Scraper->>Finviz: GET quote.ashx?t=TICKER
-                Finviz-->>Scraper: HTML brutas
-                Note over Scraper: Executa Regex para extrair EPS, Book Value
+                Finviz-->>Scraper: HTML bruto
+                Note over Scraper: Regex extrai EPS (ttm), Book/sh e Dividend %
             end
-            Note over Scraper: Aplica fórmulas de Preço Teto de Graham
-            MarketSvc->>MarketSvc: Calcula Preço Teto de Bazin (usando cotação atual)
-            MarketSvc->>Redis: SET fundamentals:v2:<ticker> (12h TTL)
-            MarketSvc-->>PortfolioSvc: Objeto com Indicadores & Preços Justos
+            Note over Scraper: Calcula Preço Justo de Graham
+            MarketSvc->>MarketSvc: Busca cotação e calcula Preço Teto de Bazin
+            MarketSvc->>Redis: SET fundamentals:v2:<ticker> (TTL 1h)
+            MarketSvc-->>PortfolioSvc: Fundamentos e Preços Teto
         end
     end
     
-    PortfolioSvc-->>PortfolioHandler: Dados consolidados do Portfólio + Indicadores
-    PortfolioHandler-->>Cliente: JSON com precificação justa injetada
+    PortfolioSvc-->>PortfolioHandler: Portfólio + Posições + Indicadores
+    PortfolioHandler-->>Cliente: JSON consolidado
 ```
 
 ---
 
-### 4. Módulo de Proventos (Dividends & Yields)
+### 4. Módulo de Proventos (`internal/dividend` & Yields)
 
-O módulo de proventos é responsável pela obtenção, normalização, deduplicação e persistência de eventos corporativos de distribuição de rendimentos (dividendos, JCP, rendimentos de FIIs, amortizações) para todos os tipos de ativos suportados pela plataforma. A arquitetura é baseada em um **Gateway multi-fonte com roteamento por tipo de ativo**, fallback automático e cache Redis.
+Toda a coleta, normalização, deduplicação, validação e resolução (Fuzzy Match) de proventos é centralizada exclusivamente no pacote `backend/internal/dividend`. A arquitetura utiliza um **Gateway multi-fonte com fallback sequencial por tipo de ativo** e cache no Redis (`dividends:v2:<ticker>`).
 
-#### 4.1 Arquitetura do `DividendGateway`
+#### 4.1 Arquitetura do `dividend.Gateway` e Fontes de Dados
 
-O `DividendGateway` atua como orquestrador central, definindo **rotas específicas por tipo de ativo**. Cada rota configura uma hierarquia de fontes com papéis distintos:
+O `dividend.Gateway` (`backend/internal/dividend/gateway.go`) mantém uma cadeia ordenada de fontes por tipo de ativo. Ao ocorrer *cache miss*, ele consulta as fontes em ordem sequencial e interrompe assim que a primeira fonte produzir eventos válidos após o pipeline (`ProcessPipeline`).
 
-| Papel | Descrição |
-|---|---|
-| **Primary** | Fonte consultada primeiro. Se retornar dados, é usada como base principal. |
-| **Secondary** | Consultada em paralelo à primary para **enriquecimento e merge**. |
-| **Fallback** | Usada apenas se primary e secondary falharem ou retornarem vazio. |
-
-As 4 fontes de dados disponíveis são:
-
-| Fonte | Módulo | Método de Captura | Tipos Suportados |
+| Fonte | Struct / Client | Método de Captura | Tipos Suportados |
 |---|---|---|---|
-| **B3** | `B3DividendSource` / `B3Client` | API REST oficial da B3 (JSON + Base64) | Ações BR, ETF BR |
-| **Fundamentus** | `FundamentusDividendSource` / `FundamentusClient` | Web scraping HTML (goquery + ISO-8859-1) | Ações BR, FII, FIAGRO, ETF BR, BDR |
-| **StockAnalysis** | `StockAnalysisDividendSource` / `StockAnalysisClient` | Web scraping HTML (goquery) | Ações BR, FII, FIAGRO, ETF BR, BDR, Ações US, ETF US |
-| **Yahoo Finance** | `YahooDividendSource` / `YahooClient` | API REST Chart (JSON) | Ações BR, FII, FIAGRO, ETF BR, BDR, Ações US, ETF US, Crypto |
+| **Investidor10** | `Investidor10DividendSource` / `Investidor10Client` | Web scraping HTML (`goquery`) | `STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR`, `STOCK_US`, `ETF_US` |
+| **Fundamentus** | `FundamentusDividendSource` / `FundamentusClient` | Web scraping HTML (`goquery` + ISO-8859-1) | `STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR` |
+| **B3** | `B3DividendSource` / `B3Client` | API REST oficial B3 (JSON + Base64, rate limit 2s) | `STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR` |
+| **StockAnalysis** | `StockAnalysisDividendSource` / `StockAnalysisClient` | Web scraping HTML (`goquery`) | `STOCK_US`, `ETF_US` |
 
 #### 4.2 Tabela de Roteamento por Tipo de Ativo
 
-O gateway define as seguintes rotas de prioridade:
-
-| Tipo de Ativo | Primary | Secondary | Fallback |
+| Tipo de Ativo | 1ª Fonte (Primária) | 2ª Fonte (Fallback 1) | 3ª Fonte (Fallback 2) |
 |---|---|---|---|
-| **`STOCK_BR`** (Ações BR) | B3 | Fundamentus | StockAnalysis |
-| **`FII`** (Fundos Imobiliários) | Fundamentus | StockAnalysis | — |
-| **`FIAGRO`** (Fundos Agro) | Fundamentus | StockAnalysis | — |
-| **`ETF_BR`** (ETFs BR) | B3 | StockAnalysis | Yahoo |
-| **`BDR`** (BDRs) | StockAnalysis | Fundamentus | Yahoo |
-| **`STOCK_US`** (Ações US) | StockAnalysis | — | Yahoo |
-| **`ETF_US`** (ETFs US) | StockAnalysis | — | Yahoo |
-| **`CRYPTO`** (Criptomoedas) | Yahoo | — | — |
+| **`STOCK_BR`** (Ações BR) | Investidor10 | Fundamentus | B3 |
+| **`FII`** (Fundos Imobiliários) | Investidor10 | Fundamentus | B3 |
+| **`FIAGRO`** (Fundos Agro) | Investidor10 | Fundamentus | B3 |
+| **`ETF_BR`** (ETFs BR) | Investidor10 | Fundamentus | B3 |
+| **`BDR`** (BDRs) | Investidor10 | Fundamentus | B3 |
+| **`STOCK_US`** (Ações US) | Investidor10 | StockAnalysis | — |
+| **`ETF_US`** (ETFs US) | Investidor10 | StockAnalysis | — |
 
-#### 4.3 Fluxo de Obtenção de Proventos
+#### 4.3 Modelo Canônico (`dividend.Event`) e Pipeline Único (`pipeline.go`)
+
+```go
+type Event struct {
+	Date        time.Time `json:"date"`         // Data Com (cum_date)
+	PaymentDate time.Time `json:"payment_date"` // Data de Pagamento
+	Amount      float64   `json:"amount"`       // Valor bruto por cota/ação
+	Type        string    `json:"type"`         // Dividendo | JCP | Rendimento | Amortização
+}
+```
+
+O pipeline executa 4 etapas padronizadas:
+1. **`Normalize`:** Traduz tipos brutos para `"Dividendo"`, `"JCP"`, `"Rendimento"` (padrão para FII/FIAGRO quando genérico) ou `"Amortização"`, e trunca `Date` e `PaymentDate` para `00:00:00 UTC`. Fontes baseadas em Ex-Date (como StockAnalysis) convertem para a Data Com usando `PreviousBusinessDay`.
+2. **`Deduplicate`:** Remove registros duplicados dentro da lista do mesmo provedor (mesma `CumDate`, mesma `PaymentDate` e diferença de valor `< 1e-6`), preservando sempre o tipo específico (`"JCP"`, `"Rendimento"`, `"Amortização"`) sobre `"Dividendo"` genérico via `ResolveEventType`.
+3. **`Validate`:** Exige `Date` (`cum_date`) preenchida, `PaymentDate` preenchida e `Amount > 1e-6` (proventos sem `PaymentDate` são descartados), ordenando por data decrescente.
+4. **`Resolve` (Fuzzy Match contra o banco):** Executado pelo `DividendWorker` antes de persistir em `asset_event`, produzindo um `dividend.Plan` (`Inserts`, `Updates`, `Skips`).
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Caller as DividendWorker / API
-    participant Gateway as DividendGateway
-    participant Redis as Redis (dividends:*)
-    participant Primary as Fonte Primary
-    participant Secondary as Fonte Secondary
-    participant Fallback as Fonte Fallback
-    participant DB as PostgreSQL (asset_event)
+    participant Worker as "portfolio.DividendWorker"
+    participant Gateway as "dividend.Gateway"
+    participant Redis as "Redis (dividends:v2:*)"
+    participant Primary as "Fonte Primária (Investidor10)"
+    participant Fallback1 as "Fallback 1 (Fundamentus / StockAnalysis)"
+    participant Fallback2 as "Fallback 2 (B3)"
 
-    Caller->>Gateway: GetDividends(ctx, ticker, assetType)
-    Gateway->>Redis: GET dividends:<ticker>
+    Worker->>Gateway: GetDividends(ctx, ticker, assetType)
+    Gateway->>Redis: GET dividends:v2:<ticker>
     
-    alt Cache Hit (TTL 12h)
-        Redis-->>Gateway: JSON com eventos
-        Gateway-->>Caller: []DividendEvent (do cache)
-    else Cache Miss
+    alt "Cache Hit (TTL padrão 1h)"
+        Redis-->>Gateway: JSON []dividend.Event
+        Gateway-->>Worker: Eventos em cache
+    else "Cache Miss"
         Gateway->>Primary: GetDividends(ctx, ticker, assetType)
-        
-        alt Primary retornou dados
-            Primary-->>Gateway: []DividendEvent (primary)
-            
-            alt Secondary configurada
-                Gateway->>Secondary: GetDividends(ctx, ticker, assetType)
-                Secondary-->>Gateway: []DividendEvent (secondary)
-                Note over Gateway: mergeAndDedupDividends(primaryEvents, secondaryEvents)
-            end
-        else Primary falhou ou retornou vazio
-            alt Secondary configurada
-                Gateway->>Secondary: GetDividends(ctx, ticker, assetType)
-                Secondary-->>Gateway: []DividendEvent
-            end
-            alt Ainda sem dados e Fallback configurado
-                Gateway->>Fallback: GetDividends(ctx, ticker, assetType)
-                Fallback-->>Gateway: []DividendEvent
+        alt "Retornou dados válidos após ProcessPipeline"
+            Primary-->>Gateway: []dividend.Event
+        else "Falhou ou vazio após Validate"
+            Gateway->>Fallback1: GetDividends(ctx, ticker, assetType)
+            alt "Retornou dados válidos"
+                Fallback1-->>Gateway: []dividend.Event
+            else "Falhou ou vazio (apenas rotas BR)"
+                Gateway->>Fallback2: GetDividends(ctx, ticker, assetType)
+                Fallback2-->>Gateway: []dividend.Event
             end
         end
         
-        Gateway->>Redis: SET dividends:<ticker> (TTL 12h)
-        Gateway-->>Caller: []DividendEvent (consolidados)
+        Gateway->>Redis: SET dividends:v2:<ticker>
+        Gateway-->>Worker: []dividend.Event consolidados
     end
 ```
 
-#### 4.4 Modelo Canônico: `DividendEvent`
+#### 4.4 Persistência, Fuzzy Matching e Notificações (`DividendWorker`)
 
-Todas as fontes produzem o modelo canônico `DividendEvent`, definido em `dividend_source.go`:
-
-```go
-type DividendEvent struct {
-    Date        time.Time // Data Com (cum_date) — data de corte para elegibilidade
-    PaymentDate time.Time // Data de Pagamento
-    Amount      float64   // Valor bruto por cota/ação
-    Type        string    // "Dividendo" | "JCP" | "Rendimento" | "Amortização"
-}
-```
-
-A interface `DividendSource` exige que toda fonte implemente:
-- `GetDividends(ctx, ticker, assetType)` — busca e normaliza proventos.
-- `Name()` — identificador da fonte.
-- `SupportedAssetTypes()` — tipos de ativo suportados.
-
-#### 4.5 Obtenção por Tipo de Ativo
-
-##### Ações Brasileiras (`STOCK_BR`)
-- **Primary (B3):** Consulta `FetchCashDividends` na API `GetListedCashDividends`. Mapeia `corporateAction`:
-  - `"DIVIDENDO"` → `"Dividendo"`
-  - `"JRS CAP PROPRIO"` / `"JCP"` → `"JCP"`
-- **Secondary (Fundamentus):** Scraping de `proventos.php?papel={TICKER}&tipo=2`. A tabela HTML de ações segue a ordem de colunas: **Data | Valor | Tipo | Data Pagamento**. Mesmos mapeamentos de tipo.
-- **Merge:** Para ações, a deduplicação ocorre por **data exata** (`ExDate`). Fundamentus é priorizado como base do merge para preservar a distinção entre Dividendo e JCP.
-- **Fallback (StockAnalysis):** StockAnalysis foi adotado no lugar do Yahoo Finance, o que unifica o padrão de datas de corte com o Brasil. Utiliza prioritariamente a coluna **Record Date** (que já representa a Data Com sem necessitar de ajustes). Caso a `Record Date` não seja preenchida, o sistema faz fallback para a `Ex-Div Date` americana e aplica a normalização matemática de subtrair 1 dia (24h) para chegar à Data Com real.
-
-##### Fundos Imobiliários (`FII`) e Fundos Agro (`FIAGRO`)
-- **Primary (Fundamentus):** Scraping de `fii_proventos.php?papel={TICKER}&tipo=2`. A tabela HTML de FIIs possui a ordem de colunas: **Data | Tipo | Data Pagamento | Valor**. Mapeia `Rendimento` e `Amortização` com deduplicação por `Month() + Year()`.
-- **Secondary (StockAnalysis):** Scraping via rota BVMF (`stockanalysis.com/quote/bvmf/{ticker}/dividend/`). Força `Type = "Rendimento"` quando `assetType` é FII ou FIAGRO. Utilizado em paralelo para merge e enriquecimento de proventos.
-- **Nota:** A API da B3 (`GetListedFundDividends`) foi removida como fonte para FIIs/FIAGROs devido a bloqueios de acesso no endpoint dedicado a fundos.
-
-##### ETFs Brasileiros (`ETF_BR`)
-- **Primary (B3):** Mesma API de ações (`FetchCashDividends`).
-- **Secondary (StockAnalysis):** Scraping via rota BVMF.
-- **Fallback (Yahoo):** API Chart com sufixo `.SA`.
-- **Deduplicação de Rendimentos Mensais em ETFs:** ETFs de renda mensal (como `SPYI11.SA`, `QQQI11.SA`, `IVVB11.SA`) possuem deduplicação por mês/ano (`Month() + Year()`) em camadas de scraper e no `portfolio.DividendService`, evitando a duplicação de pro-rata ou registros múltiplos da mesma distribuição mensal.
-- **Tributação:** ETFs na B3 sofrem 15% de imposto retido na fonte sobre dividendos, tratado na camada de cálculo (`netAmount = grossAmount * 0.85`).
-
-##### BDRs (`BDR`)
-- **Primary (StockAnalysis):** Fonte principal pois BDRs são recibos de ativos internacionais.
-- **Secondary (Fundamentus):** Fallback via scraping.
-- **Fallback (Yahoo):** API Chart.
-
-##### Ações Americanas (`STOCK_US`) e ETFs Americanos (`ETF_US`)
-- **Primary (StockAnalysis):** Scraping de `stockanalysis.com/stocks/{ticker}/dividend/` ou `/etf/{ticker}/dividend/`.
-- **Fallback (Yahoo):** API Chart sem sufixo `.SA`.
-- **Tributação:** Ativos em USD sofrem 30% de imposto retido na fonte (`netAmount = grossAmount * 0.70`) e são convertidos para BRL na data da `cum_date` usando a taxa histórica `USDBRL=X`.
-
-##### Criptomoedas (`CRYPTO`)
-- **Primary (Yahoo):** Única fonte configurada. Todos os eventos são classificados como `"Dividendo"`.
-
-#### 4.6 Algoritmo de Merge e Deduplicação (`mergeAndDedupDividends`)
-
-Quando primary e secondary retornam dados, o gateway executa um merge inteligente:
-
-1. **Define a base:** Para FIIs/FIAGROs, a base são os eventos da primary (Fundamentus), sendo enriquecida com eventos do secundário (StockAnalysis). Para ações, a base são os da secondary (Fundamentus), pois preserva a distinção JCP vs Dividendo. Para ETFs mensais, a base são os eventos da primary (B3).
-2. **Itera eventos secundários:** Para cada evento da fonte não-base, verifica se já existe na lista consolidada:
-   - **FII/FIAGRO/ETF Mensal:** Match por `Month() + Year()` (1 rendimento por mês) ou *Fuzzy Matching* por tolerância de valor (≤ R$ 0,05).
-   - **Ações/ETFs/BDR:** Match por data exata (`Date.Equal()`) ou aproximação por margem de centavos.
-3. **Se não existe:** Adiciona o evento ao consolidado.
-4. **Pós-processamento:** Reescreve `"Dividendo"` → `"Rendimento"` em FIIs/FIAGROs e unifica rendimentos mensais em ETFs.
-5. **Ordena** por data decrescente.
-
-#### 4.7 Persistência e Fuzzy Matching (`DividendWorker` + `AssetEventRepo`)
-
-O `DividendWorker` (executado a cada 24h) sincroniza os proventos obtidos para a tabela `asset_event` do PostgreSQL:
-
-1. Busca todos os ativos ativos via `GetAllAssets()`.
-2. Para cada ativo, chama `marketService.GetDividends(ticker, assetType)` (que aciona o gateway).
-3. Para cada `DividendEvent` retornado, aplica o **Fuzzy Matching** antes de persistir:
+A cada **6 horas** (configurável via `DIVIDEND_WORKER_INTERVAL`), o `DividendWorker` (`portfolio/worker_dividend.go`) sincroniza todos os ativos cadastrados (com pausa de 2 segundos entre ativos) e executa `dividend.Resolve`:
 
 ```mermaid
 flowchart TD
-    A["DividendEvent da fonte"] --> B{"Existe evento no BD com\nmesmo asset_id + cum_date?"}
-    B -- Não --> F["INSERT novo registro"]
-    B -- Sim --> C{"Mesmo type?"}
-    C -- Não --> B2{"Outro match?"}
-    B2 -- Sim --> C
-    B2 -- Não --> F
-    C -- Sim --> D{"|gross_amount diff| ≤ 0,05?"}
-    D -- Não --> B2
-    D -- Sim --> E{"|diff| < 1e-6 E\npayment_date idêntica?"}
-    E -- Sim --> G["⏭️ SKIP — sem escrita no BD"]
-    E -- Não --> H["UPDATE gross_amount + payment_date"]
+    A["Event retornado pelo Gateway"] --> B{"Existe registro no BD com mesma\ncum_date e type, diferença <= R$ 0,05\n(ou Dividendo/específico com mesma payment_date)?"}
+    B -- "Não" --> F["INSERT / UPSERT novo registro em asset_event"]
+    B -- "Sim" --> E{"|gross_amount diff| < 1e-6 E\npayment_date idêntica E\ntipo resolvido idêntico?"}
+    E -- "Sim" --> G["SKIP — sem escrita no BD"]
+    E -- "Não" --> H["UPDATE type, gross_amount e payment_date"]
 
     style G fill:#ffd60a,color:#000
     style F fill:#2d6a4f,color:#fff
     style H fill:#40916c,color:#fff
 ```
 
-A chave de unicidade no banco é `(asset_id, cum_date, type, gross_amount)`. O `ON CONFLICT` do `UPSERT` atualiza apenas `payment_date` e `net_amount` quando há conflito exato.
+A chave de unicidade no PostgreSQL é `(asset_id, cum_date, type, gross_amount)`. Ao final da sincronização, `DividendWorker.NotifyPaidDividends` verifica carteiras vinculadas ao Telegram com proventos pagos na data corrente e dispara a notificação *"PROVENTO PAGO: Caiu na conta!"*, utilizando chaves `notified_dividend:*` no Redis (TTL 48h) para evitar envios duplicados.
 
-#### 4.8 Cálculo de Proventos por Carteira e Regras Tributárias
+#### 4.5 Cálculo de Proventos por Carteira e Regras Tributárias
 
-O `portfolio.Service.GetPortfolioDividends` calcula os proventos efetivos recebidos por cada carteira:
+O método `portfolio.Service.GetPortfolioDividends` (`portfolio/dividend_service.go`) lê diretamente os registros consolidados de `asset_event` (sem reexecutar deduplicação na leitura):
+1. **Posição na Data Com:** Itera cronologicamente as transações (`BUY`, `SELL`, `SPLIT`, `REVERSE_SPLIT`, `BONUS`, `CONVERSION_IN`, `CONVERSION_OUT`) efetuadas até a `cum_date` (inclusive).
+2. **Valor Bruto:** `grossAmount = quantity × event.GrossAmount`.
+3. **Regras Tributárias:**
 
-1. **Posição na Data Com:** Para cada `AssetEvent`, calcula a quantidade de cotas/ações que o usuário detinha na `cum_date`, iterando cronologicamente as transações (`BUY`, `SELL`, `SPLIT`, `REVERSE_SPLIT`, `BONUS`).
-2. **Valor bruto:** `grossAmount = quantity × event.GrossAmount`
-3. **Regras de imposto por tipo:**
-
-| Moeda | Tipo do Provento | Alíquota | Cálculo |
+| Moeda | Tipo / Categoria | Alíquota | Cálculo |
 |---|---|---|---|
-| BRL | Dividendo (Ações) | **0%** | `net = gross` |
-| BRL | Rendimento (FII/FIAGRO) | **0%** | `net = gross` |
-| BRL | Amortização | **0%** | `net = gross` |
-| BRL | JCP | **15%** | `net = gross × 0.85` |
-| BRL | ETF (qualquer tipo) | **15%** | `net = gross × 0.85` |
-| USD | Qualquer tipo | **30%** | `net = gross × 0.70` |
+| `BRL` | Dividendo (Ações) | **0%** | `net = gross` |
+| `BRL` | Rendimento (FII/FIAGRO) | **0%** | `net = gross` |
+| `BRL` | Amortização | **0%** | `net = gross` |
+| `BRL` | JCP | **15%** | `net = gross × 0.85` |
+| `BRL` | ETF na B3 (`ETF*`) | **15%** | `net = gross × 0.85` |
+| `USD` | Qualquer tipo | **30%** | `net = gross × 0.70` |
 
-4. **Conversão cambial:** Para ativos em USD, o valor é convertido para BRL usando a taxa histórica `USDBRL=X` da `cum_date` via LOCF.
+4. **Conversão Cambial (USD -> BRL):**
+   - Se a `PaymentDate` está definida e já ocorreu no passado: converte utilizando a taxa histórica `USDBRL=X` da **`PaymentDate`** (com fallback para a taxa spot).
+   - Se o provento é futuro ou sem `PaymentDate`: utiliza o câmbio **spot atual** como projeção.
 
 #### Componentes de Código (Go):
-- **Gateway:** `market.DividendGateway`, `market.DividendSource` (interface), `market.DividendEvent` (modelo canônico)
-- **Fontes:** `market.B3DividendSource`, `market.FundamentusDividendSource`, `market.StockAnalysisDividendSource`, `market.YahooDividendSource`
-- **Clients:** `market.B3Client` (API REST B3), `market.FundamentusClient` (scraping HTML), `market.StockAnalysisClient` (scraping HTML), `market.YahooClient` (API REST Yahoo)
-- **Worker:** `portfolio.DividendWorker.SyncAllDividends`
-- **Repositório:** `portfolio.Repository.UpsertAssetEvent`, `GetAssetEvents`, `GetAssetEventsByDate`, `UpdateAssetEventValueByID`
-- **Serviço:** `portfolio.Service.GetPortfolioDividends`
+- **Gateway e Pipeline (`internal/dividend`):** `dividend.Gateway`, `dividend.Source`, `dividend.Event`, `dividend.AssetEvent`, `dividend.Plan`, `ProcessPipeline`, `Resolve`.
+- **Fontes e Clients (`internal/dividend`):** `Investidor10DividendSource`/`Client`, `FundamentusDividendSource`/`Client`, `B3DividendSource`/`Client`, `StockAnalysisDividendSource`/`Client`.
+- **Worker e Serviço (`internal/portfolio`):** `portfolio.DividendWorker` (`SyncAllDividends`, `NotifyPaidDividends`), `portfolio.Repository` (`UpsertAssetEvent`, `GetAssetEvents`, `GetAssetEventsByDate`, `UpdateAssetEventValueByID`), `portfolio.Service.GetPortfolioDividends`.
 
 ---
 
 ### 5. Trabalhadores em Segundo Plano (Background Workers)
 
-A plataforma executa tarefas periódicas cruciais (como cotações e dividendos) em segundo plano através de um `WorkerManager` centralizado (`backend/internal/worker`). 
+A plataforma coordena **6 workers periódicos** através do `worker.Manager` (`backend/internal/worker/manager.go`), cujo estado é mantido em memória e protegido por `sync.Mutex`:
 
-A estrutura do `Worker` possui os seguintes atributos armazenados **em memória RAM** e controlados via `sync.Mutex` para evitar condições de corrida (Race Conditions):
 ```go
 type Worker struct {
-	Name     string        // Nome do worker (ex: "DividendWorker")
-	Interval time.Duration // Intervalo entre as repetições
-	lastRun  time.Time     // Data e hora da última execução 
-	nextRun  time.Time     // Quando rodará automaticamente da próxima vez
-	status   string        // Estado atual ("idle" ou "running")
+	Name        string
+	Description string
+	Interval    time.Duration
+	Job         Job
+
+	lastRun time.Time
+	nextRun time.Time
+	status  string
+	mu      sync.Mutex
+	trigger chan struct{}
 }
 ```
-*Nota: Sendo armazenado em memória, ao reiniciar a aplicação os timers de agendamento reiniciam suas contagens.*
+*Nota: Como os metadados de execução residem em memória, o reinício da aplicação reinicia os agendamentos.*
 
-Você pode interagir e gerenciar os workers de forma dinâmica através dos endpoints da API protegida:
-- `GET /api/v1/workers` - Retorna um array JSON contendo o status, last_run, next_run e nome de todos os robôs da plataforma.
-- `POST /api/v1/workers/{name}/trigger` - Força a execução imediata de um robô específico, interrompendo a espera e resetando seu cronômetro (útil para atualizações forçadas).
+#### Endpoints Administrativos de Workers (Protegidos por `RequireAdmin`):
+Exigem sessão com role `ADMIN` ou cabeçalho `X-Admin-Key` correspondente a `ADMIN_API_KEY`:
+- `GET /api/v1/workers` — Lista nome, descrição, `status`, `interval`, `last_run` e `next_run` de todos os workers.
+- `POST /api/v1/workers/{name}/trigger` — Dispara a execução imediata do worker e reinicia seu timer.
 
-**Workers Disponíveis:**
-- **`DailyWorker` (Sincronização de Cotações):** Executado a cada 24 horas. Atualiza preços de fechamento diários na tabela `asset_daily_price`, com atraso síncrono de **350ms** entre requisições.
-- **`DividendWorker` (Histórico de Proventos):** Executado a cada 24 horas. Busca dividendos distribuídos e salva com `UPSERT` na tabela `asset_event` garantindo idempotência.
-- **`FixedIncomeWorker` (Renda Fixa):** Executado a cada 24 horas. Consome a API do Banco Central do Brasil (BCB) populando o histórico CDI/SELIC em `index_rates`.
-- **`AlertWorker` (Monitoramento de Preços de Alertas):** Executado a cada 1 minuto. Busca alertas `ACTIVE`. Ao identificar hit, atualiza o banco para `TRIGGERED` via transação atômica *antes* de enviar a notificação pelo Telegram, evitando envios duplicados.
+**Workers Registrados (`cmd/api/main.go`):**
+- **`DividendWorker`** (Padrão: **`6h`** via `DIVIDEND_WORKER_INTERVAL`): Sincroniza proventos via `dividend.Gateway` + `dividend.Resolve` com pausa de 2s entre ativos e envia notificações de proventos pagos hoje via Telegram (`NotifyPaidDividends`).
+- **`DailyWorker`** (Padrão: **`6h`** via `DAILY_WORKER_INTERVAL`): Atualiza preços diários de fechamento na tabela `asset_daily_price` com pausa de **350ms** entre ativos.
+- **`FixedIncomeWorker`** (Padrão: **`6h`** via `FI_WORKER_INTERVAL`): Sincroniza séries históricas em `index_rates` usando o `IndexRegistry` para **`CDI`**, **`SELIC`**, **`IPCA`** (BCB), **`IFIX`**, **`IBOV`** (Brapi com fallback Yahoo) e **`SP500`** (Yahoo).
+- **`AnbimaHolidayWorker`** (Padrão: **`6h`** via `ANBIMA_WORKER_INTERVAL`): Sincroniza a tabela de feriados nacionais da ANBIMA (`anbima_holidays`).
+- **`AlertWorker`** (Padrão: **`1m`** via `ALERT_CHECK_INTERVAL`): Monitora alertas `ACTIVE` agrupando por ticker (evitando N+1), atualiza atomicamente para `TRIGGERED` no PostgreSQL *antes* do envio e notifica via Telegram em goroutine.
+- **`DailyDigestWorker`** (Padrão: **`15m`** via `DAILY_DIGEST_INTERVAL`, ativo quando `TELEGRAM_BOT_TOKEN` está configurado): Envia o resumo diário de fechamento no Telegram às **19:00 BRT** (`TELEGRAM_DIGEST_HOUR`/`TELEGRAM_DIGEST_MINUTE`) em dias úteis que não sejam feriados ANBIMA, consolidando patrimônio, variação diária, maiores altas/baixas, proventos e vencimentos próximos.
 
 #### Tabelas de Banco Utilizadas:
-- `asset`, `asset_daily_price`, `asset_event`, `alert`, `index_rates`.
-
-#### Componentes de Código (Go):
-- `portfolio.DailyWorker.Start`, `portfolio.DividendWorker.Start`, `fixedincome.Worker.Start` (`fiWorker`), `alert.AlertWorker.Start`.
+- `asset`, `asset_daily_price`, `asset_event`, `alert`, `index_rates`, `anbima_holidays`, `user_telegram_link`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Worker as alert.AlertWorker
-    participant DB as PostgreSQL (alert)
-    participant Market as market.Service
-    participant Telegram as telegram.BotRunner
+    participant Worker as "alert.AlertWorker"
+    participant DB as "PostgreSQL (alert)"
+    participant Market as "market.Service"
+    participant Telegram as "telegram.BotRunner"
 
-    Note over Worker, Telegram: Ciclo executado a cada 1 minuto
+    Note over Worker, Telegram: "Ciclo executado a cada 1 minuto (agrupado por ticker)"
     Worker->>DB: SELECT * FROM alert WHERE status = 'ACTIVE'
     DB-->>Worker: Lista de Alertas Ativos
     
-    loop Para cada alerta da lista
-        Worker->>Market: GetQuote(ctx, asset_id)
-        Market-->>Worker: Preço de Cotação Atualizado (ex: PETR4 = R$ 38.50)
-        Note over Worker: Avalia Condição (Ex: Cotação >= Alvo R$ 38.00)
+    loop "Para cada ticker único"
+        Worker->>Market: GetQuote(ctx, ticker)
+        Market-->>Worker: Preço Atual (ex: PETR4.SA = R$ 35.00)
         
-        alt Condição Atingida (Triggered)
-            Note over Worker: Bloqueio contra múltiplos envios concorrentes
-            Worker->>DB: MarkAlertTriggered(ctx, alert_id)
-            alt Atualização com Sucesso (Status era ACTIVE)
-                DB-->>Worker: OK (Registros afetados = 1)
-                Note over Worker: Dispara notificação assíncrona em goroutine
-                rect rgb(230, 245, 230)
-                    go-->>Worker: Background
-                    Worker->>Telegram: SendAlertMessage(chatID, ticker, currentPrice, targetPrice)
-                    Telegram-->>Worker: Mensagem enviada via API do Telegram
+        loop "Para cada alerta do ticker"
+            Note over Worker: "Avalia condição (>= ou <= com tolerância 1e-6)"
+            alt "Condição Atingida"
+                Worker->>DB: MarkAlertTriggered(ctx, alert_id)
+                alt "Atualização atômica bem-sucedida (era ACTIVE)"
+                    DB-->>Worker: OK
+                    rect rgb(230, 245, 230)
+                        Note over Worker, Telegram: "Notificação assíncrona em goroutine"
+                        Worker->>Telegram: SendAlertMessage(chatID, ticker, currentVal, targetVal)
+                        Telegram-->>Worker: Mensagem enviada via Telegram API
+                    end
+                else "Já disparado concorrentemente"
+                    DB-->>Worker: Erro
+                    Note over Worker: "Ignora para evitar duplicidade"
                 end
-            else Falha de Concorrência (Já alterado por outro thread)
-                DB-->>Worker: Erro (0 linhas alteradas)
-                Note over Worker: Ignora e continua para evitar mensagem duplicada
             end
         end
     end
@@ -838,89 +786,82 @@ sequenceDiagram
 ---
 
 ### 6. Integração com Bot do Telegram (Telegram Bot)
-O bot do Telegram (`telebot.v3`) atua como uma interface de conversação bidirecional totalmente integrada ao fluxo do stock-pulse.
-- **Emparelhamento Seguro de Contas (Secure Cross-Pairing Flow):**
-  1. O usuário autenticado no navegador inicia a integração e faz uma chamada `POST /api/v1/telegram/link`.
-  2. A API gera um token hexadecimal randômico curto, salvando-o no Redis sob a chave `telegram_link:{token}` com duração de **10 minutos**.
-  3. O cliente web exibe o link direcionando ao Telegram: `https://t.me/NomeDoBot?start={token}`.
-  4. Ao clicar no link, o bot recebe o comando `/start {token}` e executa o handler `HandleStart`. Ele busca o token no Redis, mapeia o ID do chat (`telegram_chat_id`) ao `user_id` correspondente na tabela `user_telegram_link` do PostgreSQL e apaga o token do Redis imediatamente (uso único).
-- **Gestão de Sessão no Redis e Contexto Dinâmico:**
-  - Armazena a carteira selecionada sob a chave `telegram_active_portfolio:{chatID}` (TTL de 365 dias). Todos os menus e relatórios exibem de forma clara qual é a carteira ativa no momento, prevenindo inserções de dados errôneas.
-  - Mantém o estado da FSM de cadastro de transações em `telegram_state:{chatID}` (TTL de 1 hora).
-- **Relatórios Avançados por Chat:**
-  - **Consultas de Dividendos Agrupados:** Além do fluxo padrão, o usuário pode agrupar e visualizar seus dividendos acumulados categorizados automaticamente por Mês ou por Ano.
-  - **Suporte a Renda Fixa e Alertas:** Exibe um resumo da alocação em renda fixa e é capaz de alertar instantaneamente os usuários sobre rompimentos de alvos de preço configurados no dashboard.
-- **FSM do Fluxo Assistido (Wizard Flow FSM - Sem Comando `/adicionar`):**
-  - O fluxo é acionado exclusivamente enviando o comando `/menu` e clicando no botão inline `💵 Lançar Operação` (que dispara callback `btn_operacao`).
-  - O bot define o estado no Redis para `EXPECT_TICKER` e envia botões inline para os ativos em carteira, além da opção `➕ Novo Ativo` (callback `btn_new_asset`).
-  - Ao selecionar ou digitar um ticker, o estado vai para `EXPECT_TYPE` e o bot exibe botões inline para a seleção do tipo: `🟢 Compra` (callback `btn_buy`) ou `🔴 Venda` (callback `btn_sell`).
-  - Ao clicar em um dos botões de tipo, o estado é atualizado para `EXPECT_QTY` e o usuário deve digitar a quantidade.
-  - Ao digitar a quantidade, o estado é atualizado para `EXPECT_PRICE` e o usuário deve digitar o preço.
-  - Ao digitar o preço, o bot executa a transação no `portfolio.Service` (chamando `AddTransaction`) e limpa o estado de conversação no Redis.
+
+O bot do Telegram (`gopkg.in/telebot.v3`) atua como uma interface conversacional bidirecional sob **Leader Election** no Redis (`StartWithLeaderElection` usando `lock:telegram_bot_poller`), garantindo que apenas uma réplica realize *long polling* por vez.
+
+- **Emparelhamento Seguro de Contas:**
+  1. Na interface web, o usuário chama `POST /api/v1/telegram/link` (protegido por rate limit).
+  2. A API gera um token hexadecimal aleatório de 16 bytes e o salva no Redis em `telegram_link:{token}` com TTL de **10 minutos**.
+  3. O usuário acessa `https://t.me/NomeDoBot?start={token}`, acionando `HandleStart`.
+  4. O bot consome e remove atomicamente o token via `GetDel` no Redis, grava a associação em `user_telegram_link` e envia o menu inicial.
+- **Gestão de Sessão e Carteira Ativa:**
+  - Todos os handlers consultam `resolveActivePortfolio()` apoiado pela chave `telegram_active_portfolio:{chatID}` (TTL **365 dias**), exibindo explicitamente a carteira ativa e permitindo alternância dinâmica entre carteiras.
+  - O estado das conversas guiadas (lançamento de operação e criação de alerta) é armazenado em `telegram_state:{chatID}` (TTL **1 hora**).
+- **14 Comandos Nativos Registrados:**
+  `/menu`, `/resumo`, `/ativos`, `/proventos`, `/agenda`, `/historico`, `/rendafixa`, `/operacao`, `/alertas`, `/watchlist`, `/cotacao`, `/analise`, `/desfazer` e `/help`.
+- **Fluxo de Lançamento de Operações (`/operacao` ou botão `💵 Lançar Op.`):**
+  - **Modo Rápido:** Aceita comando completo na mesma linha, ex.: `/operacao C PETR4 100 35,00` ou `/operacao V PETR4 50 38,00 2026-03-15 4,50`, indo direto para a etapa de confirmação (`CONFIRM_OP`).
+  - **Assistente FSM (5 Passos):** Inicia em `EXPECT_TICKER` (botões inline das posições atuais ou `➕ Novo Ativo` / digitação livre) → `EXPECT_TYPE` (Passo 1/5: Compra/Venda) → `EXPECT_QTY` (Passo 2/5: atalhos ou texto) → `EXPECT_PRICE` (Passo 3/5: preço atual ou texto) → `EXPECT_DATE` (Passo 4/5: Hoje, Ontem ou data) → `EXPECT_FEE` (Passo 5/5: Sem Taxas ou valor), com suporte a `⬅️ Voltar` e `❌ Cancelar`, finalizando em `portfolio.Service.AddTransaction`.
 
 #### Componentes de Código (Go):
-- **Estruturas de Roteamento Bot:** `telegram.BotRunner`, `telegram.Handlers`, `telegram.HTTPHandler`
-- **Mapeamento de Ações:** `HandleStart`, `HandleMenu`, `HandleLaunchOperation` (acionado via botão inline), `HandleSetTypeBuy`, `HandleSetTypeSell` (acionados via botões inline), `HandleText` (processa entradas textuais das FSMs).
+- **Infraestrutura Bot:** `telegram.BotRunner`, `telegram.LeaderElector`, `telegram.Handlers`, `telegram.HTTPHandler`, `telegram.DailyDigestWorker`.
+- **Handlers Principais:** `HandleStart`, `HandleMenu`, `HandleLaunchOperation`, `HandleOperationBack`, `HandleOperationConfirm`, `HandleSetTypeBuy`, `HandleSetTypeSell`, `HandleDateToday`, `HandleDateYesterday`, `HandleFeeZero`, `HandleText`, `HandleDynamicCallback`, além dos handlers de `/resumo`, `/proventos`, `/agenda`, `/rendafixa`, `/alertas`, `/watchlist`, `/cotacao`, `/analise` e `/desfazer`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Usuário as Usuário no Chat / Web
-    participant Frontend as Cliente Web stock-pulse
-    participant API as Backend API em Go
-    participant Redis as Redis Cache
-    participant Bot as Telegram Bot (telebot.v3)
-    participant DB as PostgreSQL (user_telegram_link, transaction)
+    participant Usuário as "Usuário no Chat / Web"
+    participant Frontend as "Cliente Web stock-pulse"
+    participant API as "Backend API em Go"
+    participant Redis as "Redis Cache"
+    participant Bot as "Telegram Bot (telebot.v3)"
+    participant DB as "PostgreSQL (user_telegram_link, transaction)"
 
-    %% Fluxo de Emparelhamento
-    Note over Usuário, DB: Fluxo de Emparelhamento de Contas (Pairing)
+    Note over Usuário, DB: "Fluxo de Emparelhamento de Contas (Pairing)"
     Usuário->>Frontend: Solicita vinculação do Telegram
     Frontend->>API: POST /api/v1/telegram/link
-    Note over API: Gera token hexadecimal aleatório
     API->>Redis: SET telegram_link:<token> = userID (TTL 10m)
-    API-->>Frontend: Link de redirecionamento (https://t.me/Bot?start=token)
-    Frontend-->>Usuário: Exibe link do Bot no Telegram
+    API-->>Frontend: Link https://t.me/Bot?start=<token>
     
     Usuário->>Bot: Clica no link e envia /start <token>
-    Bot->>API: Invoca HandleStart(token, chatID)
-    API->>Redis: GET telegram_link:<token>
+    Bot->>API: HandleStart(token, chatID)
+    API->>Redis: GETDEL telegram_link:<token>
     Redis-->>API: userID
-    API->>Redis: DEL telegram_link:<token> (Uso único)
     API->>DB: INSERT INTO user_telegram_link (user_id, telegram_chat_id)
-    DB-->>API: Salvo com sucesso
-    API-->>Bot: Vinculação Concluída
+    DB-->>API: OK
     Bot-->>Usuário: "Conta vinculada com sucesso!"
 
-    %% FSM Transacional (Sem comando /adicionar)
-    Note over Usuário, DB: FSM para Cadastro de Transação via Bot (Wizard Flow)
-    Usuário->>Bot: Envia comando /menu
-    Bot-->>Usuário: Exibe menu de opções com botão inline "💵 Lançar Operação"
-    Usuário->>Bot: Clica no botão inline "💵 Lançar Operação" (btn_operacao)
+    Note over Usuário, DB: "FSM de Lançamento de Operação (Assistente 5 Passos)"
+    Usuário->>Bot: Envia /menu e clica em "💵 Lançar Op." (ou envia /operacao)
     Bot->>Redis: SET telegram_state:<chatID> = EXPECT_TICKER (TTL 1h)
-    Bot-->>Usuário: "Para qual ativo deseja lançar a operação?" + Botões inline de ativos
+    Bot-->>Usuário: Botões inline de ativos da carteira ativa
     
-    Usuário->>Bot: Seleciona botão inline de ativo ou digita ticker (ex: "VALE3")
-    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_TYPE (Guarda: ticker=VALE3)
-    Bot-->>Usuário: "É uma operação de Compra ou Venda?" + Botões inline "🟢 Compra" / "🔴 Venda"
+    Usuário->>Bot: Seleciona ativo ou digita ticker (ex: "PETR4")
+    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_TYPE (ticker=PETR4)
+    Bot-->>Usuário: "Passo 1/5 — Compra ou Venda?"
     
-    Usuário->>Bot: Clica no botão inline "🟢 Compra" (btn_buy)
-    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_QTY (Guarda: tipo=BUY)
-    Bot-->>Usuário: "Qual a quantidade negociada?"
+    Usuário->>Bot: Clica em "🟢 Compra" (btn_buy)
+    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_QTY (type=BUY)
+    Bot-->>Usuário: "Passo 2/5 — Qual a quantidade negociada?"
     
-    Usuário->>Bot: Digita quantidade (ex: "100")
-    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_PRICE (Guarda: qtd=100)
-    Bot-->>Usuário: "Qual o preço unitário da transação?"
+    Usuário->>Bot: Informa quantidade (ex: "100")
+    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_PRICE (qty=100)
+    Bot-->>Usuário: "Passo 3/5 — Qual o preço unitário?"
     
-    Usuário->>Bot: Digita preço (ex: "65.50")
-    Bot->>Redis: GET telegram_active_portfolio:<chatID>
-    Redis-->>Bot: portfolioID
-    Bot->>API: Executa AddTransaction(ctx, userID, tx)
-    Note over API: Validações cambiais, cotações e LOCF
+    Usuário->>Bot: Informa preço (ex: "35.00")
+    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_DATE (unit_price=35.00)
+    Bot-->>Usuário: "Passo 4/5 — Data (Hoje, Ontem ou AAAA-MM-DD)?"
+    
+    Usuário->>Bot: Seleciona "📅 Hoje"
+    Bot->>Redis: SET telegram_state:<chatID> = EXPECT_FEE (executed_at)
+    Bot-->>Usuário: "Passo 5/5 — Taxas / Corretagem (ou Sem Taxas)?"
+    
+    Usuário->>Bot: Clica em "0️⃣ Sem Taxas"
+    Bot->>API: Executa portfolioSvc.AddTransaction(ctx, userID, tx)
     API->>DB: INSERT INTO transaction
     DB-->>API: OK
-    API-->>Bot: Transação Cadastrada com Sucesso
     Bot->>Redis: DEL telegram_state:<chatID>
-    Bot-->>Usuário: "Operação Lançada com Sucesso!"
+    Bot-->>Usuário: "Operação lançada com sucesso!"
 ```
 
 ---
@@ -929,38 +870,56 @@ sequenceDiagram
 
 ```text
 .
-├── backend/                  # Backend escrito em Golang (Domain-Driven Architecture)
-│   ├── cmd/api/              # Ponto de entrada HTTP da aplicação (main.go)
-│   ├── internal/             # Módulos e domínios de negócio
-│   │   ├── calculator/       # Motor de cálculos financeiros (Graham, Bazin, TWRR, preço médio)
-│   │   ├── fixedincome/      # Gestão de Renda Fixa e Tesouro Direto (treasury_service.go)
-│   │   ├── market/           # Scrapers (Fundamentus, Finviz, StockAnalysis) e DividendGateway
-│   │   ├── portfolio/        # Gestão de carteiras (dividend_service.go, performance_service.go, worker_dividend.go)
-│   │   ├── auth/             # Autenticação Argon2id + JWT / Redis
-│   │   ├── alert/            # Motor de alertas de preço em background
-│   │   ├── history/          # Livro de registro unificado (Ledger) de transações de renda variável e fixa
-│   │   ├── telegram/         # Bot do Telegram e FSM de cadastro de operações
-│   │   └── worker/           # Orquestrador de workers agendados (AlertWorker, DailyWorker)
-│   ├── migrations/           # Migrações SQL gerenciadas pelo golang-migrate
-│   └── Dockerfile            # Container Go com suporte a hot-reload (Air)
+├── backend/                     # Backend em Golang 1.25 (Domain-Driven Architecture)
+│   ├── cmd/api/                 # Ponto de entrada HTTP e wiring da aplicação (main.go)
+│   ├── docs/                    # Especificação OpenAPI (openapi.yaml)
+│   ├── internal/
+│   │   ├── alert/               # Alertas de preço e AlertWorker
+│   │   ├── auth/                # Autenticação Argon2id, JWT, RTR no Redis e RBAC
+│   │   ├── calculator/          # Motor matemático (preço médio, TWRR, Graham/Bazin, constantes)
+│   │   ├── config/              # Carregamento e validação Fail-Fast de variáveis de ambiente
+│   │   ├── database/            # Pool pgx/v5 e UnitOfWork transacional
+│   │   ├── dividend/            # DividendGateway (Investidor10, Fundamentus, B3, StockAnalysis) e pipeline
+│   │   ├── docs/                # Handler do Swagger UI e OpenAPI YAML
+│   │   ├── fixedincome/         # Renda Fixa, Tesouro Direto FIFO, BCB, ANBIMA, Brapi e IndexRegistry
+│   │   ├── history/             # Ledger unificado (Renda Variável, Renda Fixa e Tesouro)
+│   │   ├── httputils/           # Respostas JSON padronizadas
+│   │   ├── market/              # Provedor Yahoo Finance, scraper Fundamentus/Finviz e benchmarks
+│   │   ├── middleware/          # AuthRequired, RequireAdmin, CORS, SecurityHeaders, RateLimit, RequestSizeLimit, Metrics
+│   │   ├── portfolio/           # Carteiras, transações, bulk CSV, export ZIP, DailyWorker e DividendWorker
+│   │   ├── telegram/            # Bot do Telegram, Leader Election, FSM e DailyDigestWorker
+│   │   ├── watchlist/           # Listas de monitoramento personalizadas
+│   │   ├── websocket/           # Hub e handler WebSocket de cotações em tempo real
+│   │   └── worker/              # Gerenciador centralizado de workers em memória e API admin
+│   ├── migrations/              # 15 pares de migrações SQL (.up.sql / .down.sql) via golang-migrate
+│   ├── Dockerfile               # Imagem multi-stage estática e non-root para produção
+│   └── Dockerfile.dev           # Imagem de desenvolvimento com hot-reload (Air)
 │
-├── frontend/                 # Frontend Next.js 14 (App Router)
+├── frontend/                    # Frontend Next.js 14 (App Router + TypeScript)
 │   ├── src/
-│   │   ├── app/              # Páginas e rotas da aplicação
-│   │   ├── components/       # Componentes React modularizados
-│   │   │   └── portfolio/    # Visualização e gestão da carteira
-│   │   │       ├── analysis/ # Subcomponentes de análise e múltiplos
-│   │   │       ├── modals/   # Modais reutilizáveis de cadastro/edição
-│   │   │       ├── transactions/# Tabela de transações com filtros inteligentes
-│   │   │       └── treasury/ # Módulo do Tesouro Direto (import/export CSV)
-│   │   ├── context/          # Estado global (PortfolioContext) para eliminar prop-drilling
-│   │   └── lib/              # Cliente HTTP unificado (apiFetch) e utilitários
-│   ├── tests/                # Testes de regressão e E2E com Playwright
-│   └── Dockerfile            # Imagem de build do Node.js
+│   │   ├── app/                 # Páginas e rotas (login, register, dashboard, portfolio, alerts, settings)
+│   │   ├── components/
+│   │   │   ├── dashboard/       # Busca de ativos, card de cotação ativa, watchlist e modais de alerta
+│   │   │   ├── portfolio/       # Tabs da carteira e visões modularizadas
+│   │   │   │   ├── analysis/    # Subcomponentes de análise, saúde fundamentalista e renda passiva
+│   │   │   │   ├── daily-report/# Diário de Bordo e cálculos de impacto diário
+│   │   │   │   ├── modals/      # Modais de carteira, transação, renda fixa e edição
+│   │   │   │   ├── transactions/# Tabela de transações com filtros inteligentes
+│   │   │   │   └── treasury/    # Visão do Tesouro Direto (lotes, import/export CSV)
+│   │   │   └── ui/              # Componentes base reutilizáveis (Badge, Button, icons)
+│   │   ├── context/             # Estado global (AuthContext, PortfolioContext)
+│   │   ├── hooks/               # Hooks customizados (useThemeColors)
+│   │   ├── lib/                 # Cliente HTTP (apiFetch) e utilitários de horário de mercado
+│   │   └── middleware.ts        # Proteção de rotas Next.js com validação JWT via jose
+│   ├── tests/                   # Testes E2E com Playwright
+│   ├── Dockerfile               # Imagem standalone multi-stage non-root para produção
+│   └── Dockerfile.dev           # Imagem de desenvolvimento (next dev)
 │
-├── docker-compose.yml         # Orquestração local (Go, Next, Postgres, Redis, Prometheus, Grafana, Loki)
-├── Makefile                  # Utilitários de automação e scripts de teste
-└── Caddyfile                 # Configuração do proxy reverso Caddy
+├── scripts/                     # Scripts auxiliares e suíte E2E (run-e2e.sh)
+├── docker-compose.yml           # Orquestração local (Postgres, Redis, Migrate, Go, Next, Caddy, Prometheus, Loki, Promtail, Grafana)
+├── docker-compose.prod.yml      # Perfil de produção (portas isoladas, Dockerfiles de produção, docker-socket-proxy)
+├── Makefile                     # Atalhos de build, execução, migrações e testes
+└── Caddyfile                    # Configuração do proxy reverso Caddy
 ```
 
 ---
@@ -969,10 +928,11 @@ sequenceDiagram
 
 ### Pré-requisitos
 - Docker e Docker Compose instalados.
-- Ferramenta Make (recomendado).
+- Ferramenta `make` (recomendado).
+- Arquivo `.env` configurado com as variáveis obrigatórias (ex.: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` com mínimo de 32 caracteres, `GRAFANA_PASSWORD`, e opcionalmente `TELEGRAM_BOT_TOKEN`, `ADMIN_API_KEY`, `ADMIN_EMAIL`, `BRAPI_TOKEN`).
 
 ### Execução do Ambiente
-Para inicializar toda a stack integrada (Banco, Redis, Go, Next, Grafana, Loki):
+Para inicializar toda a stack integrada (Banco, Redis, Migrate, Backend, Frontend, Caddy, Prometheus, Grafana, Loki, Promtail):
 
 ```bash
 # Executa a compilação e orquestração dos containers
@@ -992,9 +952,10 @@ make down
 ```
 
 ### Endpoints Úteis Locais
-- **Interface Web:** [http://stock-pulse.localhost](http://stock-pulse.localhost) ou `localhost:3000`
-- **API Backend:** [http://api.stock-pulse.localhost](http://api.stock-pulse.localhost) ou `localhost:8080`
-- **Painel Grafana:** [http://localhost:3001](http://localhost:3001) (acesso padrão: `admin` / `admin`)
+- **Interface Web:** [http://stock-pulse.localhost](http://stock-pulse.localhost) ou `http://localhost:3000`
+- **API Backend:** [http://api.stock-pulse.localhost](http://api.stock-pulse.localhost) ou `http://localhost:8080`
+- **Documentação Swagger (OpenAPI):** `http://localhost:8080/api/v1/swagger`
+- **Painel Grafana:** [http://localhost:3001](http://localhost:3001) (usuário `GRAFANA_USER`, padrão `admin`; senha definida em `GRAFANA_PASSWORD` no `.env`)
 
 ---
 
@@ -1011,11 +972,11 @@ make migrate-create
 ## 🧪 Testes Automatizados e Cobertura
 
 ### Backend (Golang)
-Validações unitárias extensivas cobrindo cenários de sucesso, validações e falhas de banco usando `pgxmock`:
+Validações unitárias extensivas cobrindo regras financeiras, handlers, serviços e repositórios usando `pgxmock` e `miniredis`:
 ```bash
 cd backend
 go test -v -coverprofile=coverage.out ./...
-# Ou via atalho do Docker: make test-backend
+# Ou via atalho do Makefile: make test-backend
 ```
 
 ### Frontend (Next.js)
@@ -1023,12 +984,12 @@ Testes unitários e de renderização de componentes com `Vitest` e `React Testi
 ```bash
 cd frontend
 npm run test:coverage
-# Ou via atalho do Docker: make test-frontend
+# Ou via atalho do Makefile: make test-frontend
 ```
 
 ### Testes Ponta a Ponta (E2E)
 Suíte completa de validação usando **Playwright**.
-- **Isolamento de Banco:** O script `scripts/run-e2e.sh` provisiona um schema temporário de teste `stockpulse_test` no PostgreSQL. Inicializa o backend configurando `MOCK_EXTERNAL_APIS=true` para garantir que o comportamento da Yahoo Finance permaneça idêntico durante as asserções de tela e destrói o schema na finalização.
+- **Isolamento de Banco:** O script `scripts/run-e2e.sh` cria um banco de dados temporário `stockpulse_test` no PostgreSQL (`CREATE DATABASE stockpulse_test`), sobe `backend` com `MOCK_EXTERNAL_APIS=true` e `migrate` apontando para esse banco, executa os testes no container oficial do Playwright, reverte a stack para o banco de desenvolvimento e remove `stockpulse_test` (`DROP DATABASE`).
 ```bash
 make e2e
 ```
@@ -1037,10 +998,10 @@ make e2e
 
 ## ☁️ Arquitetura de Implantação Cloud Free-Tier
 
-Desenhada para hospedagem sem custos distribuída em nuvens globais:
-- **Frontend Next.js:** [Vercel](https://vercel.com/) (Serverless Next.js com CDN Global).
+Desenhada para hospedagem de baixo/zero custo distribuída ou self-hosted em nuvem (também compatível com `docker-compose.prod.yml` em VPS):
+- **Frontend Next.js:** [Vercel](https://vercel.com/) (Next.js com CDN Global).
 - **Backend Go:** [Koyeb](https://koyeb.com/) (Instância Docker Eco gratuita) ou VM `e2-micro` na GCP.
-- **Banco PostgreSQL:** [Supabase](https://supabase.com/) (Até 500MB de PostgreSQL gerenciado dedicado).
+- **Banco PostgreSQL:** [Supabase](https://supabase.com/) (PostgreSQL gerenciado gratuito até 500MB).
 - **Redis & WebSockets:** [Redis Cloud](https://redis.com/try-free/) (Cluster Redis gerenciado gratuito de 30MB).
 
 ---
@@ -1051,4 +1012,3 @@ Este software é licenciado sob a licença **AGPLv3 (GNU Affero General Public L
 O código fonte do sistema deve obrigatoriamente permanecer aberto. Qualquer alteração, refinamento ou trabalho derivado disponibilizado como serviço web exige a disponibilização pública dos códigos-fonte correspondentes sob os mesmos termos de licenciamento.
 
 Consulte o arquivo [`LICENSE`](LICENSE) para ler os termos integrais.
-
