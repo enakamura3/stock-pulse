@@ -616,6 +616,72 @@ describe('TransactionHistory Component', () => {
     expect(screen.getByText('CONVERSÃO (ENTRADA)')).toBeInTheDocument();
     expect(screen.queryByText('COMPRA')).not.toBeInTheDocument();
   });
+
+  it('resets orphan ticker and internal category filters when transactions subset changes', async () => {
+    const localSetTicker = vi.fn();
+    const initialTxs: UnifiedTransaction[] = [
+      {
+        id: 'tx-petr',
+        portfolio_id: 'port-1',
+        module: 'RV',
+        date: currentDate(5),
+        asset_name: 'PETR4',
+        asset_type: 'STOCK_BR',
+        type: 'BUY',
+        quantity: 100,
+        unit_price: 30,
+        total_value: 3000,
+        currency: 'BRL',
+      },
+      {
+        id: 'tx-abcd',
+        portfolio_id: 'port-1',
+        module: 'RV',
+        date: currentDate(6),
+        asset_name: 'ABCD11',
+        asset_type: 'FII',
+        type: 'BUY',
+        quantity: 10,
+        unit_price: 100,
+        total_value: 1000,
+        currency: 'BRL',
+      },
+    ];
+
+    function StatefulWrapper({ txs }: { txs: UnifiedTransaction[] }) {
+      const [ticker, setTicker] = React.useState('');
+      return (
+        <TransactionHistory
+          transactions={txs}
+          filterTxTicker={ticker}
+          setFilterTxTicker={(val) => {
+            localSetTicker(val);
+            setTicker(val);
+          }}
+          handleEditTransaction={mockHandleEditTransaction}
+          handleDeleteTransaction={mockHandleDeleteTransaction}
+          onLaunchOperation={mockOnLaunchOperation}
+          kpiCurrency="BRL"
+        />
+      );
+    }
+
+    const { rerender } = render(<StatefulWrapper txs={initialTxs} />);
+
+    // Seleciona ticker PETR4 e o card interno da classe Ações
+    const tickerSelect = screen.getByDisplayValue('Ativo: Todos');
+    fireEvent.change(tickerSelect, { target: { value: 'PETR4' } });
+    const stockCard = screen.getByText(/📈 Ações/i).closest('div[style*="cursor: pointer"]')!;
+    fireEvent.click(stockCard);
+    expect(screen.getByText('1 registro encontrado')).toBeInTheDocument();
+    expect(screen.queryByText('ABCD11', { selector: 'span' })).not.toBeInTheDocument();
+
+    // Atualiza o subconjunto (simulando troca para a pílula FIIs) enquanto ticker ainda era 'PETR4'
+    rerender(<StatefulWrapper txs={[initialTxs[1]]} />);
+
+    expect(localSetTicker).toHaveBeenLastCalledWith('');
+    expect(await screen.findByText('ABCD11', { selector: 'span' })).toBeInTheDocument();
+  });
 });
 
 

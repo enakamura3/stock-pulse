@@ -5,6 +5,8 @@ import {
   getAssetCategory,
   getDividendAssetCategory,
   isVariableIncomeDividend,
+  getTransactionAssetCategory,
+  isVariableIncomeTransaction,
   VARIABLE_INCOME_FILTER,
   formatQuantity,
   calculateDailyFixedIncomeRate,
@@ -100,6 +102,43 @@ describe('Portfolio Helpers', () => {
       expect(isVariableIncomeDividend({ is_accrued: false })).toBe(true);
       expect(isVariableIncomeDividend({})).toBe(true);
       expect(VARIABLE_INCOME_FILTER).toBe('Renda Variável');
+    });
+  });
+
+  describe('getTransactionAssetCategory', () => {
+    it('maps standard RV, RF, and Tesouro asset types consistently with dividend categories', () => {
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'STOCK_BR' })).toBe('Ações (B3)');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'STOCK_US' })).toBe('Ações EUA');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'FII' })).toBe('FIIs');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'FIAGRO' })).toBe('FIAGROs');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'ETF_BR' })).toBe('ETFs Nacionais');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'ETF_US' })).toBe('ETF Internacional');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'BDR' })).toBe('BDRs');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'CRYPTO' })).toBe('Cripto');
+      expect(getTransactionAssetCategory({ module: 'RF', asset_type: 'TESOURO' })).toBe('Tesouro Direto');
+      expect(getTransactionAssetCategory({ module: 'RF', asset_type: 'CDB' })).toBe('Renda Fixa');
+      expect(getTransactionAssetCategory({ module: 'RF', asset_type: 'UNKNOWN' })).toBe('Renda Fixa');
+    });
+
+    it('handles legacy RV asset types using currency and falls back unknown to Outros', () => {
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'STOCK', currency: 'BRL' })).toBe('Ações (B3)');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'EQUITY', currency: 'USD' })).toBe('Ações EUA');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'EQUITY_BR' })).toBe('Ações (B3)');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'EQUITY_US' })).toBe('Ações EUA');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'ETF', currency: 'BRL' })).toBe('ETFs Nacionais');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'ETF', currency: 'USD' })).toBe('ETF Internacional');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: 'UNKNOWN' })).toBe('Outros');
+      expect(getTransactionAssetCategory({ module: 'RV', asset_type: '' })).toBe('Outros');
+    });
+  });
+
+  describe('isVariableIncomeTransaction', () => {
+    it('distinguishes variable income from fixed income and Tesouro transactions', () => {
+      expect(isVariableIncomeTransaction({ module: 'RV', asset_type: 'STOCK_BR' })).toBe(true);
+      expect(isVariableIncomeTransaction({ module: 'RV', asset_type: 'FII' })).toBe(true);
+      expect(isVariableIncomeTransaction({ module: 'RF', asset_type: 'CDB' })).toBe(false);
+      expect(isVariableIncomeTransaction({ module: 'RF', asset_type: 'TESOURO' })).toBe(false);
+      expect(isVariableIncomeTransaction({ asset_type: 'TESOURO' })).toBe(false);
     });
   });
 
