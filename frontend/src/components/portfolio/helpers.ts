@@ -111,6 +111,43 @@ export const VARIABLE_INCOME_FILTER = 'Renda Variável';
  */
 export const isVariableIncomeDividend = (div: { is_accrued?: boolean }): boolean => !div.is_accrued;
 
+/**
+ * Mapeia uma transação unificada (RV, Renda Fixa ou Tesouro) para a mesma
+ * taxonomia de categorias usada na aba de Proventos e na barra de pílulas.
+ */
+export const getTransactionAssetCategory = (tx: {
+  asset_type?: string;
+  module?: string;
+  currency?: string;
+}): string => {
+  const rawType = (tx.asset_type || '').toUpperCase().trim();
+  if (rawType === 'TESOURO') return 'Tesouro Direto';
+  if (tx.module === 'RF') return 'Renda Fixa';
+  if (rawType === 'STOCK' || rawType === 'EQUITY' || rawType === 'EQUITY_BR') {
+    return (tx.currency || '').toUpperCase() === 'USD' ? 'Ações EUA' : 'Ações (B3)';
+  }
+  if (rawType === 'EQUITY_US') return 'Ações EUA';
+  if (rawType === 'ETF') {
+    return (tx.currency || '').toUpperCase() === 'USD' ? 'ETF Internacional' : 'ETFs Nacionais';
+  }
+  const cat = getAssetCategory(rawType);
+  if (cat === 'Desconhecido') return 'Outros';
+  return cat;
+};
+
+/**
+ * Indica se a transação pertence à renda variável (exclui Renda Fixa e Tesouro Direto).
+ */
+export const isVariableIncomeTransaction = (tx: {
+  module?: string;
+  asset_type?: string;
+}): boolean => {
+  if (tx.module === 'RF') return false;
+  const rawType = (tx.asset_type || '').toUpperCase().trim();
+  if (rawType === 'TESOURO' || getAssetCategory(rawType) === 'Renda Fixa') return false;
+  return true;
+};
+
 export const formatMoney = (val: number, currency: string) => {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',

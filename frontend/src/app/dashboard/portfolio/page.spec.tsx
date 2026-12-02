@@ -168,8 +168,8 @@ describe('PortfolioPage Contextual Filters', () => {
     expect(mockSetActiveCategoryFilter).toHaveBeenCalledWith('FIIs');
   });
 
-  it('auto-hides filter pills on operacoes, analise, and diario tabs', () => {
-    const tabs = ['operacoes', 'analise', 'diario'] as const;
+  it('auto-hides filter pills on analise and diario tabs', () => {
+    const tabs = ['analise', 'diario'] as const;
 
     for (const tab of tabs) {
       (usePortfolio as any).mockReturnValue({
@@ -188,6 +188,93 @@ describe('PortfolioPage Contextual Filters', () => {
       expect(screen.queryByTestId('contextual-filter-pills')).not.toBeInTheDocument();
       unmount();
     }
+  });
+
+  const mixedTransactions = [
+    { id: 't1', portfolio_id: 'p1', module: 'RV', date: '2026-05-10', asset_name: 'PETR4', asset_type: 'STOCK_BR', type: 'BUY', quantity: 10, unit_price: 30, total_value: 300, currency: 'BRL' },
+    { id: 't2', portfolio_id: 'p1', module: 'RV', date: '2026-05-11', asset_name: 'ABCD11', asset_type: 'FII', type: 'BUY', quantity: 10, unit_price: 100, total_value: 1000, currency: 'BRL' },
+    { id: 't3', portfolio_id: 'p1', module: 'RV', date: '2026-05-12', asset_name: 'ORIG11.SA', asset_type: 'ETF_BR', type: 'BUY', quantity: 10, unit_price: 50, total_value: 500, currency: 'BRL' },
+    { id: 't4', portfolio_id: 'p1', module: 'RF', date: '2026-05-13', asset_name: 'CDB Banco Exemplo', asset_type: 'CDB', type: 'SUBSCRIPTION', total_value: 1000, currency: 'BRL' },
+    { id: 't5', portfolio_id: 'p1', module: 'RF', date: '2026-05-14', asset_name: 'TESOURO SELIC 2029', asset_type: 'TESOURO', type: 'SUBSCRIPTION', quantity: 1, unit_price: 1000, total_value: 1000, currency: 'BRL' },
+  ];
+
+  it('auto-hides operacoes filter pills when user has only 1 transaction category', () => {
+    (usePortfolio as any).mockReturnValue({
+      ...basePortfolioMock,
+      activeTab: 'operacoes',
+      transactions: [
+        { ...mixedTransactions[0], id: 't1a', asset_name: 'PETR4' },
+        { ...mixedTransactions[0], id: 't1b', asset_name: 'AAPL34', asset_type: 'STOCK_BR' },
+      ],
+    });
+
+    render(<PortfolioPage />);
+    expect(screen.queryByTestId('contextual-filter-pills')).not.toBeInTheDocument();
+  });
+
+  it('dynamically displays asset categories on operacoes tab without Renda Variável when only RV exists', () => {
+    (usePortfolio as any).mockReturnValue({
+      ...basePortfolioMock,
+      activeTab: 'operacoes',
+      transactions: mixedTransactions.slice(0, 3),
+    });
+
+    render(<PortfolioPage />);
+    const filterBar = screen.getByTestId('contextual-filter-pills');
+    expect(within(filterBar).getByRole('button', { name: 'Todas' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'Ações (B3)' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'ETFs Nacionais' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'FIIs' })).toBeInTheDocument();
+    expect(within(filterBar).queryByRole('button', { name: 'Renda Variável' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(filterBar).getByRole('button', { name: 'FIIs' }));
+    expect(mockSetActiveCategoryFilter).toHaveBeenCalledWith('FIIs');
+  });
+
+  it('shows aggregate "Renda Variável" pill on operacoes tab when RV and RF/Tesouro coexist', () => {
+    (usePortfolio as any).mockReturnValue({
+      ...basePortfolioMock,
+      activeTab: 'operacoes',
+      transactions: mixedTransactions,
+    });
+
+    render(<PortfolioPage />);
+    const filterBar = screen.getByTestId('contextual-filter-pills');
+    expect(within(filterBar).getByRole('button', { name: 'Renda Variável' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'Ações (B3)' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'FIIs' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'ETFs Nacionais' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'Renda Fixa' })).toBeInTheDocument();
+    expect(within(filterBar).getByRole('button', { name: 'Tesouro Direto' })).toBeInTheDocument();
+  });
+
+  it('filters operacoes transactions by specific category and by "Renda Variável"', () => {
+    (usePortfolio as any).mockReturnValue({
+      ...basePortfolioMock,
+      activeTab: 'operacoes',
+      activeCategoryFilter: 'FIIs',
+      transactions: mixedTransactions,
+    });
+
+    const { rerender } = render(<PortfolioPage />);
+    expect(screen.getAllByText('ABCD11').length).toBeGreaterThan(0);
+    expect(screen.queryByText('PETR4')).not.toBeInTheDocument();
+    expect(screen.queryByText('CDB Banco Exemplo')).not.toBeInTheDocument();
+    expect(screen.queryByText('TESOURO SELIC 2029')).not.toBeInTheDocument();
+
+    (usePortfolio as any).mockReturnValue({
+      ...basePortfolioMock,
+      activeTab: 'operacoes',
+      activeCategoryFilter: 'Renda Variável',
+      transactions: mixedTransactions,
+    });
+
+    rerender(<PortfolioPage />);
+    expect(screen.getAllByText('PETR4').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('ABCD11').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('ORIG11.SA').length).toBeGreaterThan(0);
+    expect(screen.queryByText('CDB Banco Exemplo')).not.toBeInTheDocument();
+    expect(screen.queryByText('TESOURO SELIC 2029')).not.toBeInTheDocument();
   });
 
   it('dynamically displays asset categories on proventos tab when multiple categories exist and filters by category', () => {

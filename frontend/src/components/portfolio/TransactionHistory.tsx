@@ -43,6 +43,21 @@ export default function TransactionHistory({
     setCurrentPage(1);
   }, [filterTxTicker, filterTxYear, filterTxMonth, filterTxType, filterTxCategory]);
 
+  // Limpa subfiltros internos órfãos quando a lista de transações muda (ex: troca de pílula de categoria)
+  useEffect(() => {
+    setFilterTxCategory('Todos');
+  }, [transactions]);
+
+  useEffect(() => {
+    if (
+      filterTxTicker !== '' &&
+      transactions.length > 0 &&
+      !transactions.some((tx) => tx.asset_name === filterTxTicker)
+    ) {
+      setFilterTxTicker('');
+    }
+  }, [transactions, filterTxTicker, setFilterTxTicker]);
+
   // Ajusta inteligentemente os filtros iniciais para priorizar o mês/ano corrente se houver transações
   useEffect(() => {
     if (transactions.length === 0) return;

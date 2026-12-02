@@ -4,7 +4,15 @@ import React, { Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/context/AuthContext';
 import { PortfolioProvider, usePortfolio } from '@/context/PortfolioContext';
-import { getAssetCategory, getDividendAssetCategory, formatMoney, isVariableIncomeDividend, VARIABLE_INCOME_FILTER } from '@/components/portfolio/helpers';
+import {
+  getAssetCategory,
+  getDividendAssetCategory,
+  getTransactionAssetCategory,
+  formatMoney,
+  isVariableIncomeDividend,
+  isVariableIncomeTransaction,
+  VARIABLE_INCOME_FILTER,
+} from '@/components/portfolio/helpers';
 import { apiFetch } from '@/lib/api';
 
 import PortfolioHeader from '@/components/portfolio/PortfolioHeader';
@@ -18,6 +26,32 @@ import FixedIncomeTab from '@/components/portfolio/FixedIncomeTab';
 import TreasuryTab from '@/components/portfolio/TreasuryTab';
 import PortfolioAnalysis from '@/components/portfolio/PortfolioAnalysis';
 import Modals from '@/components/portfolio/Modals';
+
+function buildMixedIncomePills<T>(
+  items: T[],
+  getCategory: (item: T) => string,
+  isVariable: (item: T) => boolean
+): string[] {
+  const cats = Array.from(
+    new Set(items.map(getCategory).filter(c => c && c !== 'Outros' && c !== 'Desconhecido'))
+  ).sort();
+  if (cats.length <= 1) return [];
+  // Pílula agregada só faz sentido quando há renda variável e renda fixa/Tesouro juntas
+  const hasVariable = items.some(isVariable);
+  const hasFixed = items.some(item => !isVariable(item));
+  return hasVariable && hasFixed ? ['Todas', VARIABLE_INCOME_FILTER, ...cats] : ['Todas', ...cats];
+}
+
+function filterByMixedIncomeCategory<T>(
+  items: T[],
+  activeCategoryFilter: string,
+  getCategory: (item: T) => string,
+  isVariable: (item: T) => boolean
+): T[] {
+  if (activeCategoryFilter === 'Todas') return items;
+  if (activeCategoryFilter === VARIABLE_INCOME_FILTER) return items.filter(isVariable);
+  return items.filter(item => getCategory(item) === activeCategoryFilter);
+}
 
 const PortfolioChart = dynamic(() => import('@/components/PortfolioChart'), { ssr: false });
 
@@ -89,15 +123,13 @@ function PortfolioContent() {
       return types.length > 1 ? ['Todas', ...types] : [];
     }
     if (activeTab === 'proventos') {
-      const cats = Array.from(new Set(dividends.map(d => getDividendAssetCategory(d)).filter(c => c && c !== 'Outros' && c !== 'Desconhecido'))).sort();
-      if (cats.length <= 1) return [];
-      // Pílula agregada só faz sentido quando há renda variável e renda fixa/Tesouro juntas
-      const hasVariable = dividends.some(isVariableIncomeDividend);
-      const hasFixed = dividends.some(d => !isVariableIncomeDividend(d));
-      return hasVariable && hasFixed ? ['Todas', VARIABLE_INCOME_FILTER, ...cats] : ['Todas', ...cats];
+      return buildMixedIncomePills(dividends, getDividendAssetCategory, isVariableIncomeDividend);
+    }
+    if (activeTab === 'operacoes') {
+      return buildMixedIncomePills(transactions, getTransactionAssetCategory, isVariableIncomeTransaction);
     }
     return [];
-  }, [activeTab, positions, fiPositions, treasuryPositions, dividends]);
+  }, [activeTab, positions, fiPositions, treasuryPositions, dividends, transactions]);
 
   // Reset activeCategoryFilter to 'Todas' on tab change
   React.useEffect(() => {
@@ -162,14 +194,14 @@ function PortfolioContent() {
   }, [treasuryPositions, activeTab, activeCategoryFilter]);
 
   const categoryFilteredDividends = React.useMemo(() => {
-    if (activeTab !== 'proventos' || activeCategoryFilter === 'Todas') {
-      return dividends;
-    }
-    if (activeCategoryFilter === VARIABLE_INCOME_FILTER) {
-      return dividends.filter(isVariableIncomeDividend);
-    }
-    return dividends.filter(div => getDividendAssetCategory(div) === activeCategoryFilter);
+    if (activeTab !== 'proventos') return dividends;
+    return filterByMixedIncomeCategory(dividends, activeCategoryFilter, getDividendAssetCategory, isVariableIncomeDividend);
   }, [dividends, activeTab, activeCategoryFilter]);
+
+  const categoryFilteredTransactions = React.useMemo(() => {
+    if (activeTab !== 'operacoes') return transactions;
+    return filterByMixedIncomeCategory(transactions, activeCategoryFilter, getTransactionAssetCategory, isVariableIncomeTransaction);
+  }, [transactions, activeTab, activeCategoryFilter]);
 
   const filteredDividends = React.useMemo(() => {
     return categoryFilteredDividends.filter(div => {
@@ -389,7 +421,7 @@ function PortfolioContent() {
 
           {activeTab === 'operacoes' && (
             <div className="flex-col gap-xl w-full">
-              <TransactionHistory transactions={transactions} filterTxTicker={filterTxTicker} setFilterTxTicker={setFilterTxTicker} handleEditTransaction={handleEditTransaction} handleDeleteTransaction={handleDeleteTransaction} onLaunchOperation={() => { setEditingTxId(null); setShowTxModal(true); }} kpiCurrency={kpiCurrency} />
+              <TransactionHistory transactions={categoryFilteredTransactions} filterTxTicker={filterTxTicker} setFilterTxTicker={setFilterTxTicker} handleEditTransaction={handleEditTransaction} handleDeleteTransaction={handleDeleteTransaction} onLaunchOperation={() => { setEditingTxId(null); setShowTxModal(true); }} kpiCurrency={kpiCurrency} />
             </div>
           )}
 
