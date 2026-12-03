@@ -211,7 +211,27 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const [txExchangeRate, setTxExchangeRate] = useState<string | number>(1.0);
   const [txExecutedAt, setTxExecutedAt] = useState<string>(getLocalDateString());
   const [isAddingTx, setIsAddingTx] = useState(false);
-  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [editingTxId, setEditingTxIdState] = useState<string | null>(null);
+  const editingTxIdRef = useRef<string | null>(null);
+  const setEditingTxId = useCallback((id: string | null) => {
+    const prev = editingTxIdRef.current;
+    editingTxIdRef.current = id;
+    setEditingTxIdState(id);
+    if (prev !== null && id === null) {
+      setConvSourceTicker('');
+      setConvSourceQty('');
+      setTxTicker('');
+      setTxAssetType('');
+      setSearchQuery('');
+      setTxQuantity('');
+      setTxUnitPrice('');
+      setTxFee('');
+      setTxExchangeRate(1.0);
+      setTxType('BUY');
+      setSelectedAssetCurrency('BRL');
+      setTxExecutedAt(getLocalDateString());
+    }
+  }, []);
   
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);

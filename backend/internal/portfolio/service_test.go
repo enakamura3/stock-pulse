@@ -828,15 +828,29 @@ func TestService_GetAssetMetadata(t *testing.T) {
 func TestService_GetUnifiedTransactions(t *testing.T) {
 	s, repo, _, _ := setupServiceTest()
 	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-		{ID: "tx1", PortfolioID: "p1", Ticker: "AAPL", Type: "BUY", Quantity: 10, UnitPrice: 150, ExchangeRate: 1.0, Currency: "USD"},
-		{ID: "tx2", PortfolioID: "p1", Ticker: "AAPL", Type: "SPLIT", Quantity: 2, UnitPrice: 0, ExchangeRate: 1.0, Currency: "USD"},
+		{ID: "tx1", PortfolioID: "p1", Ticker: "AAPL", Type: "BUY", Quantity: 10, UnitPrice: 150, Fee: 5.0, ExchangeRate: 1.0, Currency: "USD"},
+		{ID: "tx2", PortfolioID: "p1", Ticker: "AAPL", Type: "SELL", Quantity: 5, UnitPrice: 160, Fee: 2.5, ExchangeRate: 1.0, Currency: "USD"},
+		{ID: "tx3", PortfolioID: "p1", Ticker: "AAPL", Type: "SPLIT", Quantity: 2, UnitPrice: 0, Fee: 0, ExchangeRate: 1.0, Currency: "USD"},
 	}, nil)
 
 	unified, err := s.GetUnifiedTransactions(context.Background(), "p1", "u1")
 	assert.NoError(t, err)
-	assert.Len(t, unified, 2)
-	assert.Equal(t, float64(1500), unified[0].TotalValue)
-	assert.Equal(t, float64(0), unified[1].TotalValue)
+	assert.Len(t, unified, 3)
+
+	assert.InDelta(t, 1505.0, unified[0].TotalValue, 1e-6)
+	if assert.NotNil(t, unified[0].Fee) {
+		assert.InDelta(t, 5.0, *unified[0].Fee, 1e-6)
+	}
+
+	assert.InDelta(t, 797.5, unified[1].TotalValue, 1e-6)
+	if assert.NotNil(t, unified[1].Fee) {
+		assert.InDelta(t, 2.5, *unified[1].Fee, 1e-6)
+	}
+
+	assert.InDelta(t, 0.0, unified[2].TotalValue, 1e-6)
+	if assert.NotNil(t, unified[2].Fee) {
+		assert.InDelta(t, 0.0, *unified[2].Fee, 1e-6)
+	}
 
 	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p2", "u1").Return(([]Transaction)(nil), errors.New("err"))
 	_, err = s.GetUnifiedTransactions(context.Background(), "p2", "u1")

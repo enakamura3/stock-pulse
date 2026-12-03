@@ -574,6 +574,7 @@ describe('PortfolioContext', () => {
     expect(context.editingTxId).toBe('tx-1');
     expect(context.showTxModal).toBe(true);
     expect(context.txUnitPrice).toBe('9,12345');
+    expect(context.txFee).toBe('5,00');
 
     // Save edited transaction
     await act(async () => {
@@ -581,8 +582,34 @@ describe('PortfolioContext', () => {
     });
     expect(apiFetch).toHaveBeenCalledWith(
       '/portfolios/p-1/transactions/tx-1',
-      expect.objectContaining({ method: 'PUT' })
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('"fee":5'),
+      })
     );
+
+    // Exiting edit mode via setEditingTxId(null) clears form fields including txFee
+    act(() => {
+      context.handleEditTransaction({
+        id: 'tx-1-cancel',
+        asset_name: 'PETR4',
+        asset_type: 'STOCK_BR',
+        module: 'RV',
+        type: 'BUY',
+        quantity: 50,
+        unit_price: 30,
+        fee: 5,
+        exchange_rate: 1,
+        total_value: 1505,
+        date: '2024-01-01',
+      });
+    });
+    expect(context.txFee).toBe('5,00');
+    act(() => {
+      context.setEditingTxId(null);
+    });
+    expect(context.editingTxId).toBeNull();
+    expect(context.txFee).toBe('');
 
     // Test editing a SELL transaction when active position is closed (0 shares in positions)
     (apiFetch as any).mockImplementation((url: string) => {

@@ -141,9 +141,10 @@ func TestHandler_getHistory(t *testing.T) {
 		mockVal := new(MockOwnershipValidator)
 		mockVal.On("ValidatePortfolioOwnership", mock.Anything, "port1", "user1").Return(nil)
 
+		fee := 4.50
 		mockSvc := new(MockService)
 		mockSvc.On("GetPortfolioHistory", mock.Anything, "port1", "user1").Return([]UnifiedTransaction{
-			{ID: "tx1", Type: "BUY"},
+			{ID: "tx1", Type: "BUY", Fee: &fee},
 		}, nil)
 
 		rr := httptest.NewRecorder()
@@ -152,6 +153,7 @@ func TestHandler_getHistory(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rr.Code)
 		assert.Contains(t, rr.Body.String(), `"tx1"`)
+		assert.Contains(t, rr.Body.String(), `"fee":4.5`)
 		mockVal.AssertExpectations(t)
 		mockSvc.AssertExpectations(t)
 	})

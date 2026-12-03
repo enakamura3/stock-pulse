@@ -186,7 +186,7 @@ export default function TransactionGroupList({
                 <span style={{ fontSize: '0.92rem', fontWeight: 700, color: badge.color }}>
                   {formatMoney(totalValConverted, kpiCurrency || tx.currency || 'BRL')}
                 </span>
-                {Boolean(tx.fee) && tx.fee! > 0 && (
+                {(tx.fee ?? 0) > 1e-6 && (
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.68rem', fontWeight: 'normal', marginTop: '0.1rem' }}>
                     {`(Taxas: ${formatMoney(tx.fee!, tx.currency || 'BRL')})`}
                   </span>

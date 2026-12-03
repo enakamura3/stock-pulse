@@ -100,7 +100,7 @@ describe('TransactionHistory Component', () => {
         unit_price: 30,
         fee: 10.5,
         exchange_rate: 1,
-        total_value: 3010,
+        total_value: 3010.5,
         currency: 'BRL'
       }
     ];
@@ -118,6 +118,15 @@ describe('TransactionHistory Component', () => {
     );
 
     expect(screen.getByText('(Taxas: R$ 10,50)')).toBeInTheDocument();
+    expect(screen.getAllByText(/3\.010,50/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTitle('Editar operação'));
+    expect(mockHandleEditTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-fee',
+        fee: 10.5,
+      })
+    );
   });
 
   it('renders fixed income transactions correctly without quantity and unit price', () => {
