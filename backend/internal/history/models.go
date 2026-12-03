@@ -16,6 +16,7 @@ type UnifiedTransaction struct {
 	Type         string     `json:"type"`          // BUY, SELL, BONUS, SPLIT, SUBSCRIPTION, REDEMPTION
 	Quantity     *float64   `json:"quantity"`      // nil for RF
 	UnitPrice    *float64   `json:"unit_price"`    // nil for RF
+	Fee          *float64   `json:"fee"`           // nil for RF
 	ExchangeRate *float64   `json:"exchange_rate"` // nil for RF
 	TotalValue   float64    `json:"total_value"`
 	Currency     string     `json:"currency"`

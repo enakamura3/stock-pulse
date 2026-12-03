@@ -688,6 +688,9 @@ paths:
                 unit_price:
                   type: number
                   example: 83.10
+                fee:
+                  type: number
+                  example: 4.50
                 exchange_rate:
                   type: number
                   example: 1.0000
@@ -758,6 +761,9 @@ paths:
                   type: number
                 unit_price:
                   type: number
+                fee:
+                  type: number
+                  example: 4.50
                 exchange_rate:
                   type: number
                 executed_at:
@@ -977,6 +983,10 @@ paths:
                       type: number
                     unit_price:
                       type: number
+                    fee:
+                      type: number
+                      nullable: true
+                      example: 4.50
                     total_amount:
                       type: number
                     executed_at:

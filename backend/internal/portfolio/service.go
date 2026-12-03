@@ -694,10 +694,13 @@ func (s *Service) GetUnifiedTransactions(ctx context.Context, portfolioID, userI
 
 		qty := tx.Quantity
 		price := tx.UnitPrice
+		fee := tx.Fee
 		exch := tx.ExchangeRate
 
-		total := qty * price
-		if tx.Type == "BONUS" || tx.Type == "SPLIT" || tx.Type == "REVERSE_SPLIT" {
+		total := (qty * price) + fee
+		if tx.Type == "SELL" || tx.Type == "CONVERSION_OUT" {
+			total = (qty * price) - fee
+		} else if tx.Type == "BONUS" || tx.Type == "SPLIT" || tx.Type == "REVERSE_SPLIT" {
 			total = 0
 		}
 
@@ -711,6 +714,7 @@ func (s *Service) GetUnifiedTransactions(ctx context.Context, portfolioID, userI
 			Type:         tx.Type,
 			Quantity:     &qty,
 			UnitPrice:    &price,
+			Fee:          &fee,
 			ExchangeRate: &exch,
 			TotalValue:   total,
 			Currency:     tx.Currency,
