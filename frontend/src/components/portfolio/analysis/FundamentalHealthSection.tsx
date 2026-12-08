@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { formatMoney } from '../helpers';
 import { isFII, isAcaoOuETF } from './constants';
-import { SectionTitle, AnalysisCard, AlertBadge } from './sharedComponents';
+import { SectionTitle, AnalysisCard } from './sharedComponents';
 
 interface FundamentalHealthSectionProps {
   positions: Position[];
@@ -10,8 +10,6 @@ interface FundamentalHealthSectionProps {
   treasuryPositions: TreasuryPosition[];
   kpiCurrency: string;
 }
-
-const TOP_N = 8;
 
 export default function FundamentalHealthSection({
   positions,
@@ -53,32 +51,47 @@ export default function FundamentalHealthSection({
     return { avgPVP, avgPE, avgDY, fiiCount: fiiPositions.length, stockCount: stockPositions.length };
   }, [positions]);
 
-  const rankedPositions = useMemo(() =>
-    [...positions]
-      .filter(p => p.return_percent !== undefined)
-      .sort((a, b) => (b.return_percent || 0) - (a.return_percent || 0)),
-    [positions]
-  );
-  const topPerformers = rankedPositions.slice(0, TOP_N);
-  const worstPerformers = [...rankedPositions].reverse().slice(0, TOP_N);
+  const safetyMarginSummary = useMemo(() => {
+    let evaluatedCount = 0;
+    let discountedCount = 0;
+    let bestDiscount: { ticker: string; discountPct: number; basis: string } | null = null;
 
-  const maxAbsReturn = Math.max(...[...topPerformers, ...worstPerformers].map(p => Math.abs(p.return_percent || 0)), 1);
+    positions.forEach(p => {
+      const price = p.current_price ?? 0;
+      const hasGraham = Boolean(p.graham_value && p.graham_value > 1e-6 && price > 1e-6);
+      const hasBazin = Boolean(p.bazin_value && p.bazin_value > 1e-6 && price > 1e-6);
+      const hasFiiVp = Boolean(isFII(p.type) && p.pvp && p.pvp > 1e-6);
 
-  const valuationData = useMemo(() => {
-    const withGraham = positions.filter(p => p.graham_value && p.graham_value > 0 && p.current_price && p.current_price > 0);
-    const withBazin = positions.filter(p => p.bazin_value && p.bazin_value > 0 && p.current_price && p.current_price > 0);
-    
-    const grahamItems = withGraham.map(p => {
-        const discount = ((p.graham_value! - p.current_price!) / p.graham_value!) * 100;
-        return { ticker: p.ticker, discount, graham: p.graham_value, current: p.current_price };
-    }).sort((a, b) => b.discount - a.discount);
+      if (!hasGraham && !hasBazin && !hasFiiVp) return;
+      evaluatedCount++;
 
-    const bazinItems = withBazin.map(p => {
-        const discount = ((p.bazin_value! - p.current_price!) / p.bazin_value!) * 100;
-        return { ticker: p.ticker, discount, bazin: p.bazin_value, current: p.current_price };
-    }).sort((a, b) => b.discount - a.discount);
+      const discounts: { discountPct: number; basis: string }[] = [];
+      if (hasGraham) {
+        const d = ((p.graham_value! - price) / p.graham_value!) * 100;
+        if (d > 1e-6) discounts.push({ discountPct: d, basis: 'Graham' });
+      }
+      if (hasBazin) {
+        const d = ((p.bazin_value! - price) / p.bazin_value!) * 100;
+        if (d > 1e-6) discounts.push({ discountPct: d, basis: 'Bazin' });
+      }
+      if (hasFiiVp && p.pvp! < 1.0 - 1e-6) {
+        discounts.push({ discountPct: (1 - p.pvp!) * 100, basis: `P/VP ${p.pvp!.toFixed(2)}` });
+      }
 
-    return { grahamItems, bazinItems };
+      if (discounts.length > 0) {
+        discountedCount++;
+        discounts.sort((a, b) => b.discountPct - a.discountPct);
+        if (!bestDiscount || discounts[0].discountPct > bestDiscount.discountPct) {
+          bestDiscount = {
+            ticker: p.ticker,
+            discountPct: discounts[0].discountPct,
+            basis: discounts[0].basis,
+          };
+        }
+      }
+    });
+
+    return { evaluatedCount, discountedCount, bestDiscount: bestDiscount as { ticker: string; discountPct: number; basis: string } | null };
   }, [positions]);
 
   const fiLiquidity = useMemo(() => {
@@ -126,10 +139,10 @@ export default function FundamentalHealthSection({
         <SectionTitle
           emoji="🏛️"
           title="Fundamentos da Carteira"
-          subtitle="Múltiplos médios ponderados pelo valor de mercado dos seus ativos"
+          subtitle="Múltiplos médios ponderados e resumo de margem de segurança dos seus ativos"
         />
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '1rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
           {/* P/VP — FIIs */}
           <div style={{
             background: 'var(--accent-bg)',
@@ -236,115 +249,54 @@ export default function FundamentalHealthSection({
               </div>
             </div>
           )}
+
+          {/* Margem de Segurança (Resumo Graham / Bazin / VP) */}
+          <div style={{
+            background: 'var(--input-bg)',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '14px',
+            padding: '1.25rem',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.75rem' }}>
+              <span style={{ fontSize: '1.1rem' }}>🛡️</span>
+              <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)' }}>
+                Margem de Segurança
+              </span>
+            </div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 800, color: safetyMarginSummary.discountedCount > 0 ? 'var(--color-success)' : 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
+              {safetyMarginSummary.evaluatedCount > 0
+                ? `${safetyMarginSummary.discountedCount} de ${safetyMarginSummary.evaluatedCount}`
+                : '—'}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.4rem', lineHeight: 1.4 }}>
+              {safetyMarginSummary.bestDiscount ? (
+                <>
+                  Ativos abaixo do teto Graham/Bazin ou P/VP &lt; 1,00.
+                  <span style={{ display: 'block', marginTop: '0.3rem', color: 'var(--color-success)', fontWeight: 600 }}>
+                    🏷️ Maior desconto: {safetyMarginSummary.bestDiscount.ticker} (-{safetyMarginSummary.bestDiscount.discountPct.toFixed(1)}% · {safetyMarginSummary.bestDiscount.basis})
+                  </span>
+                </>
+              ) : safetyMarginSummary.evaluatedCount > 0 ? (
+                'Nenhum ativo negociando abaixo do teto Graham/Bazin ou VP no momento.'
+              ) : (
+                'Sem dados suficientes de preço-teto na carteira.'
+              )}
+            </div>
+          </div>
         </div>
-      </AnalysisCard>
-    
-      {/* Top & Worst Performers */}
-      <AnalysisCard>
-        <SectionTitle emoji="🏆" title="Top Performers vs Piores" subtitle="Rentabilidade acumulada por ativo na sua carteira" />
-        {topPerformers.length === 0 ? (
-          <AlertBadge type="info" message="Sem dados de rentabilidade disponíveis." />
-        ) : (
-          <>
-            <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-success)', marginBottom: '0.5rem' }}>Top {Math.min(TOP_N, topPerformers.length)} melhores</p>
-            {topPerformers.map(p => (
-              <div key={p.ticker} style={{ display: 'flex', alignItems: 'center', marginBottom: '0.5rem', gap: '0.5rem' }}>
-                <span style={{ width: '52px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', flexShrink: 0 }}>{p.ticker}</span>
-                <div style={{ flex: 1, background: 'var(--input-bg)', borderRadius: '4px', height: '10px', overflow: 'hidden' }}>
-                  <div style={{
-                    height: '100%',
-                    width: `${((p.return_percent || 0) / maxAbsReturn) * 100}%`,
-                    background: 'var(--color-success)',
-                    borderRadius: '4px',
-                    transition: 'width 0.6s ease',
-                  }} />
-                </div>
-                <span style={{ width: '60px', textAlign: 'right', fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-success)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                  +{(p.return_percent || 0).toFixed(1)}%
-                </span>
-              </div>
-            ))}
-
-            <div style={{ borderTop: '1px solid var(--panel-border)', margin: '0.75rem 0' }} />
-
-            <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-danger)', marginBottom: '0.5rem' }}>Top {Math.min(TOP_N, worstPerformers.length)} piores</p>
-            {worstPerformers.map(p => (
-              <div key={p.ticker} style={{ display: 'flex', alignItems: 'center', marginBottom: '0.5rem', gap: '0.5rem' }}>
-                <span style={{ width: '52px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', flexShrink: 0 }}>{p.ticker}</span>
-                <div style={{ flex: 1, background: 'var(--input-bg)', borderRadius: '4px', height: '10px', overflow: 'hidden' }}>
-                  <div style={{
-                    height: '100%',
-                    width: `${(Math.abs(p.return_percent || 0) / maxAbsReturn) * 100}%`,
-                    background: 'var(--color-danger)',
-                    borderRadius: '4px',
-                    transition: 'width 0.6s ease',
-                  }} />
-                </div>
-                <span style={{ width: '60px', textAlign: 'right', fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-danger)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-                  {(p.return_percent || 0).toFixed(1)}%
-                </span>
-              </div>
-            ))}
-          </>
-        )}
-      </AnalysisCard>
-
-      {/* Valuation & Margem de Segurança */}
-      <AnalysisCard>
-        <SectionTitle emoji="⚖️" title="Valuation e Descontos" subtitle="Ativos com maior margem de segurança na carteira" />
-        
-        {valuationData.grahamItems.length === 0 && valuationData.bazinItems.length === 0 ? (
-          <AlertBadge type="info" message="Não há dados suficientes de fundamentos para calcular margem de segurança." />
-        ) : (
-          <>
-             {valuationData.grahamItems.length > 0 && (
-                <>
-                  <p style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Preço Teto - Graham</p>
-                  {valuationData.grahamItems.slice(0, 6).map(item => (
-                    <div key={`graham-${item.ticker}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', background: 'rgba(255,255,255,0.02)', padding: '0.5rem', borderRadius: '8px' }}>
-                       <div style={{ flex: 1 }}>
-                         <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{item.ticker}</div>
-                         <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Preço: {formatMoney(item.current!, kpiCurrency)} · Teto: {formatMoney(item.graham!, kpiCurrency)}</div>
-                       </div>
-                       <div style={{ padding: '0.2rem 0.5rem', borderRadius: '6px', background: item.discount > 0 ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)', color: item.discount > 0 ? '#4ade80' : '#f87171', fontSize: '0.75rem', fontWeight: 700 }}>
-                          {item.discount > 0 ? '-' : '+'}{Math.abs(item.discount).toFixed(1)}%
-                       </div>
-                    </div>
-                  ))}
-                </>
-             )}
-
-             {valuationData.bazinItems.length > 0 && (
-                <>
-                  <p style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginTop: '1rem', marginBottom: '0.5rem' }}>Preço Teto - Bazin</p>
-                  {valuationData.bazinItems.slice(0, 6).map(item => (
-                    <div key={`bazin-${item.ticker}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', background: 'rgba(255,255,255,0.02)', padding: '0.5rem', borderRadius: '8px' }}>
-                       <div style={{ flex: 1 }}>
-                         <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{item.ticker}</div>
-                         <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Preço: {formatMoney(item.current!, kpiCurrency)} · Teto: {formatMoney(item.bazin!, kpiCurrency)}</div>
-                       </div>
-                       <div style={{ padding: '0.2rem 0.5rem', borderRadius: '6px', background: item.discount > 0 ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)', color: item.discount > 0 ? '#4ade80' : '#f87171', fontSize: '0.75rem', fontWeight: 700 }}>
-                          {item.discount > 0 ? '-' : '+'}{Math.abs(item.discount).toFixed(1)}%
-                       </div>
-                    </div>
-                  ))}
-                </>
-             )}
-          </>
-        )}
       </AnalysisCard>
 
       {/* Liquidez e Renda Fixa */}
       {(fiPositions.length > 0 || treasuryPositions.length > 0) && (
         <AnalysisCard>
           <SectionTitle emoji="💧" title="Liquidez da Renda Fixa" subtitle="Perfil de vencimento dos seus ativos" />
-          
+
           <div style={{ display: 'flex', height: '12px', borderRadius: '6px', overflow: 'hidden', marginBottom: '1rem' }}>
             {fiLiquidity.map((item, i) => (
               <div key={i} style={{ width: `${(item.value / fiLiquidity.reduce((s, x) => s + x.value, 0)) * 100}%`, background: item.color }} title={`${item.label}: ${formatMoney(item.value, kpiCurrency)}`} />
             ))}
           </div>
-          
+
           <div>
             {fiLiquidity.map((item, i) => {
                const totalLiquidity = fiLiquidity.reduce((s, x) => s + x.value, 0);

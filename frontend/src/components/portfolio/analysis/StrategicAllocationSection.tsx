@@ -136,6 +136,38 @@ export default function StrategicAllocationSection({
     }).sort((a, b) => b.amount - a.amount);
   }, [rebalanceMetrics, contributionInput]);
 
+  // Ativos da carteira com margem de segurança (Bazin, Graham ou P/VP < 1) conectados ao aporte
+  const discountedCandidates = useMemo(() => {
+    const candidates: { ticker: string; category: string; label: string; discountPct: number }[] = [];
+    positions.forEach(p => {
+      if (!p.current_price || p.current_price <= 1e-6) return;
+      const cat = getAssetCategory(p.type);
+      const checks: { label: string; discountPct: number }[] = [];
+      if (p.bazin_value && p.bazin_value > 1e-6) {
+        const d = ((p.bazin_value - p.current_price) / p.bazin_value) * 100;
+        if (d > 1e-6) checks.push({ label: 'Teto Bazin', discountPct: d });
+      }
+      if (p.graham_value && p.graham_value > 1e-6) {
+        const d = ((p.graham_value - p.current_price) / p.graham_value) * 100;
+        if (d > 1e-6) checks.push({ label: 'Valor Graham', discountPct: d });
+      }
+      if ((p.type === 'FII' || p.type === 'FIAGRO') && p.pvp && p.pvp > 1e-6 && p.pvp < 1.0 - 1e-6) {
+        checks.push({ label: `P/VP ${p.pvp.toFixed(2)}`, discountPct: (1 - p.pvp) * 100 });
+      }
+      if (checks.length > 0) {
+        checks.sort((a, b) => b.discountPct - a.discountPct);
+        candidates.push({ ticker: p.ticker, category: cat, label: checks[0].label, discountPct: checks[0].discountPct });
+      }
+    });
+    candidates.sort((a, b) => b.discountPct - a.discountPct);
+    if (contributionSuggestions.length > 0) {
+      const targetCats = new Set(contributionSuggestions.map(s => s.name));
+      const matching = candidates.filter(c => targetCats.has(c.category));
+      if (matching.length > 0) return matching.slice(0, 6);
+    }
+    return candidates.slice(0, 6);
+  }, [positions, contributionSuggestions]);
+
   // 1b. Exposição Cambial e Geográfica
   const geoExposureData = useMemo(() => {
     const globalVal = positions
@@ -484,6 +516,35 @@ export default function StrategicAllocationSection({
               {rebalanceMetrics.items.every(i => i.targetPct === 0)
                 ? 'Clique em "🎯 Definir % Alvo" para configurar a alocação desejada por categoria.'
                 : 'Sua carteira está perfeitamente equilibrada em relação às metas definidas.'}
+            </div>
+          )}
+
+          {discountedCandidates.length > 0 && (
+            <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px dashed rgba(255,255,255,0.08)' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '0.45rem' }}>
+                🏷️ Ativos da Carteira com Margem de Segurança
+              </span>
+              <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                {discountedCandidates.map(c => (
+                  <div
+                    key={c.ticker}
+                    style={{
+                      background: 'rgba(74,222,128,0.08)',
+                      border: '1px solid rgba(74,222,128,0.25)',
+                      borderRadius: '8px',
+                      padding: '0.35rem 0.65rem',
+                      fontSize: '0.72rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                    }}
+                  >
+                    <strong style={{ color: 'var(--text-primary)' }}>{c.ticker}</strong>
+                    <span style={{ color: 'var(--text-secondary)' }}>({c.label})</span>
+                    <strong style={{ color: '#4ade80' }}>-{c.discountPct.toFixed(1)}%</strong>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

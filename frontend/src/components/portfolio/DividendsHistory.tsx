@@ -3,6 +3,7 @@ import { CalculatedDividend } from './types';
 import { getAssetCategory, getDividendAssetCategory, formatMoney } from './helpers';
 import dynamic from 'next/dynamic';
 import AnnualSummary from './AnnualSummary';
+import DividendsCalendarSection from './analysis/DividendsCalendarSection';
 
 const DividendsMatrix = dynamic(() => import('./DividendsMatrix'), { ssr: false });
 
@@ -206,6 +207,13 @@ export default function DividendsHistory({
         activeYear={filterDivYear}
         activeMonth={filterDivMonth}
       />
+
+      {(allDividends.length > 0 || dividends.length > 0) && (
+        <DividendsCalendarSection
+          dividends={allDividends.length > 0 ? allDividends : dividends}
+          kpiCurrency="BRL"
+        />
+      )}
 
       <div className="card">
         <div className="flex-row justify-between items-center mb-lg flex-wrap gap-md">

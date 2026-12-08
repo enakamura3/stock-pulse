@@ -1,164 +1,123 @@
 import React from 'react';
 import { FixedIncomePosition, TreasuryPosition } from '../types';
-import { formatMoney, calculateDailyFixedIncomeRate, calculateEstimatedDailyGain } from '../helpers';
+import { formatMoney } from '../helpers';
+import { FixedIncomeMaturityAlert } from './types';
 
 export interface DailyReportFixedIncomeProps {
   fiPositions?: FixedIncomePosition[];
   treasuryPositions?: TreasuryPosition[];
+  fiDailyGain: number;
+  treasuryDailyGain: number;
+  totalFixedIncomeValue: number;
+  totalTreasuryValue: number;
+  maturityAlerts: FixedIncomeMaturityAlert[];
   kpiCurrency: string;
 }
 
 export default function DailyReportFixedIncome({
   fiPositions = [],
   treasuryPositions = [],
+  fiDailyGain,
+  treasuryDailyGain,
+  totalFixedIncomeValue,
+  totalTreasuryValue,
+  maturityAlerts,
   kpiCurrency,
 }: DailyReportFixedIncomeProps) {
+  const totalCount = fiPositions.length + treasuryPositions.length;
+  if (totalCount === 0) return null;
+
+  const totalValue = totalFixedIncomeValue + totalTreasuryValue;
+  const totalGain = fiDailyGain + treasuryDailyGain;
+
   return (
-    <>
-      {/* Renda Fixa Privada (CDB, LCI, LCA, Debêntures) */}
-      {fiPositions.length > 0 && (
-        <div className="card flex-col gap-md w-full">
-          <h3 className="card-title">🏛️ Posição Atualizada: Renda Fixa Privada (CDB/LCI/LCA)</h3>
-          <p className="text-xs text-secondary">
-            Títulos de renda fixa privada são atualizados diariamente com a rentabilidade acumulada de acordo com o indexador contratado.
-          </p>
-          <div className="table-container flex-col" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <table className="data-table" style={{ width: '100%', minWidth: '600px' }} aria-label="Posição atualizada de renda fixa privada">
-              <caption className="sr-only">Posição atualizada de renda fixa privada</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Instituição & Ativo</th>
-                  <th scope="col">Tipo / Taxa</th>
-                  <th scope="col" className="text-right">Vencimento</th>
-                  <th scope="col" className="text-right">Valor Líquido</th>
-                  <th scope="col" className="text-right">Taxa Diária Est.</th>
-                  <th scope="col" className="text-right">Ganho Diário Est.</th>
-                  <th scope="col" className="text-right">Rent. Acumulada</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fiPositions.map(p => {
-                  const returnPct = p.net_return_percent ?? 0;
-                  const taxa = p.asset.debt_type === 'POS'
-                    ? `${p.asset.rate.toFixed(2)}% ${p.asset.indexer}`
-                    : `${p.asset.rate.toFixed(2)}% a.a.`;
-                  const dailyRatePct = calculateDailyFixedIncomeRate(p.asset.indexer || p.asset.debt_type, p.asset.rate);
-                  const dailyGain = calculateEstimatedDailyGain(p.net_value ?? 0, dailyRatePct);
+    <div className="card flex-col gap-md w-full">
+      <div className="flex-row justify-between items-center flex-wrap gap-sm">
+        <div>
+          <h3 className="card-title m-0">🏛️ Carrego Diário & Vencimentos (Renda Fixa + Tesouro)</h3>
+          <span className="text-xs text-secondary">
+            Estimativa de rendimento diário pelos indexadores reais e alertas de liquidez dos próximos 30 dias
+          </span>
+        </div>
+        <span className="badge badge-neutral font-mono text-xs">{totalCount} título(s)</span>
+      </div>
 
-                  return (
-                    <tr key={p.asset.id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <div className="flex-col">
-                          <span className="font-bold">{p.asset.institution}</span>
-                          <span className="text-xs text-secondary">{p.asset.type}</span>
-                        </div>
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <div className="flex-row items-center gap-sm">
-                          <span
-                            style={{
-                              background: 'var(--accent-bg)',
-                              color: 'var(--accent-color)',
-                              border: '1px solid rgba(var(--accent-rgb), 0.3)',
-                              fontSize: '0.65rem',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {p.asset.type}
-                          </span>
-                          <span className="text-xs">{taxa}</span>
-                        </div>
-                      </td>
-                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                        {new Date(p.asset.maturity_date).toLocaleDateString('pt-BR')}
-                      </td>
-                      <td className="text-right" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                        {formatMoney(p.net_value, kpiCurrency)}
-                      </td>
-                      <td className="text-right text-xs text-secondary font-semibold" style={{ whiteSpace: 'nowrap' }}>
-                        +{dailyRatePct.toFixed(4)}%/dia
-                      </td>
-                      <td className="text-right font-bold text-success" style={{ whiteSpace: 'nowrap' }}>
-                        +{formatMoney(dailyGain, kpiCurrency)}
-                      </td>
-                      <td
-                        className={`text-right font-bold ${returnPct >= 0 ? 'text-success' : 'text-danger'}`}
-                        style={{ whiteSpace: 'nowrap' }}
-                      >
-                        {returnPct >= 0 ? '+' : ''}{returnPct.toFixed(2)}%
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      <div className="flex-row gap-md flex-wrap">
+        <div
+          className="flex-col gap-xs"
+          style={{
+            flex: '1 1 220px',
+            background: 'var(--input-bg)',
+            padding: '0.75rem 1rem',
+            borderRadius: '8px',
+            border: '1px solid var(--panel-border)',
+          }}
+        >
+          <span className="text-xs text-secondary font-mono">Patrimônio Líquido RF + TD</span>
+          <strong className="text-lg font-mono" style={{ color: 'var(--text-primary)' }}>
+            {formatMoney(totalValue, kpiCurrency)}
+          </strong>
+          <span className="text-xs text-secondary font-mono">
+            RF Privada: {formatMoney(totalFixedIncomeValue, kpiCurrency)} · Tesouro: {formatMoney(totalTreasuryValue, kpiCurrency)}
+          </span>
+        </div>
+
+        <div
+          className="flex-col gap-xs"
+          style={{
+            flex: '1 1 220px',
+            background: 'var(--color-success-bg)',
+            padding: '0.75rem 1rem',
+            borderRadius: '8px',
+            border: '1px solid rgba(var(--success-rgb), 0.25)',
+          }}
+        >
+          <span className="text-xs text-secondary font-mono">Carrego Diário Estimado</span>
+          <strong className="text-lg font-mono text-success">
+            +{formatMoney(totalGain, kpiCurrency)}/dia
+          </strong>
+          <span className="text-xs text-secondary font-mono">
+            RF: +{formatMoney(fiDailyGain, kpiCurrency)} · Tesouro: +{formatMoney(treasuryDailyGain, kpiCurrency)}
+          </span>
+        </div>
+      </div>
+
+      {maturityAlerts.length > 0 ? (
+        <div className="flex-col gap-xs">
+          <span className="text-xs font-semibold text-warning">⏰ Atenção aos Vencimentos (Vencidos ou até 30 dias)</span>
+          <div className="flex-col gap-xs">
+            {maturityAlerts.map(alert => (
+              <div
+                key={alert.id}
+                className="flex-row justify-between items-center flex-wrap gap-sm"
+                style={{
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: '6px',
+                  background: alert.isMatured ? 'var(--color-danger-bg)' : 'var(--color-warning-bg)',
+                  borderLeft: `3px solid ${alert.isMatured ? 'var(--color-danger)' : 'var(--color-warning)'}`,
+                }}
+              >
+                <div className="flex-row items-center gap-sm">
+                  <span
+                    className={`text-xs font-bold font-mono ${alert.isMatured ? 'text-danger' : 'text-warning'}`}
+                  >
+                    {alert.isMatured ? 'VENCIDO' : `Vence em ${alert.daysToMaturity}d`}
+                  </span>
+                  <span className="font-semibold text-sm" style={{ color: 'var(--text-primary)' }}>{alert.label}</span>
+                  <span className="text-xs text-secondary">({alert.category})</span>
+                </div>
+                <span className="font-mono font-bold text-sm" style={{ color: 'var(--text-primary)' }}>
+                  {formatMoney(alert.netValue, kpiCurrency)}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
+      ) : (
+        <span className="text-xs text-secondary">
+          ✅ Nenhum título vencido ou com vencimento nos próximos 30 dias.
+        </span>
       )}
-
-      {/* Tesouro Direto */}
-      {treasuryPositions.length > 0 && (
-        <div className="card flex-col gap-md w-full">
-          <h3 className="card-title">🏛️ Posição Atualizada: Tesouro Direto</h3>
-          <p className="text-xs text-secondary">
-            Títulos do Tesouro Nacional não possuem cotação intraday. Os valores abaixo
-            representam a última posição de liquidação líquida disponível.
-          </p>
-          <div className="table-container flex-col" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <table className="data-table" style={{ width: '100%', minWidth: '600px' }} aria-label="Posição atualizada de títulos do tesouro direto">
-              <caption className="sr-only">Posição atualizada do tesouro direto</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Título</th>
-                  <th scope="col">Tipo</th>
-                  <th scope="col" className="text-right">Vencimento</th>
-                  <th scope="col" className="text-right">Valor Líquido</th>
-                  <th scope="col" className="text-right">Taxa Diária Est.</th>
-                  <th scope="col" className="text-right">Ganho Diário Est.</th>
-                  <th scope="col" className="text-right">Rent. Acumulada</th>
-                </tr>
-              </thead>
-              <tbody>
-                {treasuryPositions.map(p => {
-                  const returnPct = p.total_invested > 1e-6
-                    ? ((p.net_value - p.total_invested) / p.total_invested) * 100
-                    : 0;
-                  const isSelic = p.treasury_type === 'SELIC';
-                  const isPrefix = p.treasury_type === 'PREFIXADO';
-                  const colorVar = isSelic ? 'var(--color-success)' : isPrefix ? 'var(--accent-color)' : 'var(--color-warning)';
-                  const bgVar = isSelic ? 'var(--color-success-bg)' : isPrefix ? 'var(--accent-bg)' : 'var(--color-warning-bg)';
-                  const dailyRatePct = calculateDailyFixedIncomeRate(p.treasury_type, p.contracted_rate ?? 0);
-                  const dailyGain = calculateEstimatedDailyGain(p.net_value ?? 0, dailyRatePct);
-
-                  return (
-                    <tr key={p.transaction_id}>
-                      <td style={{ whiteSpace: 'nowrap' }}><span className="font-bold">{p.ticker}</span></td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <span style={{ background: bgVar, color: colorVar, border: `1px solid ${colorVar}`, fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
-                          {p.treasury_type}
-                        </span>
-                      </td>
-                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>{new Date(p.maturity_date).toLocaleDateString('pt-BR')}</td>
-                      <td className="text-right" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{formatMoney(p.net_value, kpiCurrency)}</td>
-                      <td className="text-right text-xs text-secondary font-semibold" style={{ whiteSpace: 'nowrap' }}>
-                        +{dailyRatePct.toFixed(4)}%/dia
-                      </td>
-                      <td className="text-right font-bold text-success" style={{ whiteSpace: 'nowrap' }}>
-                        +{formatMoney(dailyGain, kpiCurrency)}
-                      </td>
-                      <td className={`text-right font-bold ${returnPct >= 0 ? 'text-success' : 'text-danger'}`} style={{ whiteSpace: 'nowrap' }}>
-                        {returnPct >= 0 ? '+' : ''}{returnPct.toFixed(2)}%
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   );
 }

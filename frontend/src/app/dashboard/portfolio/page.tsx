@@ -431,10 +431,12 @@ function PortfolioContent() {
 
           {activeTab === 'analise' && (
             <PortfolioAnalysis
+              portfolioId={activePortfolioId}
               positions={positions}
               dividends={dividends}
               fiPositions={fiPositions}
               treasuryPositions={treasuryPositions}
+              transactions={transactions}
               performanceData={performanceData}
               kpiCurrency={kpiCurrency}
             />
@@ -446,21 +448,20 @@ function PortfolioContent() {
               fiPositions={fiPositions}
               treasuryPositions={treasuryPositions}
               dividends={dividends}
+              performanceData={performanceData}
               kpiCurrency={kpiCurrency}
               lastFetchedAt={lastFetchedAt}
-              onRefresh={async (forceRealtime?: boolean) => {
+              onRefresh={async () => {
                 if (activePortfolioId) {
-                  if (forceRealtime) {
-                    try {
-                      const tickers = positions.map(p => p.ticker).filter(Boolean);
-                      if (tickers.length > 0) {
-                        await apiFetch('/market/quotes/invalidate', {
-                          method: 'POST',
-                          body: JSON.stringify({ tickers: tickers.slice(0, 20) }),
-                        });
-                      }
-                    } catch {}
-                  }
+                  try {
+                    const tickers = positions.map(p => p.ticker).filter(Boolean);
+                    if (tickers.length > 0) {
+                      await apiFetch('/market/quotes/invalidate', {
+                        method: 'POST',
+                        body: JSON.stringify({ tickers: tickers.slice(0, 20) }),
+                      });
+                    }
+                  } catch {}
                   await loadPortfolioDetails(activePortfolioId);
                   await loadDividends(activePortfolioId);
                   await loadPerformance(activePortfolioId, period);

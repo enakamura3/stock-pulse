@@ -500,7 +500,7 @@ describe('PortfolioPage Contextual Filters', () => {
     expect(mockSetShowTxModal).toHaveBeenCalledWith(true);
   });
 
-  it('handles DailyReport onRefresh (normal and force realtime) and onGoToAssets', async () => {
+  it('handles DailyReport onRefresh and onGoToAssets', async () => {
     const mockLoadPortfolioDetails = vi.fn();
     const mockLoadDividends = vi.fn();
     const mockLoadPerformance = vi.fn();
@@ -517,36 +517,28 @@ describe('PortfolioPage Contextual Filters', () => {
     });
 
     const { rerender } = render(<PortfolioPage />);
-    
-    // Normal refresh
-    const refreshBtn = screen.getByRole('button', { name: /Recarregar cotações e resumo do portfólio/i });
-    fireEvent.click(refreshBtn);
 
-    await waitFor(() => {
-      expect(mockLoadPortfolioDetails).toHaveBeenCalledWith('p1');
-      expect(mockLoadDividends).toHaveBeenCalledWith('p1');
-      expect(mockLoadPerformance).toHaveBeenCalledWith('p1', 'ALL');
-    });
-
-    // Realtime refresh with successful apiFetch
+    // Single refresh button invalidates quote cache and reloads details
     (apiFetch as any).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) });
-    const realtimeBtn = screen.getByRole('button', { name: /Forçar atualização de cotações em tempo real ignorando cache/i });
-    fireEvent.click(realtimeBtn);
+    const refreshBtn = screen.getByRole('button', { name: /Atualizar cotações e resumo do portfólio/i });
+    fireEvent.click(refreshBtn);
 
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith('/market/quotes/invalidate', {
         method: 'POST',
         body: JSON.stringify({ tickers: ['PETR4'] }),
       });
-      expect(mockLoadPortfolioDetails).toHaveBeenCalledTimes(2);
+      expect(mockLoadPortfolioDetails).toHaveBeenCalledWith('p1');
+      expect(mockLoadDividends).toHaveBeenCalledWith('p1');
+      expect(mockLoadPerformance).toHaveBeenCalledWith('p1', 'ALL');
     });
 
-    // Realtime refresh with apiFetch error handled gracefully
+    // Refresh with apiFetch error handled gracefully
     (apiFetch as any).mockRejectedValueOnce(new Error('Network error'));
-    fireEvent.click(realtimeBtn);
+    fireEvent.click(refreshBtn);
 
     await waitFor(() => {
-      expect(mockLoadPortfolioDetails).toHaveBeenCalledTimes(3);
+      expect(mockLoadPortfolioDetails).toHaveBeenCalledTimes(2);
     });
 
     // Empty state onGoToAssets

@@ -219,9 +219,10 @@ describe('DividendsHistory Component', () => {
       />
     );
 
-    // Annual summary and matrix are rendered
+    // Annual summary, matrix and daily calendar are rendered
     expect(screen.getByTestId('annual-summary')).toBeInTheDocument();
     expect(screen.getByTestId('dividends-matrix')).toBeInTheDocument();
+    expect(screen.getByText(/Calendário de Proventos Diário/i)).toBeInTheDocument();
 
     // Trigger matrix clicks
     fireEvent.click(screen.getByTestId('matrix-year-btn'));

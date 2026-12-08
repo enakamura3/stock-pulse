@@ -3,7 +3,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { useThemeOptional } from '@/components/ThemeProvider';
 import { PerformancePoint } from '../types';
 import { BENCHMARK_COLORS } from './constants';
-import { SectionTitle, AnalysisCard } from './sharedComponents';
+import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
 import { BenchmarkPoint } from './types';
 
 interface PerformanceBenchmarkSectionProps {
@@ -119,6 +119,31 @@ export default function PerformanceBenchmarkSection({ performanceData }: Perform
 
       {benchmarkData.length > 0 ? (
         <>
+          {(() => {
+            const latest = chartData[chartData.length - 1];
+            const pctOfCdi = latest.cdi > 1e-6 ? (latest.portfolio / latest.cdi) * 100 : null;
+            const alphaIbov = Number((latest.portfolio - latest.ibov).toFixed(2));
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                <StatPill
+                  label="Retorno no Período"
+                  value={`${latest.portfolio >= 0 ? '+' : ''}${latest.portfolio.toFixed(2)}%`}
+                  color={latest.portfolio >= 0 ? 'var(--color-success)' : 'var(--color-danger)'}
+                />
+                <StatPill
+                  label="Equivalente ao CDI"
+                  value={pctOfCdi !== null ? `${pctOfCdi.toFixed(1)}% do CDI` : '—'}
+                  color="var(--color-warning)"
+                />
+                <StatPill
+                  label="Alpha vs Ibovespa"
+                  value={`${alphaIbov >= 0 ? '+' : ''}${alphaIbov.toFixed(2)} pp`}
+                  color={alphaIbov >= 0 ? 'var(--color-success)' : 'var(--color-danger)'}
+                />
+              </div>
+            );
+          })()}
+
           <ResponsiveContainer width="100%" height={340}>
             <LineChart data={chartData} margin={{ top: 10, right: 15, left: 5, bottom: 20 }}>
               <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
