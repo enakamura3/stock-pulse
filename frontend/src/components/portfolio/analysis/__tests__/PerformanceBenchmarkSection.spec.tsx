@@ -70,10 +70,11 @@ describe('PerformanceBenchmarkSection', () => {
     ];
 
     render(
-      <PerformanceBenchmarkSection performanceData={mockData as any} />
+      <PerformanceBenchmarkSection performanceData={mockData as any} periodLabel="6M" />
     );
 
     expect(screen.getByText(/Comparação com Benchmarks/)).toBeInTheDocument();
+    expect(screen.getByText(/Janela: 6M/)).toBeInTheDocument();
     expect(screen.getByText('📊 Retorno Nominal')).toBeInTheDocument();
     expect(screen.getByText('Carteira:')).toBeInTheDocument();
     expect(screen.getByText('12.34%')).toBeInTheDocument();
@@ -90,7 +91,7 @@ describe('PerformanceBenchmarkSection', () => {
     expect(screen.getByText('📊 Retorno Nominal')).toBeInTheDocument();
   });
 
-  it('renders with light theme and handles inactive tooltip', () => {
+  it('renders with light theme, multi-year span labels and handles inactive tooltip', () => {
     // Render inside ThemeProvider
     localStorage.setItem('stockpulse_theme', 'light');
 
@@ -98,6 +99,10 @@ describe('PerformanceBenchmarkSection', () => {
       {
         date: '2024-01-01',
         return_pct: 5,
+      },
+      {
+        date: '2025-02-01',
+        return_pct: 18,
       },
     ];
 
