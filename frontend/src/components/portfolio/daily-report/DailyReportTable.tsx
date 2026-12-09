@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
-import { formatMoney, formatUnitPrice, formatPercentage, exportDailyReportCSV } from '../helpers';
+import { formatMoney, formatPercentage, exportDailyReportCSV } from '../helpers';
 import { SortKey, SortDir, EnrichedPosition, AssetTypeBadge } from './types';
 
 export interface DailyReportTableProps {
@@ -63,7 +63,7 @@ export default function DailyReportTable({
       </div>
       <div className="table-container flex-col" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {positions.length > 0 ? (
-          <table className="data-table" style={{ width: '100%', minWidth: '650px' }} aria-label="Resumo diário completo de renda variável">
+          <table className="data-table" style={{ width: '100%', minWidth: '600px' }} aria-label="Resumo diário completo de renda variável">
             <caption className="sr-only">Resumo diário de ativos de renda variável</caption>
             <thead>
               <tr>
@@ -78,19 +78,6 @@ export default function DailyReportTable({
                   onKeyDown={(e) => handleSortKeyDown(e, 'ticker')}
                 >
                   Ativo {sortIcon('ticker')}
-                </th>
-                <th
-                  scope="col"
-                  role="columnheader"
-                  tabIndex={0}
-                  aria-sort={getAriaSort('average_price')}
-                  aria-label="Ordenar por preço médio"
-                  className="text-right"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => onSort('average_price')}
-                  onKeyDown={(e) => handleSortKeyDown(e, 'average_price')}
-                >
-                  Preço Médio {sortIcon('average_price')}
                 </th>
                 <th
                   scope="col"
@@ -162,13 +149,10 @@ export default function DailyReportTable({
             <tbody>
               {sortedRows.map(({ pos, percent, absChange, currentPrice, previousClose, impact, portfolioWeight }) => {
                 const hasQuote = currentPrice > 1e-6;
-                const isUp = percent > 0;
-                const isDown = percent < 0;
+                const isUp = percent > 1e-6;
+                const isDown = percent < -1e-6;
                 const colorClass = isUp ? 'text-success' : isDown ? 'text-danger' : 'text-secondary';
                 const prefix = isUp ? '+' : '';
-                const avgPrice = pos.average_price ?? 0;
-                const prevCloseColor = previousClose >= avgPrice ? 'text-success' : 'text-danger';
-                const currentPriceColor = currentPrice >= avgPrice ? 'text-success' : 'text-danger';
                 const badge = getAssetTypeBadge(pos);
                 const isUSD = pos.currency?.toUpperCase() === 'USD' || pos.type === 'STOCK_US' || pos.type === 'ETF_US';
 
@@ -216,13 +200,10 @@ export default function DailyReportTable({
                       </div>
                       <span className="text-xs text-secondary">{portfolioWeight.toFixed(1)}%</span>
                     </td>
-                    <td className="text-right" style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
-                      {formatUnitPrice(pos.average_price ?? 0, pos.currency)}
-                    </td>
-                    <td className={`text-right ${prevCloseColor}`} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                    <td className="text-right" style={{ fontFamily: 'monospace', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
                       {formatMoney(previousClose, pos.currency)}
                     </td>
-                    <td className={`text-right ${currentPriceColor}`} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                    <td className="text-right" style={{ fontFamily: 'monospace', whiteSpace: 'nowrap', fontWeight: 600, color: 'var(--text-primary)' }}>
                       {hasQuote ? (
                         formatMoney(currentPrice, pos.currency)
                       ) : (

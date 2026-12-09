@@ -1,21 +1,27 @@
 import React from 'react';
 import { formatMoney } from '../helpers';
 import { MarketStatus } from '@/lib/marketHours';
+import { DailyBreadth } from './types';
 
 export interface DailyReportHeroProps {
   marketStatus: MarketStatus;
+  equityDailyChange: number;
   totalDailyChange: number;
   totalDailyPercent: number;
   isDailyPos: boolean;
   kpiCurrency: string;
   lastUpdateStr: string;
   isRefreshing?: boolean;
-  onRefresh?: (forceRealtime?: boolean) => Promise<void> | void;
+  onRefresh?: () => Promise<void> | void;
   totalEstimatedFixedIncomeGain: number;
+  breadth: DailyBreadth;
+  alphaVsIbovPp: number | null;
+  fxEffectToday: number | null;
 }
 
 export default function DailyReportHero({
   marketStatus,
+  equityDailyChange,
   totalDailyChange,
   totalDailyPercent,
   isDailyPos,
@@ -24,11 +30,18 @@ export default function DailyReportHero({
   isRefreshing = false,
   onRefresh,
   totalEstimatedFixedIncomeGain,
+  breadth,
+  alphaVsIbovPp,
+  fxEffectToday,
 }: DailyReportHeroProps) {
+  const totalWithQuote = breadth.up + breadth.down + breadth.flat;
+  const formattedTotalDaily = Math.abs(totalDailyChange) < 1e-6 ? 0 : totalDailyChange;
+  const formattedEquityDaily = Math.abs(equityDailyChange) < 1e-6 ? 0 : equityDailyChange;
+
   return (
     <div
       className="card flex-col items-center justify-center text-center w-full"
-      style={{ padding: '1.75rem', gap: '0.4rem', border: '1px solid var(--panel-border)' }}
+      style={{ padding: '1.75rem', gap: '0.45rem', border: '1px solid var(--panel-border)' }}
     >
       <div className="flex-row items-center gap-sm mb-xs flex-wrap justify-center">
         <span
@@ -52,7 +65,7 @@ export default function DailyReportHero({
           className="text-secondary text-xs font-semibold"
           style={{ textTransform: 'uppercase', letterSpacing: '0.06em' }}
         >
-          Variação Diária da Carteira (Intraday)
+          Variação Diária Consolidada
         </span>
       </div>
 
@@ -64,7 +77,7 @@ export default function DailyReportHero({
           fontVariantNumeric: 'tabular-nums',
         }}
       >
-        {isDailyPos ? '▲ +' : '▼ '}{formatMoney(totalDailyChange, kpiCurrency)}
+        {isDailyPos ? '▲ +' : '▼ '}{formatMoney(formattedTotalDaily, kpiCurrency)}
       </span>
       <span
         className="text-lg font-mono font-bold"
@@ -79,55 +92,97 @@ export default function DailyReportHero({
       >
         <span>{'//'} Cotações em: <strong>{lastUpdateStr}</strong></span>
         {onRefresh && (
-          <div className="flex-row items-center gap-xs">
-            <button
-              onClick={() => onRefresh(false)}
-              disabled={isRefreshing}
-              aria-label="Recarregar cotações e resumo do portfólio"
-              className="btn-secondary font-bold"
-              style={{
-                padding: '0.25rem 0.65rem',
-                fontSize: '0.75rem',
-                cursor: isRefreshing ? 'not-allowed' : 'pointer',
-              }}
-              title="Recarregar cotações e resumo do portfólio"
-            >
-              {isRefreshing ? '⏳ Atualizando...' : '🔄 Atualizar'}
-            </button>
-            <button
-              onClick={() => onRefresh(true)}
-              disabled={isRefreshing}
-              aria-label="Forçar atualização de cotações em tempo real ignorando cache"
-              className="btn-secondary text-xs"
-              style={{
-                padding: '0.25rem 0.5rem',
-                fontSize: '0.7rem',
-                cursor: isRefreshing ? 'not-allowed' : 'pointer',
-                opacity: 0.85,
-              }}
-              title="Forçar atualização de cotações em tempo real (ignora cache)"
-            >
-              ⚡ Tempo Real
-            </button>
+          <button
+            onClick={() => onRefresh()}
+            disabled={isRefreshing}
+            aria-label="Atualizar cotações e resumo do portfólio"
+            className="btn-secondary font-bold"
+            style={{
+              padding: '0.25rem 0.7rem',
+              fontSize: '0.75rem',
+              cursor: isRefreshing ? 'not-allowed' : 'pointer',
+            }}
+            title="Atualizar cotações e resumo do portfólio"
+          >
+            {isRefreshing ? '⏳ Atualizando...' : '🔄 Atualizar Cotações'}
+          </button>
+        )}
+      </div>
+
+      <div className="flex-row items-center gap-sm mt-xs flex-wrap justify-center text-xs font-mono">
+        {totalEstimatedFixedIncomeGain > 1e-6 && (
+          <div
+            className="flex-row items-center gap-xs"
+            style={{
+              background: 'var(--card-bg)',
+              padding: '4px 10px',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '4px',
+            }}
+          >
+            <span className="text-secondary">RV:</span>
+            <strong className={formattedEquityDaily >= 0 ? 'text-success' : 'text-danger'}>
+              {formattedEquityDaily >= 0 ? '+' : ''}{formatMoney(formattedEquityDaily, kpiCurrency)}
+            </strong>
+            <span className="text-muted">|</span>
+            <span className="text-secondary">RF+TD:</span>
+            <strong className="text-success">+{formatMoney(totalEstimatedFixedIncomeGain, kpiCurrency)}/dia</strong>
+          </div>
+        )}
+
+        {totalWithQuote > 0 && (
+          <div
+            className="flex-row items-center gap-xs"
+            style={{
+              background: 'var(--card-bg)',
+              padding: '4px 10px',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '4px',
+            }}
+          >
+            <span className="text-success font-bold">▲ {breadth.up}</span>
+            <span className="text-secondary">em alta ·</span>
+            <span className="text-secondary font-bold">● {breadth.flat}</span>
+            <span className="text-secondary">estáveis ·</span>
+            <span className="text-danger font-bold">▼ {breadth.down}</span>
+            <span className="text-secondary">em baixa</span>
+          </div>
+        )}
+
+        {alphaVsIbovPp !== null && (
+          <div
+            className="flex-row items-center gap-xs"
+            style={{
+              background: 'var(--card-bg)',
+              padding: '4px 10px',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '4px',
+            }}
+          >
+            <span className="text-secondary">Alpha vs Ibov:</span>
+            <strong className={alphaVsIbovPp >= 0 ? 'text-success' : 'text-danger'}>
+              {alphaVsIbovPp >= 0 ? '+' : ''}{alphaVsIbovPp.toFixed(2)} pp
+            </strong>
+          </div>
+        )}
+
+        {fxEffectToday !== null && (
+          <div
+            className="flex-row items-center gap-xs"
+            style={{
+              background: 'var(--card-bg)',
+              padding: '4px 10px',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '4px',
+            }}
+          >
+            <span className="text-secondary">Efeito Dólar:</span>
+            <strong className={fxEffectToday >= 0 ? 'text-success' : 'text-danger'}>
+              {fxEffectToday >= 0 ? '+' : ''}{formatMoney(fxEffectToday, kpiCurrency)}
+            </strong>
           </div>
         )}
       </div>
-      {totalEstimatedFixedIncomeGain > 1e-6 && (
-        <div
-          className="flex-row items-center gap-sm mt-xs flex-wrap justify-center text-xs"
-          style={{
-            background: 'var(--card-bg)',
-            padding: '4px 10px',
-            border: '1px solid var(--panel-border)',
-          }}
-        >
-          <span className="text-secondary font-mono">[RF+TD] Rendimento Diário Est.:</span>
-          <strong className="text-success">+{formatMoney(totalEstimatedFixedIncomeGain, kpiCurrency)}/dia</strong>
-        </div>
-      )}
-      <span className="text-xs text-secondary mt-xs" style={{ opacity: 0.65, fontSize: '0.7rem' }}>
-        {'//'} Cotações de renda variável possuem cache do provedor (TTL 15 min).
-      </span>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { Position, FixedIncomePosition, TreasuryPosition, UnifiedTransaction } from './types';
+import type { Position, FixedIncomePosition, TreasuryPosition, UnifiedTransaction, PerformancePoint } from './types';
 
 export const ASSET_TYPE_OPTIONS = [
   { value: 'STOCK_BR', label: 'Ação (B3) — ex: PETR4, TAEE11, SANB11' },
@@ -362,6 +362,68 @@ export function parsePastedExchangeRate(pasted: string): string {
 
 export const DEFAULT_ANNUAL_CDI = 10.40;
 export const DEFAULT_ANNUAL_SELIC = 10.50;
+export const DEFAULT_ANNUAL_IPCA = 4.50;
+
+export interface MacroRates {
+  cdiAnnual: number;
+  selicAnnual: number;
+  ipcaAnnual: number;
+}
+
+function annualizeBenchmarkWindow(
+  points: PerformancePoint[],
+  getter: (p: PerformancePoint) => number | undefined,
+  minAnnual: number,
+  maxAnnual: number,
+  fallbackAnnual: number
+): number {
+  const valid = points.filter((p) => {
+    const val = getter(p);
+    return typeof val === 'number' && Number.isFinite(val);
+  });
+  if (valid.length < 2) return fallbackAnnual;
+
+  const first = valid[0];
+  const last = valid[valid.length - 1];
+  const startMs = Date.parse(first.date);
+  const endMs = Date.parse(last.date);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return fallbackAnnual;
+
+  const daysDiff = (endMs - startMs) / (1000 * 60 * 60 * 24);
+  if (daysDiff < 15) return fallbackAnnual;
+
+  const startFactor = 1 + (getter(first) as number) / 100;
+  const endFactor = 1 + (getter(last) as number) / 100;
+  if (startFactor <= 1e-6 || endFactor <= 1e-6) return fallbackAnnual;
+
+  const annualized = (Math.pow(endFactor / startFactor, 365 / daysDiff) - 1) * 100;
+  if (!Number.isFinite(annualized) || Math.abs(annualized) < 1e-6 || annualized < minAnnual || annualized > maxAnnual) {
+    return fallbackAnnual;
+  }
+  return Number(annualized.toFixed(2));
+}
+
+/**
+ * Infere as taxas anuais correntes (CDI, Selic e IPCA) a partir da janela recente da série histórica.
+ * Retorna defaults seguros caso não haja pontos ou janela mínima suficiente.
+ */
+export function inferMacroRatesFromPerformance(performanceData?: PerformancePoint[]): MacroRates {
+  const defaults: MacroRates = {
+    cdiAnnual: 10.75,
+    selicAnnual: 10.85,
+    ipcaAnnual: DEFAULT_ANNUAL_IPCA,
+  };
+  if (!performanceData || performanceData.length < 10) {
+    return defaults;
+  }
+
+  const recentSlice = performanceData.slice(-90);
+  const cdiAnnual = annualizeBenchmarkWindow(recentSlice, (p) => p.cdi_return_pct, 2, 30, defaults.cdiAnnual);
+  const ipcaAnnual = annualizeBenchmarkWindow(recentSlice, (p) => p.ipca_return_pct, 0, 25, defaults.ipcaAnnual);
+  const selicAnnual = Number((cdiAnnual + 0.10).toFixed(2));
+
+  return { cdiAnnual, selicAnnual, ipcaAnnual };
+}
 
 /**
  * Calcula a taxa diária equivalente (base 252 dias úteis) para um ativo de renda fixa.
@@ -370,7 +432,8 @@ export const DEFAULT_ANNUAL_SELIC = 10.50;
 export function calculateDailyFixedIncomeRate(
   indexer: string,
   rate: number,
-  benchmarkAnnualRate: number = DEFAULT_ANNUAL_CDI
+  benchmarkAnnualRate: number = DEFAULT_ANNUAL_CDI,
+  ipcaAnnualRate: number = 0
 ): number {
   const indexerUpper = (indexer || '').toUpperCase();
   let effectiveAnnualRate = 0;
@@ -380,10 +443,18 @@ export function calculateDailyFixedIncomeRate(
   } else if (indexerUpper === 'CDI' || indexerUpper === 'POS') {
     effectiveAnnualRate = (benchmarkAnnualRate / 100) * (rate / 100);
   } else if (indexerUpper === 'SELIC') {
-    effectiveAnnualRate = (benchmarkAnnualRate || DEFAULT_ANNUAL_SELIC) / 100;
-  } else if (indexerUpper === 'IPCA' || indexerUpper === 'HIBRIDO') {
-    // Parcela pré/spread anual
-    effectiveAnnualRate = rate / 100;
+    const selicBase = benchmarkAnnualRate > 1e-6 ? benchmarkAnnualRate : DEFAULT_ANNUAL_SELIC;
+    if (rate > 1e-6 && rate < 5) {
+      effectiveAnnualRate = (1 + selicBase / 100) * (1 + rate / 100) - 1;
+    } else {
+      effectiveAnnualRate = selicBase / 100;
+    }
+  } else if (indexerUpper === 'IPCA' || indexerUpper === 'IPCA+' || indexerUpper === 'HIBRIDO') {
+    if (ipcaAnnualRate > 1e-6) {
+      effectiveAnnualRate = (1 + ipcaAnnualRate / 100) * (1 + rate / 100) - 1;
+    } else {
+      effectiveAnnualRate = rate / 100;
+    }
   } else {
     effectiveAnnualRate = rate / 100;
   }
@@ -421,7 +492,7 @@ export function exportDailyReportCSV(
 
   // Seção 1: Renda Variável
   lines.push('--- RENDA VARIÁVEL ---');
-  lines.push('Ticker,Nome,Categoria,Quantidade,Preço Médio,Fech. Anterior,Preço Atual,Var. Dia (R$),Var. Dia (%),Impacto Carteira (R$)');
+  lines.push('Ticker,Nome,Categoria,Quantidade,Fech. Anterior,Preço Atual,Var. Dia (R$),Var. Dia (%),Impacto Carteira (R$)');
 
   positions.forEach(pos => {
     const isUSD = pos.currency?.toUpperCase() === 'USD' || pos.type === 'STOCK_US' || pos.type === 'ETF_US';
@@ -442,7 +513,6 @@ export function exportDailyReportCSV(
       safeName,
       safeCat,
       (pos.quantity ?? 0).toString(),
-      (pos.average_price ?? 0).toFixed(2),
       prevClose.toFixed(2),
       currentPrice.toFixed(2),
       absChange.toFixed(2),

@@ -219,9 +219,12 @@ describe('DividendsHistory Component', () => {
       />
     );
 
-    // Annual summary and matrix are rendered
+    // Annual summary and matrix are rendered; standalone calendar is NOT rendered above details by default
     expect(screen.getByTestId('annual-summary')).toBeInTheDocument();
     expect(screen.getByTestId('dividends-matrix')).toBeInTheDocument();
+    expect(screen.queryByText(/Calendário de Proventos Diário/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('dividends-view-list')).toBeInTheDocument();
+    expect(screen.getByTestId('dividends-view-calendar')).toBeInTheDocument();
 
     // Trigger matrix clicks
     fireEvent.click(screen.getByTestId('matrix-year-btn'));
@@ -262,5 +265,38 @@ describe('DividendsHistory Component', () => {
       fireEvent.click(th); // desc
       fireEvent.click(th); // asc
     });
+
+    // Switch to embedded Calendário view inside Detalhamento e Lançamentos
+    fireEvent.click(screen.getByTestId('dividends-view-calendar'));
+    expect(screen.getByTestId('dividends-calendar-embedded')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Status/i })).not.toBeInTheDocument();
+
+    // Navigating month inside embedded calendar synchronizes parent filters
+    fireEvent.click(screen.getByTitle('Próximo mês'));
+    expect(setFilterDivYear).toHaveBeenCalled();
+    expect(setFilterDivMonth).toHaveBeenCalled();
+
+    // Switch back to Lista view
+    fireEvent.click(screen.getByTestId('dividends-view-list'));
+    expect(screen.getByRole('columnheader', { name: /Status/i })).toBeInTheDocument();
+  });
+
+  it('keeps calendar toggle accessible when filtered month is empty but portfolio has dividends', () => {
+    render(
+      <DividendsHistory
+        dividends={[]}
+        allDividends={mockDividends}
+        filterDivYear="2024"
+        setFilterDivYear={setFilterDivYear}
+        filterDivMonth="12"
+        setFilterDivMonth={setFilterDivMonth}
+        availableYears={['2024', '2023']}
+        isLoadingDividends={false}
+      />
+    );
+
+    expect(screen.getByText('Nenhum provento recebido ainda.')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('dividends-view-calendar'));
+    expect(screen.getByTestId('dividends-calendar-embedded')).toBeInTheDocument();
   });
 });

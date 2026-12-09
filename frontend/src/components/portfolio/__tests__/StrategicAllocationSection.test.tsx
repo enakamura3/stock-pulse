@@ -60,6 +60,8 @@ describe('StrategicAllocationSection', () => {
       total_cost: 2000,
       current_price: 30,
       current_value: 3000,
+      bazin_value: 40,
+      graham_value: 45,
     },
     {
       asset_id: '2',
@@ -72,6 +74,7 @@ describe('StrategicAllocationSection', () => {
       total_cost: 1500,
       current_price: 100,
       current_value: 1000,
+      pvp: 0.90,
     },
     {
       asset_id: '3',
@@ -239,6 +242,7 @@ describe('StrategicAllocationSection', () => {
     const contributionInput = screen.getByPlaceholderText('1000');
     fireEvent.change(contributionInput, { target: { value: '2,500' } });
     expect(screen.getAllByText(/Comprar em/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Ativos da Carteira com Margem de Segurança/i)).toBeInTheDocument();
 
     // Test contribution amount <= 0
     fireEvent.change(contributionInput, { target: { value: '0' } });

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Position, FixedIncomePosition, PerformancePoint, TreasuryPosition } from '../types';
 import { formatMoney } from '../helpers';
 import { isFII, isRendaVariavel } from './constants';
-import { SectionTitle, AnalysisCard, KPIScorecard, AssetRiskDetailRow } from './sharedComponents';
+import { SectionTitle, AnalysisCard, KPIScorecard, AssetRiskDetailRow, AlertBadge } from './sharedComponents';
 
 interface RiskConcentrationSectionProps {
   positions: Position[];
@@ -11,6 +11,10 @@ interface RiskConcentrationSectionProps {
   performanceData: PerformancePoint[];
   kpiCurrency: string;
 }
+
+const FGC_COVERED_TYPES = new Set(['CDB', 'LCI', 'LCA', 'RDB', 'LC']);
+const FGC_LIMIT = 250000;
+const FGC_WARN_THRESHOLD = 200000;
 
 export default function RiskConcentrationSection({
   positions,
@@ -28,39 +32,101 @@ export default function RiskConcentrationSection({
 
   const riskMetrics = useMemo(() => {
     if (!performanceData || performanceData.length < 10) {
-      return { sharpe: null, beta: null, maxDrawdown: null };
+      return {
+        sharpe: null,
+        beta: null,
+        maxDrawdown: null,
+        annualizedReturn: 0,
+        annualizedVol: 0,
+        annualizedExcess: 0,
+      };
     }
 
     const dailyReturns: number[] = [];
+    const pairedIbov: { p: number; m: number }[] = [];
+    const cdiDailyReturns: number[] = [];
+
     for (let i = 1; i < performanceData.length; i++) {
-      const prev = performanceData[i - 1].value;
-      const curr = performanceData[i].value;
-      if (prev > 1e-6) {
-        dailyReturns.push((curr - prev) / prev);
+      const prev = performanceData[i - 1];
+      const curr = performanceData[i];
+      let ret: number | null = null;
+
+      if (typeof curr.return_pct === 'number' && typeof prev.return_pct === 'number') {
+        const denom = 1 + prev.return_pct / 100;
+        if (denom > 1e-6) {
+          ret = (1 + curr.return_pct / 100) / denom - 1;
+        }
+      } else if (prev.value > 1e-6) {
+        const cashFlow = (curr.total_invested ?? 0) - (prev.total_invested ?? 0);
+        ret = (curr.value - cashFlow - prev.value) / prev.value;
+      }
+
+      if (ret === null || !Number.isFinite(ret)) continue;
+      dailyReturns.push(ret);
+
+      if (typeof curr.ibov_return_pct === 'number' && typeof prev.ibov_return_pct === 'number') {
+        const ibovDenom = 1 + prev.ibov_return_pct / 100;
+        if (ibovDenom > 1e-6) {
+          const rIbov = (1 + curr.ibov_return_pct / 100) / ibovDenom - 1;
+          pairedIbov.push({ p: ret, m: rIbov });
+        }
+      }
+
+      if (typeof curr.cdi_return_pct === 'number' && typeof prev.cdi_return_pct === 'number') {
+        const cdiDenom = 1 + prev.cdi_return_pct / 100;
+        if (cdiDenom > 1e-6) {
+          cdiDailyReturns.push((1 + curr.cdi_return_pct / 100) / cdiDenom - 1);
+        }
       }
     }
 
     if (dailyReturns.length < 5) {
-      return { sharpe: null, beta: null, maxDrawdown: null };
+      return {
+        sharpe: null,
+        beta: null,
+        maxDrawdown: null,
+        annualizedReturn: 0,
+        annualizedVol: 0,
+        annualizedExcess: 0,
+      };
     }
 
     const meanReturn = dailyReturns.reduce((s, r) => s + r, 0) / dailyReturns.length;
     const variance = dailyReturns.reduce((s, r) => s + Math.pow(r - meanReturn, 2), 0) / (dailyReturns.length - 1);
     const stdDev = Math.sqrt(variance);
 
-    const riskFreeDaily = 0.0005;
+    const riskFreeDaily = cdiDailyReturns.length > 0
+      ? cdiDailyReturns.reduce((s, r) => s + r, 0) / cdiDailyReturns.length
+      : 0.0004;
+
     const annualizedExcess = (meanReturn - riskFreeDaily) * 252;
     const annualizedVol = stdDev * Math.sqrt(252);
     const sharpe = annualizedVol > 1e-8 ? annualizedExcess / annualizedVol : 0;
 
-    const marketVol = 0.012;
-    const beta = stdDev / marketVol;
+    let beta = stdDev / 0.012;
+    if (pairedIbov.length >= 5) {
+      const meanP = pairedIbov.reduce((s, x) => s + x.p, 0) / pairedIbov.length;
+      const meanM = pairedIbov.reduce((s, x) => s + x.m, 0) / pairedIbov.length;
+      let cov = 0;
+      let varM = 0;
+      for (const pair of pairedIbov) {
+        cov += (pair.p - meanP) * (pair.m - meanM);
+        varM += Math.pow(pair.m - meanM, 2);
+      }
+      if (varM > 1e-10) {
+        beta = cov / varM;
+      }
+    }
 
-    let peak = performanceData[0].value;
+    const getCurvePoint = (pt: PerformancePoint) =>
+      typeof pt.return_pct === 'number' ? 1 + pt.return_pct / 100 : pt.value;
+
+    let peak = getCurvePoint(performanceData[0]);
     let maxDD = 0;
     for (const p of performanceData) {
-      if (p.value > peak) peak = p.value;
-      const dd = peak > 1e-6 ? (peak - p.value) / peak : 0;
+      const val = getCurvePoint(p);
+      if (val > peak) peak = val;
+      const dd = peak > 1e-6 ? (peak - val) / peak : 0;
       if (dd > maxDD) maxDD = dd;
     }
 
@@ -68,15 +134,18 @@ export default function RiskConcentrationSection({
       sharpe: Number(sharpe.toFixed(2)),
       beta: Number(beta.toFixed(2)),
       maxDrawdown: Number((maxDD * 100).toFixed(1)),
+      annualizedReturn: Number((meanReturn * 252 * 100).toFixed(1)),
+      annualizedVol: Number((annualizedVol * 100).toFixed(1)),
+      annualizedExcess: Number((annualizedExcess * 100).toFixed(1)),
     };
   }, [performanceData]);
 
   const assetProfitLoss = useMemo(() => {
     const list: { ticker: string; name: string; profitLoss: number; returnPercent: number; weight: number }[] = [];
-    
+
     positions.forEach(p => {
       const pl = p.profit_loss !== undefined ? p.profit_loss : ((p.current_value || 0) - p.total_cost);
-      const retPct = p.return_percent !== undefined ? p.return_percent : (p.total_cost > 0 ? (pl / p.total_cost) * 100 : 0);
+      const retPct = p.return_percent !== undefined ? p.return_percent : (p.total_cost > 1e-6 ? (pl / p.total_cost) * 100 : 0);
       const weight = totalPortfolioValue > 1e-6 ? ((p.current_value || 0) / totalPortfolioValue) * 100 : 0;
       list.push({
         ticker: p.ticker,
@@ -90,14 +159,14 @@ export default function RiskConcentrationSection({
     fiPositions.forEach(p => {
       const invested = p.total_invested !== undefined ? p.total_invested : ((p as any).invested_amount || 0);
       const pl = p.net_value - invested;
-      const retPct = p.net_return_percent !== undefined ? p.net_return_percent : (invested > 0 ? (pl / invested) * 100 : 0);
+      const retPct = p.net_return_percent !== undefined ? p.net_return_percent : (invested > 1e-6 ? (pl / invested) * 100 : 0);
       const weight = totalPortfolioValue > 1e-6 ? (p.net_value / totalPortfolioValue) * 100 : 0;
-      
+
       const type = p.asset?.type || (p as any).type || 'Renda Fixa';
       const indexer = p.asset?.indexer || (p as any).index_type || (p as any).indexer || 'CDI';
       const institution = p.asset?.institution || (p as any).institution || '';
       const indexerLabel = indexer === 'PREFIXADO' ? 'Pré' : indexer;
-      
+
       list.push({
         ticker: `${type} ${indexerLabel}`,
         name: institution,
@@ -109,9 +178,9 @@ export default function RiskConcentrationSection({
 
     treasuryPositions.forEach(p => {
       const pl = p.net_value - p.total_invested;
-      const retPct = p.total_invested > 0 ? (pl / p.total_invested) * 100 : 0;
+      const retPct = p.total_invested > 1e-6 ? (pl / p.total_invested) * 100 : 0;
       const weight = totalPortfolioValue > 1e-6 ? (p.net_value / totalPortfolioValue) * 100 : 0;
-      
+
       list.push({
         ticker: `${p.ticker} (Tesouro)`,
         name: 'Tesouro Direto',
@@ -180,7 +249,7 @@ export default function RiskConcentrationSection({
       const indexer = p.asset?.indexer || (p as any).index_type || (p as any).indexer || 'CDI';
       const institution = p.asset?.institution || (p as any).institution || '';
       const indexerLabel = indexer === 'PREFIXADO' ? 'Pré' : indexer;
-      
+
       list.push({ ticker: `${type} ${indexerLabel} (${institution || 'Renda Fixa'})`, weight: w });
     });
 
@@ -193,25 +262,34 @@ export default function RiskConcentrationSection({
     const top3 = sorted.slice(0, 3);
     const top3Sum = top3.reduce((s, x) => s + x.weight, 0);
 
+    const hhi = list.reduce((s, x) => s + Math.pow(x.weight / 100, 2), 0);
+    const effectiveAssets = hhi > 1e-6 ? 1 / hhi : 0;
+
     return {
       top3,
       top3Sum,
+      totalAssets: list.length,
+      effectiveAssets,
     };
   }, [positions, fiPositions, treasuryPositions, totalPortfolioValue]);
 
-  const topGainers = useMemo(() => {
-    return [...assetProfitLoss]
-      .filter(item => item.profitLoss > 0)
-      .sort((a, b) => b.profitLoss - a.profitLoss)
-      .slice(0, 3);
-  }, [assetProfitLoss]);
-
-  const topLosers = useMemo(() => {
-    return [...assetProfitLoss]
-      .filter(item => item.profitLoss < 0)
-      .sort((a, b) => a.profitLoss - b.profitLoss)
-      .slice(0, 3);
-  }, [assetProfitLoss]);
+  const fgcExposureAlerts = useMemo(() => {
+    const byIssuer: Record<string, number> = {};
+    fiPositions.forEach(p => {
+      const assetType = (p.asset?.type || (p as any).type || '').toUpperCase();
+      if (!FGC_COVERED_TYPES.has(assetType)) return;
+      const issuer = (p.asset?.institution || (p as any).institution || 'Emissor').trim();
+      byIssuer[issuer] = (byIssuer[issuer] || 0) + (p.net_value ?? 0);
+    });
+    return Object.entries(byIssuer)
+      .filter(([, value]) => value >= FGC_WARN_THRESHOLD - 1e-6)
+      .map(([issuer, value]) => ({
+        issuer,
+        value,
+        aboveLimit: value > FGC_LIMIT + 1e-6,
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [fiPositions]);
 
   const performanceAttribution = useMemo(() => {
     return assetProfitLoss
@@ -223,12 +301,12 @@ export default function RiskConcentrationSection({
   }, [assetProfitLoss]);
 
   const topContributors = useMemo(() => {
-    return performanceAttribution.filter(item => item.contribution > 0).slice(0, 5);
+    return performanceAttribution.filter(item => item.contribution > 1e-6).slice(0, 5);
   }, [performanceAttribution]);
 
   const topDetractors = useMemo(() => {
     return [...performanceAttribution]
-      .filter(item => item.contribution < 0)
+      .filter(item => item.contribution < -1e-6)
       .sort((a, b) => a.contribution - b.contribution)
       .slice(0, 5);
   }, [performanceAttribution]);
@@ -237,12 +315,14 @@ export default function RiskConcentrationSection({
     return performanceAttribution.reduce((sum, item) => sum + item.contribution, 0);
   }, [performanceAttribution]);
 
+  const currency = kpiCurrency || 'BRL';
+
   return (
     <AnalysisCard id="section-risk">
       <SectionTitle
         emoji="🌡️"
-        title="Termômetro de Risco"
-        subtitle="Indicadores-chave de risco, eficiência e atribuição de performance da carteira"
+        title="Termômetro de Risco & Concentração"
+        subtitle="Eficiência ajustada ao risco (TWRR), Beta real contra Ibovespa, HHI, FGC e atribuição consolidada"
       />
 
       {riskMetrics.sharpe !== null ? (
@@ -261,58 +341,36 @@ export default function RiskConcentrationSection({
             }
             description={
               riskMetrics.sharpe! >= 1
-                ? `O retorno gerado supera a volatilidade dos ativos. Cada 1% de risco assumido entregou mais de 1% de retorno excedente, demonstrando excelente equilíbrio.`
+                ? `O retorno gerado supera a volatilidade dos ativos e o CDI. Excelente equilíbrio entre risco e retorno.`
                 : riskMetrics.sharpe! >= 0.5
-                  ? `O retorno compensa a volatilidade de forma moderada. É possível otimizar a carteira reduzindo ativos de alta oscilação ou melhorando a diversificação.`
-                  : `A volatilidade da carteira é alta demais para o retorno que ela entrega. Indica que a carteira corre risco pouco eficiente para o ganho obtido.`
+                  ? `O retorno compensa a volatilidade de forma moderada. É possível otimizar reduzindo ativos de alta oscilação.`
+                  : `A volatilidade da carteira é alta demais para o retorno excedente entregue acima do CDI.`
             }
             color={riskMetrics.sharpe! >= 1 ? '#4ade80' : riskMetrics.sharpe! >= 0.5 ? '#fbbf24' : '#f87171'}
             alertLevel={riskMetrics.sharpe! >= 1 ? 'safe' : riskMetrics.sharpe! >= 0.5 ? 'moderate' : 'danger'}
           >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {topGainers.length > 0 && (
-                <div>
-                  <div style={{ fontSize: '0.7rem', fontWeight: 600, textTransform: 'uppercase', color: '#4ade80', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                    <span>📈</span> Ativos mais lucrativos
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                    {topGainers.map(item => (
-                      <AssetRiskDetailRow
-                        key={item.ticker}
-                        ticker={item.ticker}
-                        subText={`Peso: ${item.weight.toFixed(1)}%`}
-                        valueText={`+${formatMoney(item.profitLoss, kpiCurrency || 'BRL')} (${item.returnPercent.toFixed(1)}%)`}
-                        valueColor="#4ade80"
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {topLosers.length > 0 && (
-                <div style={{ marginTop: '0.25rem' }}>
-                  <div style={{ fontSize: '0.7rem', fontWeight: 600, textTransform: 'uppercase', color: '#f87171', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                    <span>📉</span> Ativos detratores
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                    {topLosers.map(item => (
-                      <AssetRiskDetailRow
-                        key={item.ticker}
-                        ticker={item.ticker}
-                        subText={`Peso: ${item.weight.toFixed(1)}%`}
-                        valueText={`${formatMoney(item.profitLoss, kpiCurrency || 'BRL')} (${item.returnPercent.toFixed(1)}%)`}
-                        valueColor="#f87171"
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {topGainers.length === 0 && topLosers.length === 0 && (
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                  Nenhum ativo com ganhos ou perdas significativos.
-                </div>
-              )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                Decomposição Anualizada (TWRR)
+              </div>
+              <AssetRiskDetailRow
+                ticker="Retorno Anualizado"
+                subText="Média TWRR × 252d"
+                valueText={`${riskMetrics.annualizedReturn >= 0 ? '+' : ''}${riskMetrics.annualizedReturn.toFixed(1)}%`}
+                valueColor={riskMetrics.annualizedReturn >= 0 ? '#4ade80' : '#f87171'}
+              />
+              <AssetRiskDetailRow
+                ticker="Volatilidade Anualizada"
+                subText="Desvio padrão × √252"
+                valueText={`${riskMetrics.annualizedVol.toFixed(1)}%`}
+                valueColor="var(--text-primary)"
+              />
+              <AssetRiskDetailRow
+                ticker="Excesso vs CDI"
+                subText="Prêmio de risco anualizado"
+                valueText={`${riskMetrics.annualizedExcess >= 0 ? '+' : ''}${riskMetrics.annualizedExcess.toFixed(1)}%`}
+                valueColor={riskMetrics.annualizedExcess >= 0 ? '#4ade80' : '#f87171'}
+              />
             </div>
           </KPIScorecard>
 
@@ -321,7 +379,7 @@ export default function RiskConcentrationSection({
             icon="🎯"
             label="Atribuição de Performance"
             value={`${totalContribution >= 0 ? '+' : ''}${totalContribution.toFixed(2)}pp`}
-            subtitle="Contribuição ponderada de cada ativo para o retorno da carteira"
+            subtitle="Contribuição ponderada de cada ativo (R$, % e pp)"
             description={
               totalContribution >= 0
                 ? `A carteira acumula resultado positivo com contribuição líquida de +${totalContribution.toFixed(2)}pp decorrente da alocação ponderada dos seus ativos.`
@@ -344,7 +402,7 @@ export default function RiskConcentrationSection({
                         <AssetRiskDetailRow
                           key={item.ticker}
                           ticker={item.ticker}
-                          subText={`Peso: ${item.weight.toFixed(1)}% · Retorno: ${item.returnPercent.toFixed(1)}%`}
+                          subText={`Peso: ${item.weight.toFixed(1)}% · Retorno: ${item.returnPercent.toFixed(1)}% · L/P: +${formatMoney(item.profitLoss, currency)}`}
                           valueText={`+${item.contribution.toFixed(2)}pp`}
                           valueColor="#4ade80"
                           barPct={barPct}
@@ -369,7 +427,7 @@ export default function RiskConcentrationSection({
                         <AssetRiskDetailRow
                           key={item.ticker}
                           ticker={item.ticker}
-                          subText={`Peso: ${item.weight.toFixed(1)}% · Retorno: ${item.returnPercent.toFixed(1)}%`}
+                          subText={`Peso: ${item.weight.toFixed(1)}% · Retorno: ${item.returnPercent.toFixed(1)}% · L/P: ${formatMoney(item.profitLoss, currency)}`}
                           valueText={`${item.contribution.toFixed(2)}pp`}
                           valueColor="#f87171"
                           barPct={barPct}
@@ -403,10 +461,10 @@ export default function RiskConcentrationSection({
             }
             description={
               riskMetrics.beta! <= 0.8
-                ? `A carteira tende a oscilar cerca de ${riskMetrics.beta!.toFixed(2)}x a variação do Ibovespa, oferecendo um perfil defensivo que amortece as quedas do mercado.`
+                ? `A carteira tende a oscilar cerca de ${riskMetrics.beta!.toFixed(2)}x a variação do Ibovespa, oferecendo perfil defensivo.`
                 : riskMetrics.beta! <= 1.2
-                  ? `A carteira varia de forma muito semelhante ao Ibovespa (cerca de ${riskMetrics.beta!.toFixed(2)}x), replicando o comportamento médio do mercado.`
-                  : `A carteira tende a variar ${riskMetrics.beta!.toFixed(2)}x mais que o Ibovespa, o que amplifica os ganhos em altas, mas aumenta o risco de perdas em quedas.`
+                  ? `A carteira varia de forma muito semelhante ao Ibovespa (cerca de ${riskMetrics.beta!.toFixed(2)}x).`
+                  : `A carteira tende a variar ${riskMetrics.beta!.toFixed(2)}x mais que o Ibovespa, amplificando ganhos e quedas.`
             }
             color={riskMetrics.beta! <= 0.8 ? '#4ade80' : riskMetrics.beta! <= 1.2 ? '#fbbf24' : '#f87171'}
             alertLevel={riskMetrics.beta! <= 0.8 ? 'safe' : riskMetrics.beta! <= 1.2 ? 'moderate' : 'danger'}
@@ -433,7 +491,7 @@ export default function RiskConcentrationSection({
                   />
                   <AssetRiskDetailRow
                     ticker="Baixa Oscilação"
-                    subText="Renda Fixa & Caixa"
+                    subText="Renda Fixa & Tesouro"
                     valueText={`${volatilityExposure.lowPct.toFixed(1)}%`}
                     barPct={volatilityExposure.lowPct}
                     barColor="linear-gradient(90deg, #4ade80, #10b981)"
@@ -459,7 +517,7 @@ export default function RiskConcentrationSection({
             </div>
           </KPIScorecard>
 
-          {/* Max Drawdown */}
+          {/* Max Drawdown & Concentração HHI */}
           <KPIScorecard
             icon="📉"
             label="Drawdown Máximo"
@@ -473,10 +531,10 @@ export default function RiskConcentrationSection({
             }
             description={
               riskMetrics.maxDrawdown! <= 10
-                ? `A maior queda da carteira a partir do seu pico recente foi de -${riskMetrics.maxDrawdown!.toFixed(1)}%. Este comportamento indica excelente controle de perdas temporárias.`
+                ? `A maior queda da carteira a partir do pico foi de -${riskMetrics.maxDrawdown!.toFixed(1)}%. Excelente controle de perdas.`
                 : riskMetrics.maxDrawdown! <= 25
-                  ? `A carteira sofreu uma queda máxima de -${riskMetrics.maxDrawdown!.toFixed(1)}% em relação ao seu pico recente. Sugere volatilidade intermediária a ser monitorada.`
-                  : `A carteira sofreu uma queda severa de -${riskMetrics.maxDrawdown!.toFixed(1)}% a partir do seu pico recente, indicando alta sensibilidade a cenários de forte estresse.`
+                  ? `Queda máxima de -${riskMetrics.maxDrawdown!.toFixed(1)}% em relação ao pico. Volatilidade intermediária.`
+                  : `Queda severa de -${riskMetrics.maxDrawdown!.toFixed(1)}% a partir do pico, indicando alta sensibilidade a estresse.`
             }
             color={riskMetrics.maxDrawdown! <= 10 ? '#4ade80' : riskMetrics.maxDrawdown! <= 25 ? '#fbbf24' : '#f87171'}
             alertLevel={riskMetrics.maxDrawdown! <= 10 ? 'safe' : riskMetrics.maxDrawdown! <= 25 ? 'moderate' : 'danger'}
@@ -484,8 +542,14 @@ export default function RiskConcentrationSection({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div>
                 <div style={{ fontSize: '0.7rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
-                  Concentração nos 3 Maiores Ativos
+                  Diversificação Efetiva (HHI) & Top 3
                 </div>
+                <AssetRiskDetailRow
+                  ticker="Nº Efetivo de Ativos"
+                  subText={`de ${concentrationMetrics.totalAssets} ativos na carteira`}
+                  valueText={`${concentrationMetrics.effectiveAssets.toFixed(1)} equiv.`}
+                  valueColor="var(--accent-color)"
+                />
                 <AssetRiskDetailRow
                   ticker="Concentração Top 3"
                   subText={
@@ -536,7 +600,22 @@ export default function RiskConcentrationSection({
           <p style={{ fontSize: '0.75rem', margin: '0.4rem 0 0 0', opacity: 0.7 }}>É necessário ao menos 10 dias de histórico.</p>
         </div>
       )}
+
+      {fgcExposureAlerts.length > 0 && (
+        <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          {fgcExposureAlerts.map(alert => (
+            <AlertBadge
+              key={alert.issuer}
+              type="warning"
+              message={
+                alert.aboveLimit
+                  ? `⚠️ Limite FGC excedido em ${alert.issuer}: ${formatMoney(alert.value, currency)} aplicados (teto de R$ 250.000 por instituição).`
+                  : `⚠️ Atenção FGC em ${alert.issuer}: ${formatMoney(alert.value, currency)} próximos ao teto de R$ 250.000.`
+              }
+            />
+          ))}
+        </div>
+      )}
     </AnalysisCard>
   );
 }
-

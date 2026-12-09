@@ -1,0 +1,599 @@
+import React, { useMemo, useState, useEffect } from 'react';
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
+import { useThemeOptional } from '@/components/ThemeProvider';
+import { Position, FixedIncomePosition, TreasuryPosition, CalculatedDividend } from '../types';
+import { formatMoney, MacroRates, parseCurrency } from '../helpers';
+import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
+import { computePortfolioProjections, ProjectionHorizon } from './projections';
+
+export interface PortfolioProjectionsSectionProps {
+  positions: Position[];
+  fiPositions: FixedIncomePosition[];
+  treasuryPositions: TreasuryPosition[];
+  dividends: CalculatedDividend[];
+  macroRates: MacroRates;
+  kpiCurrency: string;
+}
+
+function formatMonthsDuration(months: number): string {
+  if (months < 12) return `${months} ${months === 1 ? 'mês' : 'meses'}`;
+  const years = Math.floor(months / 12);
+  const remMonths = months % 12;
+  const yearStr = `${years} ${years === 1 ? 'ano' : 'anos'}`;
+  return remMonths > 0 ? `${yearStr} e ${remMonths}m` : yearStr;
+}
+
+export default function PortfolioProjectionsSection({
+  positions,
+  fiPositions,
+  treasuryPositions,
+  dividends,
+  macroRates,
+  kpiCurrency,
+}: PortfolioProjectionsSectionProps) {
+  const themeContext = useThemeOptional();
+  const isLight = themeContext?.theme === 'light';
+  const strokeColor = isLight ? 'rgba(0, 0, 0, 0.5)' : 'rgba(255, 255, 255, 0.4)';
+  const gridColor = isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.05)';
+  const currency = kpiCurrency || 'BRL';
+
+  const [horizon, setHorizon] = useState<ProjectionHorizon>('short');
+  const [chartMetric, setChartMetric] = useState<'portfolio' | 'income'>('portfolio');
+  const [showRealValues, setShowRealValues] = useState<boolean>(true);
+  const [reinvestDividends, setReinvestDividends] = useState<boolean>(true);
+  const [adjustContributionByInflation, setAdjustContributionByInflation] = useState<boolean>(true);
+  const [showAssumptions, setShowAssumptions] = useState<boolean>(false);
+
+  const [monthlyContribution, setMonthlyContribution] = useState<number>(1000);
+  const [contributionInput, setContributionInput] = useState<string>('1000');
+  const [monthlyGoal, setMonthlyGoal] = useState<number>(0);
+
+  const [cdiAnnual, setCdiAnnual] = useState<number>(macroRates.cdiAnnual);
+  const [ipcaAnnual, setIpcaAnnual] = useState<number>(macroRates.ipcaAnnual);
+  const [rvAppreciationRealAnnual, setRvAppreciationRealAnnual] = useState<number>(4.0);
+  const [overrideRvDyAnnual, setOverrideRvDyAnnual] = useState<number | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedContrib = localStorage.getItem('stockpulse_monthly_contribution');
+      if (savedContrib) {
+        const parsed = parseFloat(savedContrib);
+        if (!isNaN(parsed) && parsed >= 0) {
+          setMonthlyContribution(parsed);
+          setContributionInput(String(parsed));
+        }
+      }
+      const savedGoal = localStorage.getItem('stockpulse_monthly_goal');
+      if (savedGoal) {
+        const parsedGoal = parseFloat(savedGoal);
+        if (!isNaN(parsedGoal) && parsedGoal >= 0) {
+          setMonthlyGoal(parsedGoal);
+        }
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    setCdiAnnual(macroRates.cdiAnnual);
+    setIpcaAnnual(macroRates.ipcaAnnual);
+  }, [macroRates.cdiAnnual, macroRates.ipcaAnnual]);
+
+  const handleContributionChange = (raw: string) => {
+    setContributionInput(raw);
+    const parsed = parseCurrency(raw);
+    if (!isNaN(parsed) && parsed >= 0) {
+      setMonthlyContribution(parsed);
+      try {
+        localStorage.setItem('stockpulse_monthly_contribution', String(parsed));
+      } catch {}
+    }
+  };
+
+  const projection = useMemo(() => {
+    return computePortfolioProjections({
+      positions,
+      fiPositions,
+      treasuryPositions,
+      dividends,
+      macroRates,
+      assumptions: {
+        monthlyContribution,
+        adjustContributionByInflation,
+        reinvestDividends,
+        showRealValues,
+        cdiAnnual,
+        ipcaAnnual,
+        rvAppreciationRealAnnual,
+        overrideRvDyAnnual,
+        monthlyGoal,
+      },
+    });
+  }, [
+    positions,
+    fiPositions,
+    treasuryPositions,
+    dividends,
+    macroRates,
+    monthlyContribution,
+    adjustContributionByInflation,
+    reinvestDividends,
+    showRealValues,
+    cdiAnnual,
+    ipcaAnnual,
+    rvAppreciationRealAnnual,
+    overrideRvDyAnnual,
+    monthlyGoal,
+  ]);
+
+  const activeSnapshots = projection.horizons[horizon];
+  const activeTimeline =
+    horizon === 'short'
+      ? projection.timelineShort
+      : horizon === 'medium'
+        ? projection.timelineMedium
+        : projection.timelineLong;
+
+  const ProjectionTooltip = ({ active, payload, label }: any) => {
+    if (!active || !payload || payload.length === 0) return null;
+    return (
+      <div
+        style={{
+          background: 'var(--panel-bg)',
+          border: '1px solid var(--panel-border-strong)',
+          padding: '0.75rem 1rem',
+          fontFamily: 'var(--font-mono)',
+        }}
+      >
+        <p style={{ margin: '0 0 0.4rem 0', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.8rem' }}>
+          Horizonte: {label}
+        </p>
+        {payload.map((entry: any, i: number) => (
+          <p
+            key={i}
+            style={{
+              margin: '0.2rem 0',
+              fontSize: '0.76rem',
+              color: entry.color,
+              display: 'flex',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <span>{entry.name}:</span>
+            <span style={{ fontWeight: 700 }}>{formatMoney(Number(entry.value) || 0, currency)}</span>
+          </p>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <AnalysisCard id="section-projections">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <SectionTitle
+          emoji="🔮"
+          title="Estimativas da Carteira (Curto, Médio e Longo Prazo)"
+          subtitle={
+            showRealValues
+              ? 'Projeção consolidada de montante, proventos e rentabilidade em poder de compra atual (descontando IPCA)'
+              : 'Projeção consolidada nominal de montante, proventos e rentabilidade (RV + Renda Fixa + Tesouro)'
+          }
+        />
+
+        <div className="flex-row gap-xs flex-wrap items-center">
+          <button
+            type="button"
+            onClick={() => setShowRealValues(v => !v)}
+            style={{
+              background: showRealValues ? 'var(--accent-bg)' : 'var(--input-bg)',
+              border: `1px solid ${showRealValues ? 'var(--accent-color)' : 'var(--panel-border)'}`,
+              borderRadius: '6px',
+              padding: '0.35rem 0.7rem',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: showRealValues ? 'var(--accent-color)' : 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            {showRealValues ? '🛡️ Poder de Compra (Real)' : '💵 Valores Nominais'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setReinvestDividends(v => !v)}
+            style={{
+              background: reinvestDividends ? 'var(--color-success-bg)' : 'var(--input-bg)',
+              border: `1px solid ${reinvestDividends ? 'var(--color-success)' : 'var(--panel-border)'}`,
+              borderRadius: '6px',
+              padding: '0.35rem 0.7rem',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: reinvestDividends ? 'var(--color-success)' : 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            {reinvestDividends ? '♻️ Reinvestir Proventos: ON' : '♻️ Reinvestir Proventos: OFF'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAssumptions(v => !v)}
+            style={{
+              background: showAssumptions ? 'var(--accent-bg)' : 'var(--input-bg)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '6px',
+              padding: '0.35rem 0.7rem',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            ⚙️ Premissas
+          </button>
+        </div>
+      </div>
+
+      {/* Controles de Horizonte & Aporte */}
+      <div
+        className="flex-row justify-between items-center flex-wrap gap-md"
+        style={{
+          background: 'var(--input-bg)',
+          padding: '0.75rem 1rem',
+          borderRadius: '10px',
+          border: '1px solid var(--panel-border)',
+          marginBottom: '1rem',
+        }}
+      >
+        <div className="flex-row gap-xs flex-wrap" role="tablist" aria-label="Horizonte de projeção">
+          {([
+            { id: 'short', label: 'Curto Prazo (3m · 6m · 12m)' },
+            { id: 'medium', label: 'Médio Prazo (2a · 3a · 5a)' },
+            { id: 'long', label: 'Longo Prazo (10a · 15a · 20a)' },
+          ] as const).map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={horizon === tab.id}
+              onClick={() => setHorizon(tab.id)}
+              className="font-mono text-xs font-bold"
+              style={{
+                padding: '0.4rem 0.75rem',
+                borderRadius: '6px',
+                border: 'none',
+                cursor: 'pointer',
+                background: horizon === tab.id ? 'var(--accent-gradient)' : 'transparent',
+                color: horizon === tab.id ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-row items-center gap-sm font-mono">
+          <label htmlFor="projection-monthly-contrib" className="text-xs text-secondary">
+            Aporte Mensal:
+          </label>
+          <input
+            id="projection-monthly-contrib"
+            type="text"
+            value={contributionInput}
+            onChange={(e) => handleContributionChange(e.target.value)}
+            style={{
+              width: '105px',
+              background: 'var(--panel-bg)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '6px',
+              padding: '0.3rem 0.5rem',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: 'var(--accent-color)',
+              textAlign: 'right',
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Painel de Premissas Editáveis */}
+      {showAssumptions && (
+        <div
+          style={{
+            padding: '1rem',
+            background: 'var(--input-bg)',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '10px',
+            marginBottom: '1rem',
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+            <div className="flex-col gap-xs">
+              <label htmlFor="assump-cdi" className="text-xs text-secondary font-mono">CDI Base (% a.a.)</label>
+              <input
+                id="assump-cdi"
+                type="number"
+                step="0.25"
+                min="0"
+                max="40"
+                value={cdiAnnual}
+                onChange={(e) => setCdiAnnual(Math.max(0, parseFloat(e.target.value) || 0))}
+                className="input font-mono text-xs"
+              />
+            </div>
+            <div className="flex-col gap-xs">
+              <label htmlFor="assump-ipca" className="text-xs text-secondary font-mono">IPCA Projetado (% a.a.)</label>
+              <input
+                id="assump-ipca"
+                type="number"
+                step="0.25"
+                min="0"
+                max="30"
+                value={ipcaAnnual}
+                onChange={(e) => setIpcaAnnual(Math.max(0, parseFloat(e.target.value) || 0))}
+                className="input font-mono text-xs"
+              />
+            </div>
+            <div className="flex-col gap-xs">
+              <label htmlFor="assump-rv-app" className="text-xs text-secondary font-mono">Valorização Real RV (% a.a.)</label>
+              <input
+                id="assump-rv-app"
+                type="number"
+                step="0.5"
+                min="-10"
+                max="25"
+                value={rvAppreciationRealAnnual}
+                onChange={(e) => setRvAppreciationRealAnnual(parseFloat(e.target.value) || 0)}
+                className="input font-mono text-xs"
+              />
+            </div>
+            <div className="flex-col gap-xs">
+              <label htmlFor="assump-rv-dy" className="text-xs text-secondary font-mono">DY RV (% a.a.)</label>
+              <input
+                id="assump-rv-dy"
+                type="number"
+                step="0.5"
+                min="0"
+                max="30"
+                value={overrideRvDyAnnual ?? projection.impliedRvDyAnnual}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  setOverrideRvDyAnnual(isNaN(val) ? null : Math.max(0, val));
+                }}
+                className="input font-mono text-xs"
+              />
+            </div>
+          </div>
+          <label className="flex-row items-center gap-xs text-xs text-secondary mt-sm" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={adjustContributionByInflation}
+              onChange={(e) => setAdjustContributionByInflation(e.target.checked)}
+            />
+            Corrigir aporte mensal pela inflação (IPCA) anualmente
+          </label>
+        </div>
+      )}
+
+      {/* 3 Cards de Estimativa do Horizonte Selecionado */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem', marginBottom: '1.25rem' }}>
+        {activeSnapshots.map(snap => (
+          <div
+            key={snap.months}
+            style={{
+              background: 'var(--input-bg)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '12px',
+              padding: '1rem 1.15rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.45rem',
+            }}
+          >
+            <div className="flex-row justify-between items-center">
+              <span className="font-mono text-xs font-bold text-accent" style={{ textTransform: 'uppercase' }}>
+                Em {snap.label}
+              </span>
+              <span
+                className={`font-mono text-xs font-bold ${snap.totalReturnPct >= 0 ? 'text-success' : 'text-danger'}`}
+              >
+                {snap.totalReturnPct >= 0 ? '+' : ''}{snap.totalReturnPct.toFixed(1)}% ({snap.annualizedReturnPct.toFixed(1)}% a.a.)
+              </span>
+            </div>
+
+            <div>
+              <div className="text-xs text-secondary">Montante Projetado</div>
+              <div className="text-xl font-extrabold font-mono" style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                {formatMoney(snap.projectedPortfolio, currency)}
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px dashed var(--panel-border)', paddingTop: '0.45rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+              <div className="flex-row justify-between text-xs font-mono">
+                <span className="text-secondary">Renda Passiva Est.:</span>
+                <strong className="text-success">{formatMoney(snap.projectedMonthlyPassiveIncome, currency)}/mês</strong>
+              </div>
+              <div className="flex-row justify-between text-xs font-mono">
+                <span className="text-secondary">Proventos RV Est.:</span>
+                <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.projectedMonthlyDividends, currency)}/mês</span>
+              </div>
+              <div className="flex-row justify-between text-xs font-mono">
+                <span className="text-secondary">Renda Acum. Período:</span>
+                <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.cumulativeIncomeInPeriod, currency)}</span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Faixa de Fluxo de Caixa Curto Prazo (12m) */}
+      {horizon === 'short' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+          <StatPill
+            label="Proventos Provisionados"
+            value={formatMoney(projection.shortTermCashFlow.provisionedDividends, currency)}
+            color="var(--color-warning)"
+          />
+          <StatPill
+            label="Proventos Est. (12m Cotas)"
+            value={formatMoney(projection.shortTermCashFlow.totalProjectedDividends12m, currency)}
+            color="var(--color-success)"
+          />
+          <StatPill
+            label="Vencimentos RF/TD (Até 6m)"
+            value={formatMoney(projection.shortTermCashFlow.maturing6m, currency)}
+            color="var(--color-info)"
+          />
+          <StatPill
+            label="Vencimentos RF/TD (Até 12m)"
+            value={formatMoney(projection.shortTermCashFlow.maturing12m, currency)}
+            color="var(--accent-color)"
+          />
+        </div>
+      )}
+
+      {/* Gráfico de Evolução / Cenários */}
+      <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm">
+        <span className="text-xs font-mono uppercase text-secondary">
+          {horizon === 'long'
+            ? 'Projeção de 3 Cenários (Conservador, Base e Otimista)'
+            : 'Trajetória Projetada no Período'}
+        </span>
+        <div className="flex-row gap-xs" style={{ background: 'var(--input-bg)', padding: '0.2rem', borderRadius: '6px' }}>
+          <button
+            type="button"
+            onClick={() => setChartMetric('portfolio')}
+            className="text-xs font-mono font-bold"
+            style={{
+              padding: '0.25rem 0.6rem',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              background: chartMetric === 'portfolio' ? 'var(--accent-gradient)' : 'transparent',
+              color: chartMetric === 'portfolio' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+            }}
+          >
+            Montante Total
+          </button>
+          <button
+            type="button"
+            onClick={() => setChartMetric('income')}
+            className="text-xs font-mono font-bold"
+            style={{
+              padding: '0.25rem 0.6rem',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              background: chartMetric === 'income' ? 'var(--accent-gradient)' : 'transparent',
+              color: chartMetric === 'income' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+            }}
+          >
+            Renda Passiva / Mês
+          </button>
+        </div>
+      </div>
+
+      <ResponsiveContainer width="100%" height={240}>
+        <AreaChart data={activeTimeline} margin={{ top: 10, right: 12, left: 4, bottom: 16 }}>
+          <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
+          <XAxis dataKey="label" stroke={strokeColor} fontSize={11} axisLine={false} tickLine={false} />
+          <YAxis
+            stroke={strokeColor}
+            fontSize={11}
+            tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`}
+            axisLine={false}
+            tickLine={false}
+          />
+          <Tooltip content={<ProjectionTooltip />} />
+          <Legend wrapperStyle={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)' }} />
+
+          {chartMetric === 'portfolio' ? (
+            horizon === 'long' ? (
+              <>
+                <Area type="monotone" dataKey="optimisticPortfolio" name="Cenário Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
+                <Area type="monotone" dataKey="basePortfolio" name="Cenário Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
+                <Area type="monotone" dataKey="conservativePortfolio" name="Cenário Conservador" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+              </>
+            ) : (
+              <>
+                <Area type="monotone" dataKey="basePortfolio" name="Montante Projetado (Base)" stroke="#4ade80" fill="#4ade80" fillOpacity={0.14} strokeWidth={2} />
+                <Area type="monotone" dataKey="investedCapital" name="Capital + Aportes" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+              </>
+            )
+          ) : (
+            horizon === 'long' ? (
+              <>
+                <Area type="monotone" dataKey="optimisticMonthlyIncome" name="Renda Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
+                <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
+                <Area type="monotone" dataKey="conservativeMonthlyIncome" name="Renda Conservadora" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+              </>
+            ) : (
+              <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Passiva Mensal (Base)" stroke="#4ade80" fill="#4ade80" fillOpacity={0.14} strokeWidth={2} />
+            )
+          )}
+        </AreaChart>
+      </ResponsiveContainer>
+
+      {/* Marcos Patrimoniais Automáticos */}
+      <div
+        className="flex-row gap-md flex-wrap mt-md"
+        style={{
+          borderTop: '1px solid var(--panel-border)',
+          paddingTop: '0.85rem',
+        }}
+      >
+        <div className="flex-col gap-xs" style={{ flex: '1 1 200px' }}>
+          <span className="text-xs text-secondary font-mono">⚡ Ponto de Virada (Renda ≥ Aporte)</span>
+          <strong className="text-sm font-mono text-success">
+            {monthlyContribution <= 1e-6
+              ? 'Informe um aporte > 0'
+              : projection.milestones.crossoverMonths !== null
+                ? projection.milestones.crossoverMonths === 1
+                  ? 'Já atingido'
+                  : `Em ${formatMonthsDuration(projection.milestones.crossoverMonths)}`
+                : '> 20 anos'}
+          </strong>
+        </div>
+
+        {monthlyGoal > 1e-6 && (
+          <div className="flex-col gap-xs" style={{ flex: '1 1 200px' }}>
+            <span className="text-xs text-secondary font-mono">🎯 Meta Mensal ({formatMoney(monthlyGoal, currency)})</span>
+            <strong className="text-sm font-mono text-accent">
+              {projection.milestones.goalMonths !== null
+                ? projection.milestones.goalMonths === 1
+                  ? 'Já atingida'
+                  : `Em ${formatMonthsDuration(projection.milestones.goalMonths)}`
+                : '> 20 anos'}
+            </strong>
+          </div>
+        )}
+
+        {projection.milestones.nextWealthTarget !== null && (
+          <div className="flex-col gap-xs" style={{ flex: '1 1 200px' }}>
+            <span className="text-xs text-secondary font-mono">
+              🏆 Próximo Marco ({formatMoney(projection.milestones.nextWealthTarget, currency)})
+            </span>
+            <strong className="text-sm font-mono" style={{ color: 'var(--text-primary)' }}>
+              {projection.milestones.monthsToNextWealthTarget !== null
+                ? `Em ${formatMonthsDuration(projection.milestones.monthsToNextWealthTarget)}`
+                : '> 20 anos'}
+            </strong>
+          </div>
+        )}
+      </div>
+    </AnalysisCard>
+  );
+}

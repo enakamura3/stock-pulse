@@ -126,7 +126,7 @@ describe('TaxEfficiencySection', () => {
     );
 
     expect(screen.getByText(/Eficiência Tributária/i)).toBeInTheDocument();
-    expect(screen.getByText(/Patrimônio Isento de IR/i)).toBeInTheDocument();
+    expect(screen.getByText(/Patrimônio com Benefício Fiscal/i)).toBeInTheDocument();
     expect(screen.getByText(/Proventos Isentos/i)).toBeInTheDocument();
     expect(screen.getByText(/Impostos Retidos \(RF\/TD\)/i)).toBeInTheDocument();
 

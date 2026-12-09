@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DailyReport from '../DailyReport';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
@@ -123,12 +123,13 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByText('Variação Diária da Carteira (Intraday)')).toBeInTheDocument();
+    expect(screen.getByText('Variação Diária Consolidada')).toBeInTheDocument();
+    expect(screen.getByText('⚡ Motores do Pregão')).toBeInTheDocument();
     expect(screen.getByText('🚀 Maiores Altas do Dia')).toBeInTheDocument();
     expect(screen.getByText('📉 Maiores Baixas do Dia')).toBeInTheDocument();
   });
 
-  it('renders all asset categories including private fixed income and treasury', () => {
+  it('renders variable income positions and concise fixed income carry card', () => {
     render(
       <DailyReport
         positions={mockPositions}
@@ -142,12 +143,13 @@ describe('DailyReport Component', () => {
     expect(screen.getAllByText('VALE3').length).toBeGreaterThan(0);
     expect(screen.getByText('HGLG11')).toBeInTheDocument();
 
-    expect(screen.getByText('Banco Sofisa')).toBeInTheDocument();
-    expect(screen.getByText('Tesouro Selic 2029')).toBeInTheDocument();
+    expect(screen.getByText(/Carrego Diário & Vencimentos/)).toBeInTheDocument();
+    expect(screen.getByText('2 título(s)')).toBeInTheDocument();
+    expect(screen.getByText(/Nenhum título vencido ou com vencimento nos próximos 30 dias/)).toBeInTheDocument();
   });
 
   it('allows sorting by all column headers in ascending and descending order', () => {
-    const { rerender } = render(
+    render(
       <DailyReport
         positions={mockPositions}
         kpiCurrency="BRL"
@@ -156,7 +158,6 @@ describe('DailyReport Component', () => {
 
     const headers = [
       'Ativo',
-      'Preço Médio',
       'Fech. Anterior',
       'Cotação Atual',
       'Var./Cota',
@@ -380,10 +381,8 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByText('Banco ABC')).toBeInTheDocument();
-    expect(screen.getByText('12.50% a.a.')).toBeInTheDocument();
-    expect(screen.getByText('Tesouro Prefixado 2029')).toBeInTheDocument();
-    expect(screen.getByText('Tesouro IPCA+ 2035')).toBeInTheDocument();
+    expect(screen.getByText(/Carrego Diário & Vencimentos/)).toBeInTheDocument();
+    expect(screen.getByText('3 título(s)')).toBeInTheDocument();
   });
 
   it('correctly calculates impact for foreign currency positions', () => {
@@ -551,7 +550,7 @@ describe('DailyReport Component', () => {
     expect(screen.queryByRole('button', { name: /Ver VALE3 no Monitoramento/i })).not.toBeInTheDocument();
   });
 
-  it('renders refresh buttons, handles isRefreshing state, and triggers onRefresh with forceRealtime options', () => {
+  it('renders refresh button and handles isRefreshing state', () => {
     const mockRefresh = vi.fn();
     const { rerender } = render(
       <DailyReport
@@ -563,15 +562,10 @@ describe('DailyReport Component', () => {
       />
     );
 
-    const refreshBtn = screen.getByRole('button', { name: /Recarregar cotações e resumo do portfólio/i });
+    const refreshBtn = screen.getByRole('button', { name: /Atualizar cotações e resumo do portfólio/i });
     expect(refreshBtn).not.toBeDisabled();
     fireEvent.click(refreshBtn);
-    expect(mockRefresh).toHaveBeenCalledWith(false);
-
-    const forceBtn = screen.getByRole('button', { name: /Forçar atualização de cotações em tempo real/i });
-    expect(forceBtn).not.toBeDisabled();
-    fireEvent.click(forceBtn);
-    expect(mockRefresh).toHaveBeenCalledWith(true);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
 
     // Rerender in isRefreshing=true state
     rerender(
@@ -584,7 +578,7 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: /Recarregar cotações e resumo do portfólio/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Atualizar cotações e resumo do portfólio/i })).toBeDisabled();
   });
 
   it('renders dividends received today section when dividends match today date', () => {
@@ -691,10 +685,13 @@ describe('DailyReport Component', () => {
       />
     );
 
-    // Deve exibir apenas DIVTODAY (hoje), nunca TOMORROW3 (amanhã)
-    expect(screen.getByText(/Proventos Recebidos Hoje \(1\)/i)).toBeInTheDocument();
-    expect(screen.getByText('DIVTODAY')).toBeInTheDocument();
-    expect(screen.queryByText('TOMORROW3')).not.toBeInTheDocument();
+    // Deve exibir apenas DIVTODAY (hoje) dentro de "Proventos Recebidos Hoje", nunca TOMORROW3 (amanhã)
+    const todayHeading = screen.getByText(/Proventos Recebidos Hoje \(1\)/i);
+    const todayCard = todayHeading.closest('.card') as HTMLElement;
+    expect(within(todayCard).getByText('DIVTODAY')).toBeInTheDocument();
+    expect(within(todayCard).queryByText('TOMORROW3')).not.toBeInTheDocument();
+    expect(screen.getByText(/Pagamentos Previstos \(7d\)/i)).toBeInTheDocument();
+    expect(screen.getByText('TOMORROW3')).toBeInTheDocument();
   });
 
   it('getLocalDateString correctly returns YYYY-MM-DD in local time and prevents UTC date leap at night', () => {
@@ -757,10 +754,8 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByText('Banco Negativo')).toBeInTheDocument();
-    expect(screen.getByText('-4.00%')).toBeInTheDocument();
-    expect(screen.getByText('Tesouro Prefixado 2031')).toBeInTheDocument();
-    expect(screen.getByText('-10.00%')).toBeInTheDocument();
+    expect(screen.getByText(/Carrego Diário & Vencimentos/)).toBeInTheDocument();
+    expect(screen.getByText('2 título(s)')).toBeInTheDocument();
   });
 
   it('uses real previous_close from backend when available instead of estimation', () => {
@@ -862,7 +857,7 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByText('Variação Diária da Carteira (Intraday)')).toBeInTheDocument();
+    expect(screen.getByText('Variação Diária Consolidada')).toBeInTheDocument();
   });
 
   it('handles benchmarks API returning ok: false gracefully', async () => {
@@ -886,7 +881,7 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByText('Variação Diária da Carteira (Intraday)')).toBeInTheDocument();
+    expect(screen.getByText('Variação Diária Consolidada')).toBeInTheDocument();
   });
 
   it('triggers exportDailyReportCSV when Exportar CSV button is clicked', () => {
@@ -1009,10 +1004,9 @@ describe('DailyReport Component', () => {
       />
     );
 
-    // Verify captions exist
+    // Verify caption exists
     expect(screen.getByText('Resumo diário de ativos de renda variável')).toBeInTheDocument();
-    expect(screen.getByText('Posição atualizada de renda fixa privada')).toBeInTheDocument();
-    expect(screen.getByText('Posição atualizada do tesouro direto')).toBeInTheDocument();
+    expect(screen.getByText(/Carrego Diário & Vencimentos/)).toBeInTheDocument();
 
     // Verify aria-sort on headers
     const tickerHeader = screen.getByRole('columnheader', { name: /Ordenar por ativo/i });
@@ -1154,8 +1148,180 @@ describe('DailyReport Component', () => {
 
     expect(screen.getByText('Nenhuma alta registrada hoje.')).toBeInTheDocument();
     expect(screen.getByText('Nenhuma baixa registrada hoje.')).toBeInTheDocument();
-    expect(screen.getByText(/12\.50% a\.a\./i)).toBeInTheDocument();
-    expect(screen.getByText('Tesouro Prefixado 2029')).toBeInTheDocument();
-    expect(screen.getByText('Tesouro IPCA+ 2035')).toBeInTheDocument();
+    expect(screen.getByText(/Carrego Diário & Vencimentos/)).toBeInTheDocument();
+    expect(screen.getByText('3 título(s)')).toBeInTheDocument();
+  });
+
+  it('toggles top movers between impact and percentage, shows alpha/FX/breadth, radar 7d, opportunities and maturity alerts', () => {
+    const today = new Date();
+    const in3Days = new Date(today);
+    in3Days.setDate(in3Days.getDate() + 3);
+    const in3DaysStr = getLocalDateString(in3Days);
+
+    const richPositions: Position[] = [
+      {
+        asset_id: 'r1',
+        ticker: 'PETR4',
+        name: 'Petrobras',
+        type: 'STOCK_BR',
+        currency: 'BRL',
+        quantity: 200,
+        average_price: 25,
+        total_cost: 5000,
+        current_price: 28,
+        current_value: 5600,
+        daily_change: -1.5,
+        daily_change_percent: -5.08,
+        bazin_value: 40,
+        graham_value: 45,
+      },
+      {
+        asset_id: 'r2',
+        ticker: 'ABCD11',
+        name: 'Fiagro Exemplo',
+        type: 'FIAGRO',
+        currency: 'BRL',
+        quantity: 100,
+        average_price: 10,
+        total_cost: 1000,
+        current_price: 9,
+        current_value: 900,
+        daily_change: -0.2,
+        daily_change_percent: -2.17,
+        pvp: 0.90,
+      },
+      {
+        asset_id: 'r3',
+        ticker: 'AAPL',
+        name: 'Apple Inc',
+        type: 'STOCK_US',
+        currency: 'USD',
+        quantity: 10,
+        average_price: 150,
+        total_cost: 7500,
+        current_price: 200,
+        current_value: 10000,
+        daily_change: 4,
+        daily_change_percent: 2.04,
+        fx_rate_to_brl: 5.0,
+      },
+    ];
+
+    const maturingFI: FixedIncomePosition[] = [
+      {
+        asset: {
+          id: 'fi_mat_soon',
+          portfolio_id: 'p1',
+          institution: 'Banco Exemplo',
+          type: 'CDB',
+          debt_type: 'POS',
+          indexer: 'CDI',
+          rate: 110,
+          maturity_date: '2026-12-20T00:00:00Z',
+        },
+        start_date: '2024-01-01',
+        total_invested: 5000,
+        gross_value: 5500,
+        net_value: 5400,
+        net_return_percent: 8,
+        days_to_maturity: 12,
+        is_matured: false,
+      },
+      {
+        asset: {
+          id: 'fi_mat_sooner',
+          portfolio_id: 'p1',
+          institution: 'Banco Segundo',
+          type: 'LCI',
+          debt_type: 'PRE',
+          indexer: 'PRE',
+          rate: 12,
+          maturity_date: '2026-12-12T00:00:00Z',
+        },
+        start_date: '2024-01-01',
+        total_invested: 3000,
+        gross_value: 3200,
+        net_value: 3200,
+        net_return_percent: 6.6,
+        days_to_maturity: 5,
+        is_matured: false,
+      },
+    ];
+
+    const maturedTreasury: TreasuryPosition[] = [
+      {
+        transaction_id: 'tr_matured',
+        asset_id: 'tr_matured',
+        ticker: 'Tesouro Prefixado 2026',
+        treasury_type: 'PREFIXADO',
+        maturity_date: '2026-01-01',
+        has_coupons: false,
+        start_date: '2023-01-01',
+        quantity: 1,
+        unit_price: 1000,
+        contracted_rate: 12.0,
+        total_invested: 1000,
+        gross_value: 1200,
+        net_value: 1170,
+        is_matured: true,
+        days_to_maturity: 0,
+        taxes_calculated: 30,
+        b3_fee: 0,
+        ir_tax: 30,
+        iof_tax: 0,
+      },
+    ];
+
+    const radarDividends = [
+      {
+        asset_id: 'r1',
+        ticker: 'PETR4',
+        type: 'DIVIDENDO',
+        gross_amount: 200,
+        net_amount: 200,
+        currency: 'BRL',
+        quantity: 200,
+        per_share_amount: 1.0,
+        asset_type: 'STOCK_BR',
+        asset_name: 'Petrobras',
+        cum_date: `${in3DaysStr}T00:00:00Z`,
+        payment_date: `${in3DaysStr}T00:00:00Z`,
+      },
+    ];
+
+    const benchmarks = {
+      ibov: { ticker: '^BVSP', name: 'Ibovespa', value: 130000, change: 500, change_percent: 0.4 },
+      usd_brl: { ticker: 'BRL=X', name: 'Dólar', value: 5.0, change: 0.05, change_percent: 1.0 },
+    };
+
+    render(
+      <DailyReport
+        positions={richPositions}
+        fiPositions={maturingFI}
+        treasuryPositions={maturedTreasury}
+        dividends={radarDividends}
+        benchmarks={benchmarks}
+        kpiCurrency="BRL"
+        lastFetchedAt={today}
+      />
+    );
+
+    // Alpha & FX pills
+    expect(screen.getByText(/Alpha vs Ibov:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Efeito Dólar:/i)).toBeInTheDocument();
+
+    // Radar 7d & opportunities
+    expect(screen.getByText(/Radar da Semana & Oportunidades/i)).toBeInTheDocument();
+    expect(screen.getByText(/Data Com nos Próximos 7 Dias/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pagamentos Previstos \(7d\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Oportunidades no Pregão de Hoje/i)).toBeInTheDocument();
+
+    // Maturity alerts (both VENCIDO and Vence em 12d)
+    expect(screen.getByText('VENCIDO')).toBeInTheDocument();
+    expect(screen.getByText('Vence em 12d')).toBeInTheDocument();
+
+    // Toggle top movers mode
+    fireEvent.click(screen.getByRole('button', { name: 'Por Variação (%)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Por Impacto (R$)' }));
   });
 });

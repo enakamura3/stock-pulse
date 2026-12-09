@@ -1,32 +1,273 @@
 'use client';
 
-import React from 'react';
-import { Position, CalculatedDividend, FixedIncomePosition, PerformancePoint, TreasuryPosition } from './types';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
+import {
+  Position,
+  CalculatedDividend,
+  FixedIncomePosition,
+  PerformancePoint,
+  TreasuryPosition,
+  TreasuryPerfPoint,
+  UnifiedTransaction,
+} from './types';
+import { apiFetch } from '@/lib/api';
+import { formatMoney, inferMacroRatesFromPerformance } from './helpers';
+import { AnalysisCard, SectionTitle } from './analysis/sharedComponents';
+import {
+  AnalysisPeriod,
+  ConsolidatedEvolutionPoint,
+  computeConsolidatedPeriodSummary,
+  computeMacroIndexerExposure,
+  formatIsoDateBr,
+} from './analysis/consolidatedPerformance';
+import { computePortfolioProjections } from './analysis/projections';
+import PortfolioProjectionsSection from './analysis/PortfolioProjectionsSection';
 import StrategicAllocationSection from './analysis/StrategicAllocationSection';
-import RiskConcentrationSection from './analysis/RiskConcentrationSection';
 import PerformanceBenchmarkSection from './analysis/PerformanceBenchmarkSection';
+import RiskConcentrationSection from './analysis/RiskConcentrationSection';
 import PassiveIncomeSection from './analysis/PassiveIncomeSection';
-import DividendsCalendarSection from './analysis/DividendsCalendarSection';
 import FundamentalHealthSection from './analysis/FundamentalHealthSection';
 import TaxEfficiencySection from './analysis/TaxEfficiencySection';
 
 interface PortfolioAnalysisProps {
+  portfolioId?: string;
   positions: Position[];
   dividends: CalculatedDividend[];
   fiPositions: FixedIncomePosition[];
   treasuryPositions?: TreasuryPosition[];
+  transactions?: UnifiedTransaction[];
   performanceData: PerformancePoint[];
   kpiCurrency: string;
 }
 
+const PERIOD_OPTIONS: { id: AnalysisPeriod; label: string }[] = [
+  { id: '1M', label: '1M' },
+  { id: '3M', label: '3M' },
+  { id: '6M', label: '6M' },
+  { id: '1Y', label: '1A' },
+  { id: '2Y', label: '2A' },
+  { id: 'YTD', label: 'YTD' },
+  { id: 'ALL', label: 'Tudo' },
+];
+
+const EMPTY_FI_PERF: PerformancePoint[] = [];
+const EMPTY_TD_PERF: TreasuryPerfPoint[] = [];
+
+export function formatCompactAxisMoney(val: number): string {
+  const abs = Math.abs(val);
+  if (abs >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(val / 1_000).toFixed(0)}k`;
+  return `${val.toFixed(0)}`;
+}
+
+export function ConsolidatedOverviewTooltip({
+  active,
+  payload,
+  currency,
+  includeDividends,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload?: ConsolidatedEvolutionPoint }>;
+  currency: string;
+  includeDividends: boolean;
+}) {
+  if (!active || !payload || payload.length === 0 || !payload[0]?.payload) return null;
+  const pt = payload[0].payload;
+  const gainAbs = pt.displayValue - pt.totalInvested;
+
+  return (
+    <div
+      style={{
+        background: 'var(--panel-bg)',
+        border: '1px solid var(--panel-border-strong)',
+        padding: '0.65rem 0.85rem',
+        fontFamily: 'var(--font-mono)',
+        fontSize: '0.75rem',
+      }}
+    >
+      <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.35rem' }}>
+        {pt.fullDateLabel}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1.25rem', color: 'var(--accent-color)' }}>
+        <span>{includeDividends ? 'Patrimônio + Proventos:' : 'Patrimônio Consolidado:'}</span>
+        <strong>{formatMoney(pt.displayValue, currency)}</strong>
+      </div>
+      {includeDividends && pt.cumulativeDividends > 1e-6 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1.25rem', color: 'var(--color-info)' }}>
+          <span>Proventos acumulados:</span>
+          <strong>+{formatMoney(pt.cumulativeDividends, currency)}</strong>
+        </div>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1.25rem', color: 'var(--text-secondary)' }}>
+        <span>Capital Investido:</span>
+        <strong>{formatMoney(pt.totalInvested, currency)}</strong>
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          gap: '1.25rem',
+          marginTop: '0.25rem',
+          paddingTop: '0.25rem',
+          borderTop: '1px solid var(--panel-border)',
+          color: pt.returnPct >= -1e-6 ? 'var(--color-success)' : 'var(--color-danger)',
+        }}
+      >
+        <span>Retorno no Período (TWRR):</span>
+        <strong>
+          {pt.returnPct >= -1e-6 ? '+' : ''}{pt.returnPct.toFixed(2)}% ({gainAbs >= -1e-6 ? '+' : ''}{formatMoney(gainAbs, currency)})
+        </strong>
+      </div>
+    </div>
+  );
+}
+
 export default function PortfolioAnalysis({
+  portfolioId,
   positions,
   dividends,
   fiPositions,
   treasuryPositions = [],
+  transactions = [],
   performanceData,
   kpiCurrency,
 }: PortfolioAnalysisProps) {
+  const [analysisPeriod, setAnalysisPeriod] = useState<AnalysisPeriod>('ALL');
+  const [includeDividends, setIncludeDividends] = useState<boolean>(true);
+  const [fetchedPerf, setFetchedPerf] = useState<{
+    portfolioId: string;
+    rv: PerformancePoint[] | null;
+    fi: PerformancePoint[];
+    td: TreasuryPerfPoint[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!portfolioId) return;
+    let cancelled = false;
+
+    Promise.allSettled([
+      apiFetch(`/portfolios/${portfolioId}/performance?period=ALL`, { cache: 'no-store' }),
+      apiFetch(`/portfolios/${portfolioId}/fixed-income/performance?period=ALL`, { cache: 'no-store' }),
+      apiFetch(`/portfolios/${portfolioId}/treasury/performance`, { cache: 'no-store' }),
+    ]).then(async ([rvRes, fiRes, tdRes]) => {
+      if (cancelled) return;
+      let rv: PerformancePoint[] | null = null;
+      let fi: PerformancePoint[] = [];
+      let td: TreasuryPerfPoint[] = [];
+
+      if (rvRes.status === 'fulfilled' && rvRes.value.ok) {
+        const data = await rvRes.value.json().catch(() => null);
+        if (Array.isArray(data) && data.length > 0) rv = data;
+      }
+      if (fiRes.status === 'fulfilled' && fiRes.value.ok) {
+        const data = await fiRes.value.json().catch(() => null);
+        if (Array.isArray(data)) fi = data;
+      }
+      if (tdRes.status === 'fulfilled' && tdRes.value.ok) {
+        const data = await tdRes.value.json().catch(() => null);
+        if (Array.isArray(data)) td = data;
+      }
+      if (!cancelled) {
+        setFetchedPerf({ portfolioId, rv, fi, td });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portfolioId]);
+
+  const currentFetched = portfolioId && fetchedPerf?.portfolioId === portfolioId ? fetchedPerf : null;
+  const baseRvPerformance = currentFetched && currentFetched.rv !== null ? currentFetched.rv : performanceData;
+  const activeFiPerf = currentFetched?.fi ?? EMPTY_FI_PERF;
+  const activeTdPerf = currentFetched?.td ?? EMPTY_TD_PERF;
+
+  const macroRates = useMemo(
+    () => inferMacroRatesFromPerformance(baseRvPerformance),
+    [baseRvPerformance]
+  );
+
+  const macroExposure = useMemo(
+    () => computeMacroIndexerExposure(positions, fiPositions, treasuryPositions),
+    [positions, fiPositions, treasuryPositions]
+  );
+
+  const overviewMetrics = useMemo(() => {
+    const eqVal = positions.reduce((s, p) => s + (p.current_value || 0), 0);
+    const eqCost = positions.reduce((s, p) => s + (p.total_cost || 0), 0);
+    const fiVal = fiPositions.reduce((s, p) => s + (p.net_value || 0), 0);
+    const fiCost = fiPositions.reduce((s, p) => s + (p.total_invested || 0), 0);
+    const tdVal = treasuryPositions.reduce((s, p) => s + (p.net_value || 0), 0);
+    const tdCost = treasuryPositions.reduce((s, p) => s + (p.total_invested || 0), 0);
+
+    const currentTotalValue = eqVal + fiVal + tdVal;
+    const totalInvested = eqCost + fiCost + tdCost;
+
+    const baselineProjection = computePortfolioProjections({
+      positions,
+      fiPositions,
+      treasuryPositions,
+      dividends,
+      macroRates,
+      assumptions: {
+        monthlyContribution: 0,
+        adjustContributionByInflation: false,
+        reinvestDividends: false,
+        showRealValues: false,
+        cdiAnnual: macroRates.cdiAnnual,
+        ipcaAnnual: macroRates.ipcaAnnual,
+        rvAppreciationRealAnnual: 4.0,
+      },
+    });
+
+    const fixedAnnualCarry = (fiVal + tdVal) * (baselineProjection.weightedRfNetAnnual / 100);
+    const forwardAnnualIncome = baselineProjection.shortTermCashFlow.totalProjectedDividends12m + fixedAnnualCarry;
+    const forwardMonthlyIncome = forwardAnnualIncome / 12;
+    const forwardYieldPct = currentTotalValue > 1e-6 ? (forwardAnnualIncome / currentTotalValue) * 100 : 0;
+
+    return {
+      currentTotalValue,
+      totalInvested,
+      forwardAnnualIncome,
+      forwardMonthlyIncome,
+      forwardYieldPct,
+    };
+  }, [positions, fiPositions, treasuryPositions, dividends, macroRates]);
+
+  const periodSummary = useMemo(() => {
+    return computeConsolidatedPeriodSummary({
+      rvPerf: baseRvPerformance,
+      fiPerf: activeFiPerf,
+      tdPerf: activeTdPerf,
+      dividends,
+      period: analysisPeriod,
+      includeDividends,
+      liveTotalValue: overviewMetrics.currentTotalValue,
+      liveTotalInvested: overviewMetrics.totalInvested,
+    });
+  }, [
+    baseRvPerformance,
+    activeFiPerf,
+    activeTdPerf,
+    dividends,
+    analysisPeriod,
+    includeDividends,
+    overviewMetrics.currentTotalValue,
+    overviewMetrics.totalInvested,
+  ]);
+
+  const consolidatedPerformance = periodSummary.rebasedSeries;
+  const activePeriodLabel = PERIOD_OPTIONS.find(opt => opt.id === analysisPeriod)!.label;
+
   if (positions.length === 0 && fiPositions.length === 0 && treasuryPositions.length === 0) {
     return (
       <div className="text-center text-secondary" style={{ padding: '3rem' }}>
@@ -36,49 +277,287 @@ export default function PortfolioAnalysis({
     );
   }
 
+  const currency = kpiCurrency || 'BRL';
+
   return (
     <div className="flex-col gap-xl">
-      {/* 🎯 SEÇÃO 1: Alocação Estratégica */}
+      {/* 🧭 SEÇÃO 0: Raio-X Consolidado da Carteira & Indexadores Macro */}
+      <AnalysisCard id="section-overview">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <SectionTitle
+            emoji="🧭"
+            title="Visão Consolidada da Carteira"
+            subtitle="Retorno no período selecionado, evolução patrimonial consolidada e exposição por indexador macro"
+          />
+
+          <div className="flex-row gap-xs flex-wrap items-center">
+            <div
+              className="flex-row gap-xs"
+              style={{ background: 'var(--input-bg)', padding: '0.2rem', borderRadius: '6px', border: '1px solid var(--panel-border)' }}
+            >
+              {PERIOD_OPTIONS.map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAnalysisPeriod(opt.id)}
+                  className="font-mono text-xs font-bold"
+                  style={{
+                    padding: '0.25rem 0.6rem',
+                    borderRadius: '4px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    background: analysisPeriod === opt.id ? 'var(--accent-gradient)' : 'transparent',
+                    color: analysisPeriod === opt.id ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIncludeDividends(v => !v)}
+              className="font-mono text-xs font-semibold"
+              style={{
+                padding: '0.32rem 0.65rem',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                background: includeDividends ? 'var(--color-success-bg)' : 'var(--input-bg)',
+                border: `1px solid ${includeDividends ? 'var(--color-success)' : 'var(--panel-border)'}`,
+                color: includeDividends ? 'var(--color-success)' : 'var(--text-secondary)',
+              }}
+            >
+              {includeDividends ? '💰 Retorno Total (c/ Proventos)' : '📈 Apenas Cotações'}
+            </button>
+          </div>
+        </div>
+
+        {periodSummary.effectiveStartDate && periodSummary.effectiveEndDate && (
+          <div
+            data-testid="consolidated-period-range"
+            className="font-mono text-xs text-secondary"
+            style={{ marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}
+          >
+            <span>
+              Janela ({activePeriodLabel}):{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {formatIsoDateBr(periodSummary.effectiveStartDate)} → {formatIsoDateBr(periodSummary.effectiveEndDate)}
+              </strong>
+            </span>
+            {periodSummary.isTruncatedByHistory && (
+              <span
+                style={{
+                  background: 'var(--input-bg)',
+                  border: '1px solid var(--panel-border)',
+                  borderRadius: '4px',
+                  padding: '0.1rem 0.45rem',
+                  color: 'var(--accent-color)',
+                }}
+              >
+                Desde o início da carteira
+              </span>
+            )}
+          </div>
+        )}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem', marginBottom: '1.25rem' }}>
+          <div style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '0.95rem 1.1rem' }}>
+            <div className="text-xs text-secondary font-mono uppercase">Patrimônio Consolidado</div>
+            <div data-testid="overview-total-value" className="text-xl font-extrabold font-mono mt-xs" style={{ color: 'var(--text-primary)' }}>
+              {formatMoney(overviewMetrics.currentTotalValue, currency)}
+            </div>
+            <div data-testid="overview-total-sub" className="text-xs text-secondary font-mono mt-xs">
+              {analysisPeriod === 'ALL' || periodSummary.isTruncatedByHistory || periodSummary.rebasedSeries.length < 2
+                ? `Capital Investido: ${formatMoney(overviewMetrics.totalInvested, currency)}`
+                : `Início (${activePeriodLabel}): ${formatMoney(periodSummary.periodStartValue, currency)} · Aportes líq.: ${periodSummary.netContributionsInPeriod >= -1e-6 ? '+' : ''}${formatMoney(periodSummary.netContributionsInPeriod, currency)}`}
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '0.95rem 1.1rem' }}>
+            <div className="text-xs text-secondary font-mono uppercase">
+              {includeDividends ? `Retorno Total (${activePeriodLabel})` : `Valorização (${activePeriodLabel})`}
+            </div>
+            <div
+              data-testid="overview-period-return-money"
+              className={`text-xl font-extrabold font-mono mt-xs ${periodSummary.periodReturnMoney >= -1e-6 ? 'text-success' : 'text-danger'}`}
+            >
+              {periodSummary.periodReturnMoney >= -1e-6 ? '+' : ''}{formatMoney(periodSummary.periodReturnMoney, currency)}
+            </div>
+            <div data-testid="overview-period-return-pct" className="text-xs text-secondary font-mono mt-xs">
+              {periodSummary.periodReturnPct >= -1e-6 ? '+' : ''}{periodSummary.periodReturnPct.toFixed(2)}% no período ·{' '}
+              {includeDividends
+                ? `Cotações/RF: ${formatMoney(periodSummary.periodCapitalGain, currency)}`
+                : `Sem proventos (${formatMoney(periodSummary.dividendsInPeriod, currency)})`}
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '0.95rem 1.1rem' }}>
+            <div className="text-xs text-secondary font-mono uppercase">Renda Passiva Projetada (12m)</div>
+            <div className="text-xl font-extrabold font-mono mt-xs text-success">
+              {formatMoney(overviewMetrics.forwardMonthlyIncome, currency)}/mês
+            </div>
+            <div className="text-xs text-secondary font-mono mt-xs">
+              {formatMoney(overviewMetrics.forwardAnnualIncome, currency)}/ano · Yield {overviewMetrics.forwardYieldPct.toFixed(2)}% a.a.
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '0.95rem 1.1rem' }}>
+            <div className="text-xs text-secondary font-mono uppercase">
+              Proventos RV ({activePeriodLabel})
+            </div>
+            <div data-testid="overview-period-dividends" className="text-xl font-extrabold font-mono mt-xs text-accent">
+              {formatMoney(periodSummary.dividendsInPeriod, currency)}
+            </div>
+            <div data-testid="overview-period-dividends-sub" className="text-xs text-secondary font-mono mt-xs">
+              {analysisPeriod === 'ALL'
+                ? `Média: ${formatMoney(periodSummary.dividendsInPeriod / periodSummary.periodMonthsApprox, currency)}/mês · CDI ${macroRates.cdiAnnual.toFixed(2)}% · IPCA ${macroRates.ipcaAnnual.toFixed(2)}%`
+                : `Média: ${formatMoney(periodSummary.dividendsInPeriod / periodSummary.periodMonthsApprox, currency)}/mês · Total histórico: ${formatMoney(periodSummary.receivedDividendsAllTime, currency)}`}
+            </div>
+          </div>
+        </div>
+
+        {periodSummary.evolutionSeries.length >= 2 && (
+          <div
+            data-testid="consolidated-overview-chart"
+            style={{
+              background: 'var(--input-bg)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '12px',
+              padding: '0.9rem 1rem 0.5rem',
+              marginBottom: '1.25rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span className="text-xs font-mono uppercase text-secondary">
+                Evolução Patrimonial Consolidada ({activePeriodLabel})
+              </span>
+              <span className="text-xs font-mono text-secondary">
+                {includeDividends ? 'Patrimônio + Proventos no período vs Capital Investido' : 'Patrimônio (Cotações + RF) vs Capital Investido'}
+              </span>
+            </div>
+            <ResponsiveContainer width="100%" height={230}>
+              <AreaChart data={periodSummary.evolutionSeries} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+                <defs>
+                  <linearGradient id="consolidatedPatrimonyGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--accent-color)" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="var(--accent-color)" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--panel-border)" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  stroke="var(--text-secondary)"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  interval="preserveStartEnd"
+                />
+                <YAxis
+                  stroke="var(--text-secondary)"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={formatCompactAxisMoney}
+                  width={54}
+                />
+                <Tooltip content={<ConsolidatedOverviewTooltip currency={currency} includeDividends={includeDividends} />} />
+                <Area
+                  type="monotone"
+                  dataKey="displayValue"
+                  name={includeDividends ? 'Patrimônio + Proventos' : 'Patrimônio Consolidado'}
+                  stroke="var(--accent-color)"
+                  strokeWidth={2}
+                  fill="url(#consolidatedPatrimonyGrad)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="totalInvested"
+                  name="Capital Investido"
+                  stroke="var(--color-success)"
+                  strokeWidth={1.5}
+                  strokeDasharray="5 4"
+                  fill="transparent"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+
+        {/* Barra de Exposição por Indexador Macro */}
+        {macroExposure.length > 0 && (
+          <div>
+            <div className="text-xs font-mono uppercase text-secondary mb-xs">
+              Exposição por Indexador Econômico
+            </div>
+            <div style={{ display: 'flex', height: '10px', borderRadius: '6px', overflow: 'hidden', marginBottom: '0.6rem' }}>
+              {macroExposure.map(item => (
+                <div
+                  key={item.label}
+                  style={{ width: `${item.pct}%`, background: item.color }}
+                  title={`${item.label}: ${item.pct.toFixed(1)}% (${formatMoney(item.value, currency)})`}
+                />
+              ))}
+            </div>
+            <div className="flex-row gap-md flex-wrap">
+              {macroExposure.map(item => (
+                <div key={item.label} className="flex-row items-center gap-xs text-xs font-mono">
+                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color, display: 'inline-block' }} />
+                  <span className="text-secondary">{item.label}:</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{item.pct.toFixed(1)}%</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </AnalysisCard>
+
+      {/* 🔮 SEÇÃO 1: Estimativas da Carteira (Curto, Médio e Longo Prazo) */}
+      <PortfolioProjectionsSection
+        positions={positions}
+        fiPositions={fiPositions}
+        treasuryPositions={treasuryPositions}
+        dividends={dividends}
+        macroRates={macroRates}
+        kpiCurrency={currency}
+      />
+
+      {/* 🎯 SEÇÃO 2: Alocação Estratégica & Rebalanceamento */}
       <StrategicAllocationSection
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}
-        kpiCurrency={kpiCurrency}
+        kpiCurrency={currency}
       />
 
-      {/* 📈 SEÇÃO 2: Comparação com Benchmarks */}
+      {/* 📈 SEÇÃO 3: Comparação com Benchmarks */}
       <PerformanceBenchmarkSection
-        performanceData={performanceData}
+        performanceData={consolidatedPerformance}
+        periodLabel={activePeriodLabel}
       />
 
-      {/* 🌡️ SEÇÃO 3: Termômetro de Risco */}
+      {/* 🌡️ SEÇÃO 4: Termômetro de Risco & Concentração */}
       <RiskConcentrationSection
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}
-        performanceData={performanceData}
-        kpiCurrency={kpiCurrency}
+        performanceData={consolidatedPerformance}
+        kpiCurrency={currency}
       />
 
-      {/* 💰 SEÇÃO 4: Geração de Renda (Proventos) */}
+      {/* 💰 SEÇÃO 5: Geração & Fluxo de Renda Passiva */}
       <PassiveIncomeSection
         positions={positions}
         dividends={dividends}
-        kpiCurrency={kpiCurrency}
+        kpiCurrency={currency}
       />
 
-      {/* 📅 SEÇÃO 5: Calendário de Proventos Diário */}
-      <DividendsCalendarSection
-        dividends={dividends}
-        kpiCurrency={kpiCurrency}
-      />
-
-      {/* 🏛️ SEÇÃO 6: Fundamentos, Valuation e Liquidez */}
+      {/* 🏛️ SEÇÃO 6: Fundamentos e Liquidez */}
       <FundamentalHealthSection
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}
-        kpiCurrency={kpiCurrency}
+        kpiCurrency={currency}
       />
 
       {/* 💸 SEÇÃO 7: Eficiência Tributária */}
@@ -87,10 +566,9 @@ export default function PortfolioAnalysis({
         dividends={dividends}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}
-        kpiCurrency={kpiCurrency}
+        transactions={transactions}
+        kpiCurrency={currency}
       />
     </div>
   );
 }
-
-

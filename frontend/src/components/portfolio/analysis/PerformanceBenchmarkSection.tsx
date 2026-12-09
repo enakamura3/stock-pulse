@@ -3,14 +3,15 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { useThemeOptional } from '@/components/ThemeProvider';
 import { PerformancePoint } from '../types';
 import { BENCHMARK_COLORS } from './constants';
-import { SectionTitle, AnalysisCard } from './sharedComponents';
+import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
 import { BenchmarkPoint } from './types';
 
 interface PerformanceBenchmarkSectionProps {
   performanceData: PerformancePoint[];
+  periodLabel?: string;
 }
 
-export default function PerformanceBenchmarkSection({ performanceData }: PerformanceBenchmarkSectionProps) {
+export default function PerformanceBenchmarkSection({ performanceData, periodLabel }: PerformanceBenchmarkSectionProps) {
   const [showReal, setShowReal] = useState(false);
   const themeContext = useThemeOptional();
   const isLight = themeContext?.theme === 'light';
@@ -21,13 +22,19 @@ export default function PerformanceBenchmarkSection({ performanceData }: Perform
   const benchmarkData = useMemo((): BenchmarkPoint[] => {
     if (!performanceData || performanceData.length === 0) return [];
 
+    const firstMs = performanceData.length > 1 ? Date.parse(performanceData[0].date.split('T')[0]) : 0;
+    const lastMs = performanceData.length > 1 ? Date.parse(performanceData[performanceData.length - 1].date.split('T')[0]) : 0;
+    const isShortSpan = performanceData.length > 1 && (lastMs - firstMs) / 86400000 <= 185;
+
     const step = Math.max(1, Math.floor(performanceData.length / 60));
     const sampled = performanceData.filter((_, i) => i === 0 || i === performanceData.length - 1 || i % step === 0);
 
     return sampled.map((point) => {
       const d = new Date(point.date);
       const utcDate = new Date(d.getTime() + d.getTimezoneOffset() * 60 * 1000);
-      const label = utcDate.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
+      const label = isShortSpan
+        ? utcDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+        : utcDate.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
 
       return {
         label,
@@ -91,9 +98,10 @@ export default function PerformanceBenchmarkSection({ performanceData }: Perform
           emoji="📈"
           title="Comparação com Benchmarks"
           subtitle={
-            showReal
+            (showReal
               ? 'Rentabilidade real acumulada descontando a inflação (IPCA)'
-              : 'Rentabilidade nominal acumulada da carteira vs principais indicadores do mercado'
+              : 'Rentabilidade nominal acumulada da carteira vs principais indicadores do mercado') +
+            (periodLabel ? ` · Janela: ${periodLabel}` : '')
           }
         />
         {benchmarkData.length > 0 && (
@@ -119,6 +127,31 @@ export default function PerformanceBenchmarkSection({ performanceData }: Perform
 
       {benchmarkData.length > 0 ? (
         <>
+          {(() => {
+            const latest = chartData[chartData.length - 1];
+            const pctOfCdi = latest.cdi > 1e-6 ? (latest.portfolio / latest.cdi) * 100 : null;
+            const alphaIbov = Number((latest.portfolio - latest.ibov).toFixed(2));
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                <StatPill
+                  label="Retorno no Período"
+                  value={`${latest.portfolio >= 0 ? '+' : ''}${latest.portfolio.toFixed(2)}%`}
+                  color={latest.portfolio >= 0 ? 'var(--color-success)' : 'var(--color-danger)'}
+                />
+                <StatPill
+                  label="Equivalente ao CDI"
+                  value={pctOfCdi !== null ? `${pctOfCdi.toFixed(1)}% do CDI` : '—'}
+                  color="var(--color-warning)"
+                />
+                <StatPill
+                  label="Alpha vs Ibovespa"
+                  value={`${alphaIbov >= 0 ? '+' : ''}${alphaIbov.toFixed(2)} pp`}
+                  color={alphaIbov >= 0 ? 'var(--color-success)' : 'var(--color-danger)'}
+                />
+              </div>
+            );
+          })()}
+
           <ResponsiveContainer width="100%" height={340}>
             <LineChart data={chartData} margin={{ top: 10, right: 15, left: 5, bottom: 20 }}>
               <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />

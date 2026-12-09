@@ -1,6 +1,14 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
-import PortfolioAnalysis from '../PortfolioAnalysis';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import PortfolioAnalysis, {
+  ConsolidatedOverviewTooltip,
+  formatCompactAxisMoney,
+} from '../PortfolioAnalysis';
+import { apiFetch } from '@/lib/api';
+
+vi.mock('@/lib/api', () => ({
+  apiFetch: vi.fn(),
+}));
 
 // Mock Recharts so we don't have issues with SVG rendering in jsdom
 vi.mock('recharts', async () => {
@@ -14,10 +22,26 @@ vi.mock('recharts', async () => {
     Line: () => <div />,
     BarChart: () => <div data-testid="bar-chart" />,
     Bar: () => <div />,
+    XAxis: () => <div />,
+    YAxis: ({ tickFormatter }: any) => (
+      <div data-testid="yaxis-mock">{tickFormatter ? tickFormatter(1500) : ''}</div>
+    ),
+    CartesianGrid: () => <div />,
+    Tooltip: () => <div />,
+    AreaChart: ({ children, data }: any) => (
+      <div data-testid="area-chart" data-points={JSON.stringify(data || [])}>
+        {children}
+      </div>
+    ),
+    Area: ({ dataKey }: any) => <div data-testid={`area-${dataKey}`} />,
   };
 });
 
 describe('PortfolioAnalysis', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('renders without crashing when empty', () => {
     render(
       <PortfolioAnalysis
@@ -31,111 +55,312 @@ describe('PortfolioAnalysis', () => {
     expect(screen.getByText(/Adicione ativos à carteira para visualizar a análise completa/i)).toBeInTheDocument();
   });
 
-  it('renders correctly with some data', () => {
+  it('formats compact axis labels and renders consolidated evolution tooltip branches', () => {
+    expect(formatCompactAxisMoney(500)).toBe('500');
+    expect(formatCompactAxisMoney(15000)).toBe('15k');
+    expect(formatCompactAxisMoney(2500000)).toBe('2.5M');
+
+    const { container, rerender } = render(
+      <ConsolidatedOverviewTooltip active={false} payload={[]} currency="BRL" includeDividends={true} />
+    );
+    expect(container.firstChild).toBeNull();
+
+    rerender(
+      <ConsolidatedOverviewTooltip
+        active={true}
+        currency="BRL"
+        includeDividends={true}
+        payload={[
+          {
+            payload: {
+              date: '2026-12-08',
+              label: '08/12',
+              fullDateLabel: '08/12/2026',
+              value: 11000,
+              displayValue: 11250,
+              totalInvested: 10000,
+              returnPct: 12.5,
+              cumulativeDividends: 250,
+            },
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText('08/12/2026')).toBeInTheDocument();
+    expect(screen.getByText('Patrimônio + Proventos:')).toBeInTheDocument();
+    expect(screen.getByText('Proventos acumulados:')).toBeInTheDocument();
+
+    rerender(
+      <ConsolidatedOverviewTooltip
+        active={true}
+        currency="BRL"
+        includeDividends={false}
+        payload={[
+          {
+            payload: {
+              date: '2026-12-08',
+              label: '08/12',
+              fullDateLabel: '08/12/2026',
+              value: 9000,
+              displayValue: 9000,
+              totalInvested: 10000,
+              returnPct: -10,
+              cumulativeDividends: 0,
+            },
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText('Patrimônio Consolidado:')).toBeInTheDocument();
+    expect(screen.getByText(/-10\.00%/)).toBeInTheDocument();
+  });
+
+  it('updates KPIs, date window badge and consolidated chart dynamically across periods and dividend toggle', async () => {
     const mockPositions = [
       {
-        asset_id: 1,
+        asset_id: '1',
         ticker: 'PETR4',
         type: 'STOCK_BR',
         quantity: 100,
         average_price: 20,
         total_cost: 2000,
-        current_price: 25,
-        current_value: 2500,
-        return_percent: 25,
+        current_price: 30,
+        current_value: 3000,
+        return_percent: 50,
         dividend_yield: 10,
         pe: 5,
-        pvp: 1.2
-      }
+        pvp: 1.2,
+      },
     ];
 
     const mockFiPositions = [
       {
-        id: 1,
-        asset_id: 2,
-        ticker: 'CDB Banco X',
-        type: 'CDB',
-        index_type: 'CDI',
-        invested_amount: 1000,
-        net_value: 1100,
+        id: 'fi-1',
+        asset: { id: 'fi-1', portfolio_id: 'p1', institution: 'Banco A', type: 'CDB', debt_type: 'POS', indexer: 'CDI', rate: 110, maturity_date: '2027-01-01' },
+        total_invested: 1000,
+        gross_value: 1200,
+        net_value: 1150,
         days_to_maturity: 365,
-        current_rate: 110,
-        mature_date: '2027-01-01'
-      }
+      },
     ];
 
     const mockDividends = [
       {
-        asset_id: 1,
+        asset_id: '1',
         ticker: 'PETR4',
         type: 'DIVIDEND',
-        cum_date: '2023-01-01',
-        payment_date: '2023-01-15',
+        cum_date: '2024-02-01',
+        payment_date: '2024-02-15',
         gross_amount: 100,
         net_amount: 100,
-        quantity: 100
-      }
+        quantity: 100,
+      },
+      {
+        asset_id: '1',
+        ticker: 'PETR4',
+        type: 'DIVIDEND',
+        cum_date: '2026-03-01',
+        payment_date: '2026-03-15',
+        gross_amount: 200,
+        net_amount: 200,
+        quantity: 100,
+      },
+      {
+        asset_id: '1',
+        ticker: 'PETR4',
+        type: 'DIVIDEND',
+        cum_date: '2026-11-01',
+        payment_date: '2026-11-15',
+        gross_amount: 50,
+        net_amount: 50,
+        quantity: 100,
+      },
+      {
+        asset_id: '1',
+        ticker: 'PETR4',
+        type: 'DIVIDEND',
+        cum_date: '2099-01-01',
+        payment_date: '2099-01-15',
+        gross_amount: 500,
+        net_amount: 500,
+        quantity: 100,
+      },
+      {
+        asset_id: 'fi-1',
+        ticker: 'CDB',
+        type: 'YIELD',
+        cum_date: '2026-02-01',
+        payment_date: '2026-02-28',
+        gross_amount: 20,
+        net_amount: 20,
+        is_accrued: true,
+      },
     ];
 
     const mockPerformance = [
-      { date: '2023-01-01', total_invested: 3000, value: 3000 },
-      { date: '2023-02-01', total_invested: 3000, value: 3600 }
+      { date: '2024-01-01', total_invested: 2000, value: 2000, return_pct: 0 },
+      { date: '2025-12-01', total_invested: 2000, value: 2400, return_pct: 20 },
+      { date: '2026-03-15', total_invested: 2000, value: 2600, return_pct: 30 },
+      { date: '2026-06-15', total_invested: 2000, value: 2700, return_pct: 35 },
+      { date: '2026-11-15', total_invested: 2000, value: 2900, return_pct: 45 },
+      { date: '2026-12-08', total_invested: 2000, value: 3000, return_pct: 50 },
     ];
 
-    expect(() => {
-      render(
-        <PortfolioAnalysis
-          positions={mockPositions as any}
-          dividends={mockDividends as any}
-          fiPositions={mockFiPositions as any}
-          performanceData={mockPerformance as any}
-          kpiCurrency="BRL"
-        />
-      );
-    }).not.toThrow();
-
-    // Verify some elements are rendered
-    expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
-  });
-
-  it('renders correctly with treasury positions data', () => {
-    const mockTreasuryPositions = [
-      {
-        transaction_id: 't1',
-        asset_id: 'a1',
-        ticker: 'TESOURO SELIC 2029',
-        treasury_type: 'SELIC',
-        maturity_date: '2029-03-01',
-        has_coupons: false,
-        start_date: '2024-01-01',
-        quantity: 1.5,
-        unit_price: 14000.0,
-        contracted_rate: 0.15,
-        total_invested: 21000.0,
-        gross_value: 22000.0,
-        net_value: 21800.0,
-        is_matured: false,
-        days_to_maturity: 1000,
-        taxes_calculated: 200.0,
-        b3_fee: 10.0,
-        ir_tax: 190.0,
-        iof_tax: 0.0,
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (url.includes('/p2/')) {
+        return Promise.reject(new Error('network error'));
       }
-    ];
+      if (url.includes('/fixed-income/performance')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([
+            { date: '2024-01-01', value: 1000, total_invested: 1000 },
+            { date: '2026-12-08', value: 1150, total_invested: 1000 },
+          ]),
+        });
+      }
+      if (url.includes('/treasury/performance')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([{ date: '2026-03-15', value: 0, total_invested: 0 }]),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(mockPerformance),
+      });
+    });
 
-    render(
+    const { rerender } = render(
       <PortfolioAnalysis
-        positions={[]}
-        dividends={[]}
-        fiPositions={[]}
-        treasuryPositions={mockTreasuryPositions as any}
-        performanceData={[]}
+        portfolioId="p1"
+        positions={mockPositions as any}
+        dividends={mockDividends as any}
+        fiPositions={mockFiPositions as any}
+        performanceData={mockPerformance as any}
         kpiCurrency="BRL"
       />
     );
 
-    // Verify some elements related to treasury positions or allocation/liquidity are rendered
+    expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
+    expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
     expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
-    expect(screen.getByText(/Liquidez da Renda Fixa/i)).toBeInTheDocument();
+    expect(screen.getByText(/Exposição por Indexador Econômico/i)).toBeInTheDocument();
+    expect(screen.getByTestId('consolidated-overview-chart')).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/performance?period=ALL', { cache: 'no-store' });
+    });
+
+    // All-time dividends = 100 + 200 + 50 = R$ 350,00
+    expect(screen.getByTestId('overview-period-dividends')).toHaveTextContent('350,00');
+    const allReturnText = screen.getByTestId('overview-period-return-money').textContent;
+
+    // Switch to 6M -> dividends drop to R$ 50,00 and date range changes
+    fireEvent.click(screen.getByRole('button', { name: '6M' }));
+    expect(screen.getByText('Retorno Total (6M)')).toBeInTheDocument();
+    expect(screen.getByText('Proventos RV (6M)')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-period-dividends')).toHaveTextContent('50,00');
+    expect(screen.getByTestId('overview-period-return-money').textContent).not.toBe(allReturnText);
+    expect(screen.getByTestId('overview-total-sub')).toHaveTextContent(/Início \(6M\):/);
+    expect(screen.getByTestId('consolidated-period-range')).toHaveTextContent('15/06/2026 → 08/12/2026');
+
+    // Switch to 1M and YTD and 2A and 3M and 1A
+    fireEvent.click(screen.getByRole('button', { name: '1A' }));
+    expect(screen.getByTestId('overview-period-dividends')).toHaveTextContent('250,00');
+
+    fireEvent.click(screen.getByRole('button', { name: '1M' }));
+    expect(screen.getByText('Retorno Total (1M)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '3M' }));
+    expect(screen.getByText('Retorno Total (3M)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '2A' }));
+    expect(screen.getByText('Retorno Total (2A)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'YTD' }));
+    expect(screen.getByText('Retorno Total (YTD)')).toBeInTheDocument();
+
+    // Toggle dividend exclusion -> switches title & subtext
+    const divReturnMoney = screen.getByTestId('overview-period-return-money').textContent;
+    fireEvent.click(screen.getByRole('button', { name: /Retorno Total \(c\/ Proventos\)/i }));
+    expect(screen.getByRole('button', { name: /Apenas Cotações/i })).toBeInTheDocument();
+    expect(screen.getByText('Valorização (YTD)')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-period-return-pct')).toHaveTextContent(/Sem proventos/);
+    expect(screen.getByTestId('overview-period-return-money').textContent).not.toBe(divReturnMoney);
+
+    // Switching portfolio clears old fetched state and fetches p2
+    rerender(
+      <PortfolioAnalysis
+        portfolioId="p2"
+        positions={mockPositions as any}
+        dividends={mockDividends as any}
+        fiPositions={[]}
+        performanceData={mockPerformance as any}
+        kpiCurrency="BRL"
+      />
+    );
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/portfolios/p2/performance?period=ALL', { cache: 'no-store' });
+    });
+  });
+
+  it('shows truncated-history badge for young portfolios, handles negative returns and treasury fallback', () => {
+    const youngPositions = [
+      {
+        asset_id: '1',
+        ticker: 'VALE3',
+        type: 'STOCK_BR',
+        quantity: 100,
+        average_price: 60,
+        total_cost: 6000,
+        current_price: 50,
+        current_value: 5000,
+        return_percent: -16.67,
+        dividend_yield: 6,
+      },
+    ];
+    const youngPerformance = [
+      { date: '2026-10-15', total_invested: 6000, value: 6000, return_pct: 0 },
+      { date: '2026-12-08', total_invested: 6000, value: 5000, return_pct: -16.67 },
+    ];
+
+    render(
+      <PortfolioAnalysis
+        positions={youngPositions as any}
+        dividends={[]}
+        fiPositions={[]}
+        treasuryPositions={[
+          {
+            transaction_id: 't1',
+            asset_id: 'a1',
+            ticker: 'TESOURO SELIC 2029',
+            treasury_type: 'SELIC',
+            maturity_date: '2029-03-01',
+            has_coupons: false,
+            start_date: '2024-01-01',
+            quantity: 1,
+            unit_price: 1000,
+            contracted_rate: 0.15,
+            total_invested: 1000,
+            gross_value: 1000,
+            net_value: 1000,
+            is_matured: false,
+            days_to_maturity: 1000,
+            taxes_calculated: 0,
+            b3_fee: 0,
+            ir_tax: 0,
+            iof_tax: 0,
+          },
+        ] as any}
+        performanceData={youngPerformance as any}
+        kpiCurrency=""
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '1A' }));
+    expect(screen.getByTestId('consolidated-period-range')).toHaveTextContent(/Desde o início da carteira/);
+    expect(screen.getByTestId('overview-period-return-money')).toHaveClass('text-danger');
+    expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
   });
 });

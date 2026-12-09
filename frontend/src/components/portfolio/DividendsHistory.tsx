@@ -3,6 +3,7 @@ import { CalculatedDividend } from './types';
 import { getAssetCategory, getDividendAssetCategory, formatMoney } from './helpers';
 import dynamic from 'next/dynamic';
 import AnnualSummary from './AnnualSummary';
+import DividendsCalendarSection from './analysis/DividendsCalendarSection';
 
 const DividendsMatrix = dynamic(() => import('./DividendsMatrix'), { ssr: false });
 
@@ -18,6 +19,35 @@ interface DividendsHistoryProps {
   setFilterDivMonth: (m: string) => void;
   availableYears: string[];
   isLoadingDividends: boolean;
+}
+
+function consolidateTreasuryDividends(list: CalculatedDividend[]): CalculatedDividend[] {
+  const map = new Map<string, CalculatedDividend>();
+  const others: CalculatedDividend[] = [];
+
+  list.forEach(div => {
+    if (div.asset_type === 'TESOURO') {
+      const dateStr = (div.payment_date && !div.payment_date.startsWith('0001')) ? div.payment_date : div.cum_date;
+      const yearMonth = dateStr ? dateStr.substring(0, 7) : 'unknown'; // ex: '2026-03'
+      const key = `${div.ticker}-${yearMonth}`;
+      if (map.has(key)) {
+        const existing = map.get(key)!;
+        existing.gross_amount += (Number(div.gross_amount) || 0);
+        existing.net_amount += (Number(div.net_amount) || 0);
+        if (div.payment_date && new Date(div.payment_date) > new Date(existing.payment_date)) {
+          existing.payment_date = div.payment_date;
+        }
+        if (div.cum_date && new Date(div.cum_date) > new Date(existing.cum_date)) {
+          existing.cum_date = div.cum_date;
+        }
+      } else {
+        map.set(key, { ...div });
+      }
+    } else {
+      others.push(div);
+    }
+  });
+  return [...others, ...Array.from(map.values())];
 }
 
 export default function DividendsHistory({
@@ -46,6 +76,7 @@ export default function DividendsHistory({
 
   const [sortField, setSortField] = useState<SortField>('payment_date');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -56,34 +87,12 @@ export default function DividendsHistory({
     }
   };
 
-  const consolidatedDividends = useMemo(() => {
-    const map = new Map<string, CalculatedDividend>();
-    const others: CalculatedDividend[] = [];
-    
-    dividends.forEach(div => {
-      if (div.asset_type === 'TESOURO') {
-        const dateStr = (div.payment_date && !div.payment_date.startsWith('0001')) ? div.payment_date : div.cum_date;
-        const yearMonth = dateStr ? dateStr.substring(0, 7) : 'unknown'; // ex: '2026-03'
-        const key = `${div.ticker}-${yearMonth}`;
-        if (map.has(key)) {
-          const existing = map.get(key)!;
-          existing.gross_amount += (Number(div.gross_amount) || 0);
-          existing.net_amount += (Number(div.net_amount) || 0);
-          if (div.payment_date && new Date(div.payment_date) > new Date(existing.payment_date)) {
-             existing.payment_date = div.payment_date;
-          }
-          if (div.cum_date && new Date(div.cum_date) > new Date(existing.cum_date)) {
-             existing.cum_date = div.cum_date;
-          }
-        } else {
-          map.set(key, { ...div });
-        }
-      } else {
-        others.push(div);
-      }
-    });
-    return [...others, ...Array.from(map.values())];
-  }, [dividends]);
+  const consolidatedDividends = useMemo(() => consolidateTreasuryDividends(dividends), [dividends]);
+  const calendarDividends = useMemo(
+    () => consolidateTreasuryDividends(allDividends.length > 0 ? allDividends : dividends),
+    [allDividends, dividends]
+  );
+  const hasAnyDividends = dividends.length > 0 || allDividends.length > 0;
 
   const sortedDividends = useMemo(() => {
     return [...consolidatedDividends].sort((a, b) => {
@@ -210,11 +219,55 @@ export default function DividendsHistory({
       <div className="card">
         <div className="flex-row justify-between items-center mb-lg flex-wrap gap-md">
           <h3 className="card-title">🧾 Detalhamento e Lançamentos</h3>
+          {!isLoadingDividends && hasAnyDividends && (
+            <div
+              className="flex-row gap-xs"
+              style={{
+                background: 'var(--input-bg)',
+                padding: '0.2rem',
+                borderRadius: '8px',
+                border: '1px solid var(--panel-border)',
+              }}
+            >
+              <button
+                type="button"
+                data-testid="dividends-view-list"
+                onClick={() => setViewMode('list')}
+                className="font-mono text-xs font-bold"
+                style={{
+                  padding: '0.3rem 0.75rem',
+                  borderRadius: '6px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: viewMode === 'list' ? 'var(--accent-gradient)' : 'transparent',
+                  color: viewMode === 'list' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+                }}
+              >
+                📋 Lista
+              </button>
+              <button
+                type="button"
+                data-testid="dividends-view-calendar"
+                onClick={() => setViewMode('calendar')}
+                className="font-mono text-xs font-bold"
+                style={{
+                  padding: '0.3rem 0.75rem',
+                  borderRadius: '6px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: viewMode === 'calendar' ? 'var(--accent-gradient)' : 'transparent',
+                  color: viewMode === 'calendar' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+                }}
+              >
+                📅 Calendário
+              </button>
+            </div>
+          )}
         </div>
 
         {isLoadingDividends ? (
           <div className="text-center text-secondary p-xl">Carregando proventos...</div>
-        ) : dividends.length > 0 ? (
+        ) : (viewMode === 'calendar' && hasAnyDividends) || dividends.length > 0 ? (
           <>
             {/* Main KPIs */}
             <div className="flex-row gap-md mb-md flex-wrap">
@@ -243,8 +296,20 @@ export default function DividendsHistory({
               </div>
             </div>
 
-            {/* Table */}
-            <div className="table-container mt-lg" style={{ border: '1px solid var(--panel-border)', borderRadius: '12px', overflow: 'hidden' }}>
+            {viewMode === 'calendar' ? (
+              <DividendsCalendarSection
+                embedded
+                dividends={calendarDividends}
+                kpiCurrency="BRL"
+                activeYear={filterDivYear}
+                activeMonth={filterDivMonth}
+                onMonthChange={(y, m) => {
+                  setFilterDivYear(y);
+                  setFilterDivMonth(m);
+                }}
+              />
+            ) : (
+              <div className="table-container mt-lg" style={{ border: '1px solid var(--panel-border)', borderRadius: '12px', overflow: 'hidden' }}>
               <style>{`
                 .dividends-table th { padding: 0.75rem 1rem !important; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); background: rgba(255,255,255,0.02); cursor: pointer; user-select: none; transition: background 0.2s, color 0.2s; }
                 .dividends-table th:hover { background: rgba(255,255,255,0.06); color: var(--text-primary); }
@@ -324,6 +389,7 @@ export default function DividendsHistory({
                 </tbody>
               </table>
             </div>
+            )}
           </>
         ) : (
           <div className="text-center text-secondary p-xl">

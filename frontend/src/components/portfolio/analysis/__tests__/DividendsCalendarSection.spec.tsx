@@ -119,4 +119,88 @@ describe('DividendsCalendarSection', () => {
 
     expect(screen.getByText(/Nenhum provento registrado ou previsto para o mês/)).toBeInTheDocument();
   });
+
+  it('supports embedded mode with compact toolbar and bidirectional year/month synchronization', () => {
+    const onMonthChange = vi.fn();
+    const multiYearDividends = [
+      {
+        asset_id: '1',
+        ticker: 'PETR4',
+        type: 'Dividendo',
+        payment_date: '2026-06-10T00:00:00Z',
+        net_amount: 150,
+      },
+      {
+        asset_id: '2',
+        ticker: 'VALE3',
+        type: 'JCP',
+        payment_date: '2025-11-18T00:00:00Z',
+        net_amount: 200,
+      },
+    ];
+
+    const { rerender } = render(
+      <DividendsCalendarSection
+        embedded
+        dividends={multiYearDividends as any}
+        kpiCurrency="BRL"
+        activeYear="2026"
+        activeMonth="06"
+        onMonthChange={onMonthChange}
+      />
+    );
+
+    // Embedded mode omits standalone card title & duplicate KPI StatPills
+    expect(screen.getByTestId('calendar-embedded-toolbar')).toBeInTheDocument();
+    expect(screen.queryByText(/Calendário de Proventos Diário/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Total do Mês')).not.toBeInTheDocument();
+    expect(screen.getByText('Junho 2026')).toBeInTheDocument();
+
+    // Navigation callbacks emit (year, month)
+    fireEvent.click(screen.getByTitle('Próximo mês'));
+    expect(onMonthChange).toHaveBeenCalledWith('2026', '07');
+    fireEvent.click(screen.getByTitle('Mês anterior'));
+    expect(onMonthChange).toHaveBeenCalledWith('2026', '05');
+    fireEvent.click(screen.getByText('Hoje'));
+    expect(onMonthChange).toHaveBeenCalledWith('2026', '06');
+
+    // Active year only ('Todos') with currentDate already in same year uses currentDate month
+    rerender(
+      <DividendsCalendarSection
+        embedded
+        dividends={multiYearDividends as any}
+        kpiCurrency="BRL"
+        activeYear="2026"
+        activeMonth="Todos"
+        onMonthChange={onMonthChange}
+      />
+    );
+    expect(screen.getByText('Junho 2026')).toBeInTheDocument();
+
+    // Active year only ('Todos') for another year jumps to latest month with events
+    rerender(
+      <DividendsCalendarSection
+        embedded
+        dividends={multiYearDividends as any}
+        kpiCurrency="BRL"
+        activeYear="2025"
+        activeMonth="Todos"
+        onMonthChange={onMonthChange}
+      />
+    );
+    expect(screen.getByText('Novembro 2025')).toBeInTheDocument();
+
+    // Active year without any events falls back to Janeiro
+    rerender(
+      <DividendsCalendarSection
+        embedded
+        dividends={multiYearDividends as any}
+        kpiCurrency="BRL"
+        activeYear="2024"
+        activeMonth="Todos"
+        onMonthChange={onMonthChange}
+      />
+    );
+    expect(screen.getByText('Janeiro 2024')).toBeInTheDocument();
+  });
 });

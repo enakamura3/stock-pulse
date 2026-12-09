@@ -11,6 +11,7 @@ import {
   formatQuantity,
   calculateDailyFixedIncomeRate,
   calculateEstimatedDailyGain,
+  inferMacroRatesFromPerformance,
   exportDailyReportCSV,
   DEFAULT_ANNUAL_CDI,
   DEFAULT_ANNUAL_SELIC,
@@ -155,16 +156,22 @@ describe('Portfolio Helpers', () => {
       expect(dailyRate).toBeCloseTo(0.043, 2);
     });
 
-    it('calculates daily rate for SELIC treasury correctly', () => {
+    it('calculates daily rate for SELIC treasury correctly (full and spread)', () => {
       const dailyRate = calculateDailyFixedIncomeRate('SELIC', 100.0, 10.50);
       expect(dailyRate).toBeGreaterThan(0);
       expect(dailyRate).toBeCloseTo(0.0397, 2);
+
+      const spreadRate = calculateDailyFixedIncomeRate('SELIC', 0.15, 10.50);
+      expect(spreadRate).toBeGreaterThan(dailyRate);
     });
 
-    it('calculates daily rate for IPCA / HIBRIDO correctly', () => {
+    it('calculates daily rate for IPCA / IPCA+ / HIBRIDO with and without IPCA benchmark', () => {
       const dailyRate = calculateDailyFixedIncomeRate('IPCA', 6.0);
       expect(dailyRate).toBeGreaterThan(0);
       expect(dailyRate).toBeCloseTo(0.023, 2);
+
+      const fisherRate = calculateDailyFixedIncomeRate('IPCA+', 6.0, 10.75, 4.50);
+      expect(fisherRate).toBeGreaterThan(dailyRate);
     });
 
     it('handles default indexer and negative effective rates', () => {
@@ -187,6 +194,113 @@ describe('Portfolio Helpers', () => {
 
       expect(calculateEstimatedDailyGain(0, 0.045)).toBe(0);
       expect(calculateEstimatedDailyGain(10000, 0)).toBe(0);
+    });
+  });
+
+  describe('inferMacroRatesFromPerformance', () => {
+    it('returns safe defaults when performance history is missing or too short', () => {
+      expect(inferMacroRatesFromPerformance(undefined)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
+
+      const shortPoints = Array.from({ length: 5 }, (_, i) => ({
+        date: `2026-01-0${i + 1}`,
+        value: 1000,
+        total_invested: 1000,
+        cdi_return_pct: i * 0.04,
+      }));
+      expect(inferMacroRatesFromPerformance(shortPoints)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
+
+      // >= 10 points but < 15 days span
+      const narrowSpan = Array.from({ length: 10 }, (_, i) => ({
+        date: `2026-01-${String(i + 1).padStart(2, '0')}`,
+        value: 1000,
+        total_invested: 1000,
+        cdi_return_pct: i * 0.04,
+        ipca_return_pct: i * 0.015,
+      }));
+      expect(inferMacroRatesFromPerformance(narrowSpan)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
+    });
+
+    it('infers annualized CDI, Selic and IPCA from a valid window and handles invalid edge points', () => {
+      const validWindow = Array.from({ length: 12 }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 0, 1 + i * 5)).toISOString().split('T')[0],
+        value: 1000,
+        total_invested: 1000,
+        cdi_return_pct: i * 0.15,
+        ipca_return_pct: i * 0.06,
+      }));
+      const inferred = inferMacroRatesFromPerformance(validWindow);
+      expect(inferred.cdiAnnual).toBeGreaterThan(10);
+      expect(inferred.cdiAnnual).toBeLessThan(15);
+      expect(inferred.selicAnnual).toBeCloseTo(inferred.cdiAnnual + 0.10, 2);
+      expect(inferred.ipcaAnnual).toBeGreaterThan(3);
+      expect(inferred.ipcaAnnual).toBeLessThan(7);
+
+      // Invalid dates & non-positive start factor & zero rates fallback safely
+      const invalidWindow = [
+        { date: 'invalid-date', value: 1000, total_invested: 1000, cdi_return_pct: 1, ipca_return_pct: 1 },
+        ...Array.from({ length: 9 }, () => ({
+          date: '2026-03-01',
+          value: 1000,
+          total_invested: 1000,
+          cdi_return_pct: 1,
+          ipca_return_pct: 1,
+        })),
+      ];
+      expect(inferMacroRatesFromPerformance(invalidWindow)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
+
+      const badFactorWindow = Array.from({ length: 10 }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 0, 1 + i * 5)).toISOString().split('T')[0],
+        value: 1000,
+        total_invested: 1000,
+        cdi_return_pct: i === 0 ? -100 : 10,
+        ipca_return_pct: 0,
+      }));
+      expect(inferMacroRatesFromPerformance(badFactorWindow)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
+
+      // Missing benchmark fields (< 2 valid points) and > maxAnnual clamping
+      const missingBench = Array.from({ length: 10 }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 0, 1 + i * 5)).toISOString().split('T')[0],
+        value: 1000,
+        total_invested: 1000,
+      }));
+      expect(inferMacroRatesFromPerformance(missingBench)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
+
+      const extremeBench = Array.from({ length: 10 }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 0, 1 + i * 5)).toISOString().split('T')[0],
+        value: 1000,
+        total_invested: 1000,
+        cdi_return_pct: i * 5,
+        ipca_return_pct: i * 5,
+      }));
+      expect(inferMacroRatesFromPerformance(extremeBench)).toEqual({
+        cdiAnnual: 10.75,
+        selicAnnual: 10.85,
+        ipcaAnnual: 4.50,
+      });
     });
   });
 
