@@ -222,7 +222,7 @@ func findBestMatch(ev Event, existingEvents []AssetEvent, matchedIDs map[string]
 	var bestMatch *AssetEvent
 	var minDiff float64 = -1
 
-	// 1. Mesmo CumDate e mesmo Type com diferença <= R$ 0,05
+	// 1. Mesmo CumDate e mesmo Type com diferença <= R$ 0,10
 	for i := range existingEvents {
 		existing := &existingEvents[i]
 		if matchedIDs[existing.ID] || !SameCalendarDate(existing.CumDate, ev.Date) {
@@ -232,7 +232,7 @@ func findBestMatch(ev Event, existingEvents []AssetEvent, matchedIDs map[string]
 			continue
 		}
 		diff := math.Abs(existing.GrossAmount - ev.Amount)
-		if diff <= calculator.FuzzyMatchGrossAmountThreshold {
+		if diff <= calculator.FuzzyMatchGrossAmountThreshold+calculator.FinancialEpsilon {
 			if minDiff == -1 || diff < minDiff {
 				minDiff = diff
 				bestMatch = existing
@@ -245,7 +245,7 @@ func findBestMatch(ev Event, existingEvents []AssetEvent, matchedIDs map[string]
 	}
 
 	// 2. Conciliação entre tipo genérico ("Dividendo") e específico ("JCP", etc.)
-	// quando possuem mesma CumDate, mesma PaymentDate e diferença <= R$ 0,05
+	// quando possuem mesma CumDate, mesma PaymentDate e diferença <= R$ 0,10
 	for i := range existingEvents {
 		existing := &existingEvents[i]
 		if matchedIDs[existing.ID] || !SameCalendarDate(existing.CumDate, ev.Date) {
@@ -254,7 +254,7 @@ func findBestMatch(ev Event, existingEvents []AssetEvent, matchedIDs map[string]
 		if (existing.Type == "Dividendo" || ev.Type == "Dividendo") &&
 			SameCalendarDate(existing.PaymentDate, ev.PaymentDate) {
 			diff := math.Abs(existing.GrossAmount - ev.Amount)
-			if diff <= calculator.FuzzyMatchGrossAmountThreshold {
+			if diff <= calculator.FuzzyMatchGrossAmountThreshold+calculator.FinancialEpsilon {
 				if minDiff == -1 || diff < minDiff {
 					minDiff = diff
 					bestMatch = existing
