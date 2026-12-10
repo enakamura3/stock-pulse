@@ -21,10 +21,10 @@ Toda a coleta, normalização, deduplicação, validação e resolução (Fuzzy 
 3. **Validate**: Exige `cum_date` preenchida, `payment_date` preenchida e `amount > 1e-6` (proventos sem `payment_date` são descartados).
 4. **Resolve (Fuzzy Match contra o banco)**:
    - Busca proventos existentes com o mesmo `asset_id` e `cum_date` (e mesmo `type`, ou conciliando `"Dividendo"` genérico com específico quando possuem mesma `payment_date`).
-   - Diferença **≤ R$ 0,05**: considera como o mesmo provento.
+   - Diferença **≤ R$ 0,10**: considera como o mesmo provento.
    - Diferença **< 1e-6**, mesma `payment_date` e mesmo `type`: faz **skip** (não atualiza).
-   - Diferença **≤ 0,05** (ou atualização de `payment_date`/`type`): **atualiza** o registro existente.
-   - Diferença **> 0,05** (ou sem par): **insere** um novo registro.
+   - Diferença **≤ 0,10** (ou atualização de `payment_date`/`type`): **atualiza** o registro existente.
+   - Diferença **> 0,10** (ou sem par): **insere** um novo registro.
    - A leitura em `portfolio/dividend_service.go` e no Frontend (`DividendsHistory.tsx`) **não** deve reexecutar deduplicação de proventos reais.
 
 ## 5. Bot do Telegram: Resolver carteira ativa corretamente

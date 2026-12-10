@@ -7,8 +7,8 @@ const (
 	// BusinessDaysPerYear é a quantidade padrão de dias úteis ao ano (base 252 dias úteis - padrão B3/ANBIMA).
 	BusinessDaysPerYear = 252.0
 
-	// FuzzyMatchGrossAmountThreshold é a tolerância máxima (R$ 0,05) para considerar proventos com pequenas divergências de centavos como idênticos.
-	FuzzyMatchGrossAmountThreshold = 0.05
+	// FuzzyMatchGrossAmountThreshold é a tolerância máxima (R$ 0,10) para considerar proventos com pequenas divergências de centavos ou ajustes cambiais como idênticos.
+	FuzzyMatchGrossAmountThreshold = 0.10
 
 	// USWithholdingTaxRate é a alíquota padrão de imposto retido na fonte nos EUA (30%).
 	USWithholdingTaxRate = 0.30

@@ -123,33 +123,41 @@ func TestPipeline_Functions(t *testing.T) {
 		pay2 := time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)
 		cum3 := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
 		pay3 := time.Date(2026, 4, 25, 0, 0, 0, 0, time.UTC)
+		cum4 := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+		pay4 := time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
 
 		existing := []AssetEvent{
 			{ID: "e1", AssetID: "a1", CumDate: cum1, PaymentDate: pay1, GrossAmount: 1.00, Type: "Dividendo"},
 			{ID: "e2", AssetID: "a1", CumDate: cum2, PaymentDate: pay2, GrossAmount: 1.00, Type: "Dividendo"},
 			{ID: "e3", AssetID: "a1", CumDate: cum2, PaymentDate: pay2, GrossAmount: 0.50, Type: "Dividendo"},
+			{ID: "e4", AssetID: "a1", CumDate: cum3, PaymentDate: pay3, GrossAmount: 1.00, Type: "Dividendo"},
+			{ID: "e5", AssetID: "a1", CumDate: cum4, PaymentDate: pay4, GrossAmount: 1.00, Type: "Dividendo"},
 		}
 
 		incoming := []Event{
 			// 1. Exact match -> Skip
 			{Date: cum1, PaymentDate: pay1, Amount: 1.00, Type: "Dividendo"},
-			// 2. Fuzzy match same type (1.03 vs 1.00, diff 0.03 <= 0.05) -> Update e2
-			{Date: cum2, PaymentDate: pay2, Amount: 1.03, Type: "Dividendo"},
-			// 3. Cross-type match (JCP 0.52 vs Dividendo 0.50, e2 is already matched!) -> Update e3 to JCP
-			{Date: cum2, PaymentDate: pay2, Amount: 0.52, Type: "JCP"},
-			// 4. New event -> Insert
-			{Date: cum3, PaymentDate: pay3, Amount: 2.00, Type: "Dividendo"},
+			// 2. Fuzzy match same type within threshold (1.08 vs 1.00, diff 0.08 <= 0.10) -> Update e2
+			{Date: cum2, PaymentDate: pay2, Amount: 1.08, Type: "Dividendo"},
+			// 3. Cross-type match (JCP 0.59 vs Dividendo 0.50, diff 0.09 <= 0.10, e2 already matched) -> Update e3 to JCP
+			{Date: cum2, PaymentDate: pay2, Amount: 0.59, Type: "JCP"},
+			// 4. Exact boundary match (1.10 vs 1.00, diff 0.10 <= 0.10 + epsilon) -> Update e4
+			{Date: cum3, PaymentDate: pay3, Amount: 1.10, Type: "Dividendo"},
+			// 5. Difference > 0.10 against unmatched e5 (1.25 vs 1.00, diff 0.25 > 0.10) -> Insert
+			{Date: cum4, PaymentDate: pay4, Amount: 1.25, Type: "Dividendo"},
 		}
 
 		plan := Resolve("a1", incoming, existing)
 		assert.Equal(t, 1, plan.Skips)
-		assert.Len(t, plan.Updates, 2)
+		assert.Len(t, plan.Updates, 3)
 		assert.Equal(t, "e2", plan.Updates[0].ID)
-		assert.Equal(t, 1.03, plan.Updates[0].GrossAmount)
+		assert.Equal(t, 1.08, plan.Updates[0].GrossAmount)
 		assert.Equal(t, "e3", plan.Updates[1].ID)
 		assert.Equal(t, "JCP", plan.Updates[1].Type)
+		assert.Equal(t, "e4", plan.Updates[2].ID)
+		assert.Equal(t, 1.10, plan.Updates[2].GrossAmount)
 		assert.Len(t, plan.Inserts, 1)
-		assert.Equal(t, 2.00, plan.Inserts[0].GrossAmount)
+		assert.Equal(t, 1.25, plan.Inserts[0].GrossAmount)
 	})
 }
 
