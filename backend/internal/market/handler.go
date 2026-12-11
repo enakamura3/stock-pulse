@@ -15,6 +15,8 @@ import (
 type MarketService interface {
 	GetQuote(ctx context.Context, ticker string) (*Quote, error)
 	GetQuoteWithCacheStatus(ctx context.Context, ticker string) (*Quote, bool, error)
+	GetTickerHistory(ctx context.Context, ticker, period string) ([]HistoricalPrice, error)
+	GetTickerFundamentals(ctx context.Context, ticker string) (*FundamentalsDTO, error)
 	SearchAssets(ctx context.Context, query string) ([]SearchResult, error)
 	GetBenchmarks(ctx context.Context) (*MarketBenchmarks, error)
 	InvalidateQuoteCache(ctx context.Context, tickers []string) (int64, error)
@@ -40,6 +42,16 @@ func (h *Handler) GetQuote(w http.ResponseWriter, r *http.Request) {
 
 	quote, hit, err := h.service.GetQuoteWithCacheStatus(r.Context(), ticker)
 	if err != nil {
+		normalized := NormalizeB3Ticker(ticker)
+		if normalized != strings.ToUpper(strings.TrimSpace(ticker)) {
+			if quoteSA, hitSA, errSA := h.service.GetQuoteWithCacheStatus(r.Context(), normalized); errSA == nil && quoteSA != nil {
+				quote = quoteSA
+				hit = hitSA
+				err = nil
+			}
+		}
+	}
+	if err != nil {
 		httputils.RespondWithError(w, http.StatusNotFound, err.Error())
 		return
 	}
@@ -51,6 +63,48 @@ func (h *Handler) GetQuote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputils.RespondWithJSON(w, http.StatusOK, quote)
+}
+
+// GetQuoteHistory retorna a série histórica diária de um ticker para exibição em gráfico.
+func (h *Handler) GetQuoteHistory(w http.ResponseWriter, r *http.Request) {
+	ticker := strings.TrimSpace(chi.URLParam(r, "ticker"))
+	if ticker == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Símbolo do ativo (ticker) é obrigatório")
+		return
+	}
+
+	rangeParam := r.URL.Query().Get("range")
+	if rangeParam == "" {
+		rangeParam = r.URL.Query().Get("period")
+	}
+	if rangeParam == "" {
+		rangeParam = "1Y"
+	}
+
+	history, err := h.service.GetTickerHistory(r.Context(), ticker, rangeParam)
+	if err != nil {
+		httputils.RespondWithError(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, history)
+}
+
+// GetQuoteFundamentals retorna os indicadores fundamentalistas e modelos de valuation de um ticker.
+func (h *Handler) GetQuoteFundamentals(w http.ResponseWriter, r *http.Request) {
+	ticker := strings.TrimSpace(chi.URLParam(r, "ticker"))
+	if ticker == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Símbolo do ativo (ticker) é obrigatório")
+		return
+	}
+
+	fundamentals, err := h.service.GetTickerFundamentals(r.Context(), ticker)
+	if err != nil {
+		httputils.RespondWithError(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, fundamentals)
 }
 
 // Search realiza a busca de ativos autocomplete.

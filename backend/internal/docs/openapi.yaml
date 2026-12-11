@@ -324,6 +324,57 @@ paths:
         '404':
           description: Ticker não encontrado
 
+  /quotes/{ticker}/history:
+    get:
+      summary: Obter série histórica de cotações de um ativo
+      tags:
+        - Dados de Mercado
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: ticker
+          in: path
+          required: true
+          schema:
+            type: string
+            example: PETR4.SA
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [1M, 3M, 6M, 1Y, 5Y, MAX]
+            default: 1Y
+      responses:
+        '200':
+          description: Série histórica retornada com sucesso
+        '400':
+          description: Ticker obrigatório
+        '404':
+          description: Série histórica não encontrada
+
+  /quotes/{ticker}/fundamentals:
+    get:
+      summary: Obter indicadores fundamentalistas e valuation de um ativo
+      tags:
+        - Dados de Mercado
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: ticker
+          in: path
+          required: true
+          schema:
+            type: string
+            example: PETR4.SA
+      responses:
+        '200':
+          description: Indicadores fundamentalistas retornados com sucesso
+        '400':
+          description: Ticker obrigatório
+        '404':
+          description: Fundamentos não encontrados
+
   /assets/search:
     get:
       summary: Pesquisa autocomplete de ativos globais
@@ -374,6 +425,46 @@ paths:
           description: Metadados do ativo cadastrado
         '404':
           description: Ativo não encontrado
+
+  /assets/{ticker}/dividends:
+    get:
+      summary: Obter histórico de proventos de mercado de um ativo
+      tags:
+        - Dados de Mercado
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: ticker
+          in: path
+          required: true
+          schema:
+            type: string
+            example: PETR4.SA
+      responses:
+        '200':
+          description: Lista de proventos do ativo
+        '400':
+          description: Ticker obrigatório
+
+  /assets/{ticker}/custody:
+    get:
+      summary: Obter custódia detalhada de um ativo por carteira e consolidada
+      tags:
+        - Portfólios
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: ticker
+          in: path
+          required: true
+          schema:
+            type: string
+            example: PETR4.SA
+      responses:
+        '200':
+          description: Posição, operações e proventos do usuário no ativo por carteira e consolidado
+        '401':
+          description: Não autorizado
 
   /market/benchmarks:
     get:

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Link from 'next/link';
 
 export function SectionTitle({ emoji, title, subtitle }: { emoji: string; title: string; subtitle?: string }) {
   return (
@@ -74,6 +75,7 @@ export function AnalysisCard({ children, style, id }: { children: React.ReactNod
 
 export function AssetRiskDetailRow({
   ticker,
+  href,
   subText,
   valueText,
   valueColor,
@@ -81,6 +83,7 @@ export function AssetRiskDetailRow({
   barColor,
 }: {
   ticker: string;
+  href?: string;
   subText: string;
   valueText: string;
   valueColor?: string;
@@ -91,7 +94,13 @@ export function AssetRiskDetailRow({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', margin: '0.25rem 0' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{ticker}</span>
+          {href ? (
+            <Link href={href} style={{ fontWeight: 700, color: 'var(--accent-color)', textDecoration: 'none' }}>
+              <span>{ticker}</span>
+            </Link>
+          ) : (
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{ticker}</span>
+          )}
           <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginLeft: '0.4rem' }}>{subText}</span>
         </div>
         <span style={{ fontWeight: 600, color: valueColor || 'var(--text-primary)', fontVariantNumeric: 'tabular-nums', fontSize: '0.78rem' }}>

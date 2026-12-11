@@ -12,6 +12,7 @@ import DailyReportTable from './daily-report/DailyReportTable';
 import DailyReportFixedIncome from './daily-report/DailyReportFixedIncome';
 
 export interface DailyReportProps {
+  portfolioId?: string;
   positions: Position[];
   fiPositions?: FixedIncomePosition[];
   treasuryPositions?: TreasuryPosition[];
@@ -26,6 +27,7 @@ export interface DailyReportProps {
 }
 
 export default function DailyReport({
+  portfolioId,
   positions = [],
   fiPositions = [],
   treasuryPositions = [],
@@ -129,6 +131,7 @@ export default function DailyReport({
         upcomingCumDates7d={calculations.upcomingCumDates7d}
         dayOpportunities={calculations.dayOpportunities}
         kpiCurrency={kpiCurrency}
+        portfolioId={portfolioId}
       />
 
       {/* Cards: Maiores Altas e Baixas */}
@@ -138,6 +141,7 @@ export default function DailyReport({
         topRisersByImpact={calculations.topRisersByImpact}
         topFallersByImpact={calculations.topFallersByImpact}
         kpiCurrency={kpiCurrency}
+        portfolioId={portfolioId}
         getAssetTypeBadge={calculations.getAssetTypeBadge}
       />
 
@@ -151,6 +155,7 @@ export default function DailyReport({
         sortDir={calculations.sortDir}
         onSort={calculations.handleSort}
         kpiCurrency={kpiCurrency}
+        portfolioId={portfolioId}
         getAssetTypeBadge={calculations.getAssetTypeBadge}
       />
 

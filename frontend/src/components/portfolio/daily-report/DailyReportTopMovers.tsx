@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import Link from 'next/link';
+import TickerLink from '@/components/ui/TickerLink';
 import { formatMoney, formatPercentage } from '../helpers';
 import { EnrichedPosition, AssetTypeBadge } from './types';
 import { Position } from '../types';
@@ -10,6 +10,7 @@ export interface DailyReportTopMoversProps {
   topRisersByImpact?: EnrichedPosition[];
   topFallersByImpact?: EnrichedPosition[];
   kpiCurrency: string;
+  portfolioId?: string;
   getAssetTypeBadge: (pos: Position) => AssetTypeBadge | null;
 }
 
@@ -19,6 +20,7 @@ export default function DailyReportTopMovers({
   topRisersByImpact,
   topFallersByImpact,
   kpiCurrency,
+  portfolioId,
   getAssetTypeBadge,
 }: DailyReportTopMoversProps) {
   const [sortBy, setSortBy] = useState<'impact' | 'percent'>('impact');
@@ -50,16 +52,14 @@ export default function DailyReportTopMovers({
       >
         <div className="flex-col" style={{ gap: '2px' }}>
           <div className="flex-row items-center gap-sm">
-            <Link
-              href={`/dashboard?ticker=${encodeURIComponent(pos.ticker)}`}
-              aria-label={`Ver ${pos.ticker} no Monitoramento`}
-              title={`Ver ${pos.ticker} no Monitoramento`}
+            <TickerLink
+              ticker={pos.ticker}
+              portfolioId={portfolioId}
+              showArrow
+              ariaLabel={`Ver detalhes de ${pos.ticker}`}
+              title={`Abrir página de detalhes de ${pos.ticker}`}
               className="flex-row items-center gap-xs font-bold text-accent"
-              style={{ textDecoration: 'none', cursor: 'pointer' }}
-            >
-              <span>{pos.ticker}</span>
-              <span className="text-xs text-secondary" style={{ opacity: 0.7 }}>↗</span>
-            </Link>
+            />
             {badge && (
               <span
                 style={{

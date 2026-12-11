@@ -116,7 +116,7 @@ export default function AppSidebar({
   }, [router, toggleCollapsed]);
 
   const isPortfolioPage = pathname === '/dashboard/portfolio';
-  const isDashboardPage = pathname === '/dashboard';
+  const isDashboardPage = pathname === '/dashboard' || Boolean(pathname?.startsWith('/dashboard/assets/'));
   const isAlertsPage = pathname === '/dashboard/alerts';
   const isSettingsPage = pathname === '/dashboard/settings';
 

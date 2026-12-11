@@ -32,6 +32,8 @@ type PortfolioService interface {
 	GetPortfolioPerformance(ctx context.Context, portfolioID, userID, period string, filterTickers []string) ([]PerformancePoint, error)
 	GetPortfolioDividends(ctx context.Context, portfolioID, userID string) ([]CalculatedDividend, error)
 	GetAssetMetadata(ctx context.Context, ticker string) (*AssetMetadata, error)
+	GetAssetDividends(ctx context.Context, ticker string) ([]AssetDividendItem, error)
+	GetTickerCustody(ctx context.Context, userID, ticker string) (*TickerCustodyResponse, error)
 	ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error)
 	UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error
 
@@ -549,6 +551,48 @@ func (h *Handler) GetAssetMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputils.RespondWithJSON(w, http.StatusOK, meta)
+}
+
+// GetAssetDividends retorna o histórico de proventos pagos no mercado para um ticker.
+func (h *Handler) GetAssetDividends(w http.ResponseWriter, r *http.Request) {
+	ticker := strings.TrimSpace(chi.URLParam(r, "ticker"))
+	if ticker == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Ticker é obrigatório")
+		return
+	}
+
+	divs, err := h.service.GetAssetDividends(ctxOrDefault(r), ticker)
+	if err != nil {
+		slog.Error("falha ao buscar proventos do ativo", "ticker", ticker, "error", err)
+		httputils.RespondWithError(w, http.StatusInternalServerError, "Erro ao recuperar proventos do ativo")
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, divs)
+}
+
+// GetTickerCustody retorna a posição consolidada e por carteira do usuário autenticado em um ativo específico.
+func (h *Handler) GetTickerCustody(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(auth.UserIDKey).(string)
+	if !ok || userID == "" {
+		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+		return
+	}
+
+	ticker := strings.TrimSpace(chi.URLParam(r, "ticker"))
+	if ticker == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Ticker é obrigatório")
+		return
+	}
+
+	custody, err := h.service.GetTickerCustody(ctxOrDefault(r), userID, ticker)
+	if err != nil {
+		slog.Error("falha ao recuperar custódia do ativo", "user_id", userID, "ticker", ticker, "error", err)
+		httputils.RespondWithError(w, http.StatusInternalServerError, "Erro ao recuperar custódia do ativo")
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, custody)
 }
 
 // BulkImportTransactions processa um arquivo CSV contendo múltiplas transações.

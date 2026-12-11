@@ -2,15 +2,17 @@ import React, { useState } from 'react';
 import { Position } from './types';
 import { formatMoney, formatUnitPrice, formatPercentage, formatQuantity } from './helpers';
 import { TrendingUpIcon, ReceiptIcon, WalletIcon } from '@/components/ui/icons';
+import TickerLink from '@/components/ui/TickerLink';
 
 interface AssetListProps {
   positions: Position[];
   kpiCurrency: string;
+  portfolioId?: string;
   onImportCsv: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onLaunchOperation: () => void;
 }
 
-export default function AssetList({ positions, kpiCurrency, onImportCsv, onLaunchOperation }: AssetListProps) {
+export default function AssetList({ positions, kpiCurrency, portfolioId, onImportCsv, onLaunchOperation }: AssetListProps) {
   type SortKey = 'ticker' | 'quantity' | 'average_price' | 'current_price' | 'total_cost' | 'current_value' | 'return_percent' | 'graham_value' | 'bazin_value' | 'dividend_yield' | 'pe' | 'pvp';
   type SortDir = 'asc' | 'desc';
 
@@ -114,8 +116,8 @@ export default function AssetList({ positions, kpiCurrency, onImportCsv, onLaunc
                   return (
                     <tr key={pos.asset_id || pos.ticker}>
                       <td className="table-line-num">{String(idx + 1).padStart(2, '0')}</td>
-                      <td title={pos.name} style={{ padding: '0.55rem 0.5rem', whiteSpace: 'nowrap', cursor: 'help' }}>
-                        <span className="font-bold font-mono text-accent">{pos.ticker}</span>
+                      <td title={pos.name} style={{ padding: '0.55rem 0.5rem', whiteSpace: 'nowrap' }}>
+                        <TickerLink ticker={pos.ticker} portfolioId={portfolioId} showArrow />
                       </td>
                       <td className="text-right font-semibold font-mono" style={{ padding: '0.55rem 0.5rem', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatQuantity(pos.quantity)}</td>
                       <td className="text-right font-mono" style={{ padding: '0.55rem 0.5rem', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatUnitPrice(pos.average_price, pos.currency)}</td>
