@@ -3,8 +3,11 @@ import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { formatMoney } from '../helpers';
 import { isFII, isAcaoOuETF } from './constants';
 import { SectionTitle, AnalysisCard } from './sharedComponents';
+import Link from 'next/link';
+import { buildTickerHref } from '@/components/ui/TickerLink';
 
 interface FundamentalHealthSectionProps {
+  portfolioId?: string;
   positions: Position[];
   fiPositions: FixedIncomePosition[];
   treasuryPositions: TreasuryPosition[];
@@ -12,6 +15,7 @@ interface FundamentalHealthSectionProps {
 }
 
 export default function FundamentalHealthSection({
+  portfolioId,
   positions,
   fiPositions,
   treasuryPositions,
@@ -272,9 +276,12 @@ export default function FundamentalHealthSection({
               {safetyMarginSummary.bestDiscount ? (
                 <>
                   Ativos abaixo do teto Graham/Bazin ou P/VP &lt; 1,00.
-                  <span style={{ display: 'block', marginTop: '0.3rem', color: 'var(--color-success)', fontWeight: 600 }}>
-                    🏷️ Maior desconto: {safetyMarginSummary.bestDiscount.ticker} (-{safetyMarginSummary.bestDiscount.discountPct.toFixed(1)}% · {safetyMarginSummary.bestDiscount.basis})
-                  </span>
+                  <Link
+                    href={buildTickerHref(safetyMarginSummary.bestDiscount.ticker, portfolioId)}
+                    style={{ display: 'block', marginTop: '0.3rem', color: 'var(--color-success)', fontWeight: 600, textDecoration: 'underline' }}
+                  >
+                    {`🏷️ Maior desconto: ${safetyMarginSummary.bestDiscount.ticker} (-${safetyMarginSummary.bestDiscount.discountPct.toFixed(1)}% · ${safetyMarginSummary.bestDiscount.basis})`}
+                  </Link>
                 </>
               ) : safetyMarginSummary.evaluatedCount > 0 ? (
                 'Nenhum ativo negociando abaixo do teto Graham/Bazin ou VP no momento.'

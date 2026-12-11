@@ -9,9 +9,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/config"
 	"github.com/redis/go-redis/v9"
 )
+
+const historyCacheTTL = 15 * time.Minute
+
+// FundamentalsDTO representa os indicadores fundamentalistas enriquecidos com múltiplos atuais para exibição por ativo.
+type FundamentalsDTO struct {
+	Ticker        string  `json:"ticker"`
+	EPS           float64 `json:"eps"`
+	BookValue     float64 `json:"book_value"`
+	DividendYield float64 `json:"dividend_yield"`
+	GrahamValue   float64 `json:"graham_value"`
+	BazinValue    float64 `json:"bazin_value"`
+	PE            float64 `json:"pe"`
+	PVP           float64 `json:"pvp"`
+	CurrentPrice  float64 `json:"current_price"`
+	Currency      string  `json:"currency"`
+}
 
 // Service gerencia cotações de ativos agregando cacheamento Redis de alta performance.
 type Service struct {
@@ -301,6 +318,131 @@ func (s *Service) GetHistoricalPrices(ctx context.Context, ticker string, rangeP
 // GetHistoricalPricesBetween busca série histórica delimitada por timestamps Unix do provedor de mercado.
 func (s *Service) GetHistoricalPricesBetween(ctx context.Context, ticker string, period1, period2 int64) ([]HistoricalPrice, error) {
 	return s.provider.GetHistoricalPricesBetween(ctx, ticker, period1, period2)
+}
+
+func mapPeriodToYahooRange(period string) string {
+	switch strings.ToUpper(strings.TrimSpace(period)) {
+	case "1M":
+		return "1mo"
+	case "3M":
+		return "3mo"
+	case "6M":
+		return "6mo"
+	case "1Y", "1A":
+		return "1y"
+	case "5Y", "5A":
+		return "5y"
+	case "MAX", "ALL", "MÁX":
+		return "10y"
+	default:
+		return "1y"
+	}
+}
+
+// GetTickerHistory retorna a série histórica diária de um ticker com cache Redis de 15 minutos e fallback .SA para B3.
+func (s *Service) GetTickerHistory(ctx context.Context, ticker, period string) ([]HistoricalPrice, error) {
+	cleanTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	if cleanTicker == "" {
+		return nil, fmt.Errorf("símbolo do ativo inválido")
+	}
+
+	yahooRange := mapPeriodToYahooRange(period)
+	normalized := NormalizeB3Ticker(cleanTicker)
+
+	if s.rdb != nil {
+		keysToCheck := []string{fmt.Sprintf("history:v1:%s:%s", cleanTicker, yahooRange)}
+		if normalized != cleanTicker {
+			keysToCheck = append(keysToCheck, fmt.Sprintf("history:v1:%s:%s", normalized, yahooRange))
+		}
+		for _, cacheKey := range keysToCheck {
+			if val, err := s.rdb.Get(ctx, cacheKey).Result(); err == nil && val != "" {
+				var cached []HistoricalPrice
+				if err := json.Unmarshal([]byte(val), &cached); err == nil {
+					if cached == nil {
+						return []HistoricalPrice{}, nil
+					}
+					return cached, nil
+				}
+			}
+		}
+	}
+
+	resolvedTicker := cleanTicker
+	prices, err := s.provider.GetHistoricalPrices(ctx, cleanTicker, yahooRange)
+	if err != nil && normalized != cleanTicker {
+		if pricesSA, errSA := s.provider.GetHistoricalPrices(ctx, normalized, yahooRange); errSA == nil {
+			prices = pricesSA
+			err = nil
+			resolvedTicker = normalized
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if prices == nil {
+		prices = []HistoricalPrice{}
+	}
+
+	if s.rdb != nil && len(prices) > 0 {
+		if data, errMarshal := json.Marshal(prices); errMarshal == nil {
+			cacheKey := fmt.Sprintf("history:v1:%s:%s", resolvedTicker, yahooRange)
+			if errSet := s.rdb.Set(ctx, cacheKey, data, historyCacheTTL).Err(); errSet != nil {
+				slog.WarnContext(ctx, "erro ao salvar cache de histórico", slog.String("ticker", resolvedTicker), slog.Any("error", errSet))
+			}
+		}
+	}
+
+	return prices, nil
+}
+
+// GetTickerFundamentals retorna os fundamentos (LPA, VPA, DY, Graham, Bazin) enriquecidos com P/L e P/VP atuais.
+func (s *Service) GetTickerFundamentals(ctx context.Context, ticker string) (*FundamentalsDTO, error) {
+	cleanTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	if cleanTicker == "" {
+		return nil, fmt.Errorf("símbolo do ativo inválido")
+	}
+
+	target := NormalizeB3Ticker(cleanTicker)
+	fund, err := s.GetFundamentals(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+
+	resolvedTicker := fund.Ticker
+	if resolvedTicker == "" {
+		resolvedTicker = target
+	}
+
+	currency := "USD"
+	if strings.HasSuffix(resolvedTicker, ".SA") {
+		currency = "BRL"
+	}
+
+	var currentPrice float64
+	if quote, errQ := s.GetQuote(ctx, target); errQ == nil && quote != nil {
+		currentPrice = quote.Price
+		if quote.Currency != "" {
+			currency = quote.Currency
+		}
+	}
+
+	var pvp, pe float64
+	if currentPrice > calculator.FinancialEpsilon {
+		pvp, pe = calculator.CalculateValuationRatios(currentPrice, fund.BookValue, fund.EPS)
+	}
+
+	return &FundamentalsDTO{
+		Ticker:        resolvedTicker,
+		EPS:           fund.EPS,
+		BookValue:     fund.BookValue,
+		DividendYield: fund.DividendYield,
+		GrahamValue:   fund.GrahamValue,
+		BazinValue:    fund.BazinValue,
+		PE:            pe,
+		PVP:           pvp,
+		CurrentPrice:  currentPrice,
+		Currency:      currency,
+	}, nil
 }
 
 

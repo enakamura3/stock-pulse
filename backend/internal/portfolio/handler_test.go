@@ -102,6 +102,22 @@ func (m *MockPortfolioService) GetAssetMetadata(ctx context.Context, ticker stri
 	return nil, args.Error(1)
 }
 
+func (m *MockPortfolioService) GetAssetDividends(ctx context.Context, ticker string) ([]AssetDividendItem, error) {
+	args := m.Called(ctx, ticker)
+	if args.Get(0) != nil {
+		return args.Get(0).([]AssetDividendItem), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockPortfolioService) GetTickerCustody(ctx context.Context, userID, ticker string) (*TickerCustodyResponse, error) {
+	args := m.Called(ctx, userID, ticker)
+	if args.Get(0) != nil {
+		return args.Get(0).(*TickerCustodyResponse), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func (m *MockPortfolioService) ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error) {
 	args := m.Called(ctx)
 	if args.Get(0) != nil {

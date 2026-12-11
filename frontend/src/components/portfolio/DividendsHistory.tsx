@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { CalculatedDividend } from './types';
-import { getAssetCategory, getDividendAssetCategory, formatMoney } from './helpers';
+import { getDividendAssetCategory, formatMoney, isVariableIncomeDividend } from './helpers';
 import dynamic from 'next/dynamic';
 import AnnualSummary from './AnnualSummary';
 import DividendsCalendarSection from './analysis/DividendsCalendarSection';
+import TickerLink from '@/components/ui/TickerLink';
 
 const DividendsMatrix = dynamic(() => import('./DividendsMatrix'), { ssr: false });
 
@@ -19,6 +20,7 @@ interface DividendsHistoryProps {
   setFilterDivMonth: (m: string) => void;
   availableYears: string[];
   isLoadingDividends: boolean;
+  portfolioId?: string;
 }
 
 function consolidateTreasuryDividends(list: CalculatedDividend[]): CalculatedDividend[] {
@@ -51,7 +53,7 @@ function consolidateTreasuryDividends(list: CalculatedDividend[]): CalculatedDiv
 }
 
 export default function DividendsHistory({
-  dividends, allDividends = [], filterDivYear, setFilterDivYear, filterDivMonth, setFilterDivMonth, availableYears, isLoadingDividends
+  dividends, allDividends = [], filterDivYear, setFilterDivYear, filterDivMonth, setFilterDivMonth, availableYears, isLoadingDividends, portfolioId
 }: DividendsHistoryProps) {
 
   // Função utilitária para checar pagamento
@@ -301,6 +303,7 @@ export default function DividendsHistory({
                 embedded
                 dividends={calendarDividends}
                 kpiCurrency="BRL"
+                portfolioId={portfolioId}
                 activeYear={filterDivYear}
                 activeMonth={filterDivMonth}
                 onMonthChange={(y, m) => {
@@ -347,7 +350,13 @@ export default function DividendsHistory({
                             <span className="badge badge-pill" style={{ backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }}>Pendente</span>
                           )}
                         </td>
-                        <td className="text-center font-bold" style={{ color: 'var(--text-primary)' }}>{div.ticker}</td>
+                        <td className="text-center font-bold" style={{ color: 'var(--text-primary)' }}>
+                          {isVariableIncomeDividend(div) ? (
+                            <TickerLink ticker={div.ticker} portfolioId={portfolioId} showArrow />
+                          ) : (
+                            div.ticker
+                          )}
+                        </td>
                         <td className="text-center text-secondary">
                           {getDividendAssetCategory(div)}
                         </td>

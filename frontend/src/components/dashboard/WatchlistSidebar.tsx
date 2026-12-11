@@ -1,5 +1,7 @@
 import React from 'react';
+import Link from 'next/link';
 import { Watchlist } from './types';
+import { buildTickerHref } from '@/components/ui/TickerLink';
 
 interface WatchlistSidebarProps {
   watchlists: Watchlist[];
@@ -135,9 +137,21 @@ export default function WatchlistSidebar({
                   }}
                 >
                   <div>
-                    <span className="font-mono" style={{ display: 'block', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.85rem' }}>
-                      {item.ticker}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.85rem' }}>
+                        {item.ticker}
+                      </span>
+                      <Link
+                        href={buildTickerHref(item.ticker)}
+                        onClick={(e) => e.stopPropagation()}
+                        title={`Abrir página de ${item.ticker}`}
+                        aria-label={`Abrir página de ${item.ticker}`}
+                        className="font-mono text-accent"
+                        style={{ fontSize: '0.75rem', textDecoration: 'none', lineHeight: 1 }}
+                      >
+                        ↗
+                      </Link>
+                    </div>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.name}
                     </span>

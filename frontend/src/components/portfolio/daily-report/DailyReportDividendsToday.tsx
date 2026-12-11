@@ -1,6 +1,7 @@
 import React from 'react';
+import TickerLink from '@/components/ui/TickerLink';
 import { CalculatedDividend } from '../types';
-import { formatMoney, formatPercentage } from '../helpers';
+import { formatMoney, formatPercentage, isVariableIncomeDividend } from '../helpers';
 import { DayOpportunity } from './types';
 
 export interface DailyReportDividendsTodayProps {
@@ -10,6 +11,7 @@ export interface DailyReportDividendsTodayProps {
   upcomingCumDates7d?: CalculatedDividend[];
   dayOpportunities?: DayOpportunity[];
   kpiCurrency: string;
+  portfolioId?: string;
 }
 
 function formatShortDate(iso?: string): string {
@@ -26,6 +28,7 @@ export default function DailyReportDividendsToday({
   upcomingCumDates7d = [],
   dayOpportunities = [],
   kpiCurrency,
+  portfolioId,
 }: DailyReportDividendsTodayProps) {
   const hasRadar =
     upcomingPayments7d.length > 0 ||
@@ -69,7 +72,13 @@ export default function DailyReportDividendsToday({
                   border: '1px solid var(--panel-border)',
                 }}
               >
-                <span className="font-bold text-accent">{div.ticker}</span>
+                <span className="font-bold text-accent">
+                  {isVariableIncomeDividend(div) ? (
+                    <TickerLink ticker={div.ticker} portfolioId={portfolioId} />
+                  ) : (
+                    div.ticker
+                  )}
+                </span>
                 <span className="text-xs text-secondary">{div.type}</span>
                 <span className="text-success font-bold text-sm">
                   {formatMoney(div.net_amount || div.gross_amount || 0, kpiCurrency)}
@@ -101,7 +110,13 @@ export default function DailyReportDividendsToday({
                       border: '1px solid var(--panel-border)',
                     }}
                   >
-                    <span className="font-bold text-accent">{div.ticker}</span>
+                    <span className="font-bold text-accent">
+                      {isVariableIncomeDividend(div) ? (
+                        <TickerLink ticker={div.ticker} portfolioId={portfolioId} />
+                      ) : (
+                        div.ticker
+                      )}
+                    </span>
                     <span className="text-secondary">{formatShortDate(div.cum_date)}</span>
                     <span className="font-semibold text-primary">
                       {formatMoney(div.per_share_amount || 0, div.currency || kpiCurrency)}/cota
@@ -127,7 +142,13 @@ export default function DailyReportDividendsToday({
                       border: '1px solid var(--panel-border)',
                     }}
                   >
-                    <span className="font-bold text-accent">{div.ticker}</span>
+                    <span className="font-bold text-accent">
+                      {isVariableIncomeDividend(div) ? (
+                        <TickerLink ticker={div.ticker} portfolioId={portfolioId} />
+                      ) : (
+                        div.ticker
+                      )}
+                    </span>
                     <span className="text-secondary">{formatShortDate(div.payment_date)}</span>
                     <span className="text-success font-bold">
                       +{formatMoney(div.net_amount || div.gross_amount || 0, kpiCurrency)}
@@ -153,7 +174,7 @@ export default function DailyReportDividendsToday({
                       border: '1px solid rgba(var(--accent-rgb), 0.35)',
                     }}
                   >
-                    <span className="font-bold text-accent">{opp.ticker}</span>
+                    <TickerLink ticker={opp.ticker} portfolioId={portfolioId} />
                     <span className="text-danger font-semibold">{formatPercentage(opp.dailyPercent)}</span>
                     <span className="text-secondary">{opp.targetLabel}</span>
                     <span className="text-success font-bold">-{opp.discountPct.toFixed(1)}%</span>

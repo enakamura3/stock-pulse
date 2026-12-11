@@ -1,11 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { CalculatedDividend } from '../types';
-import { formatMoney } from '../helpers';
+import { formatMoney, isVariableIncomeDividend } from '../helpers';
 import { SectionTitle, AnalysisCard, StatPill, AssetRiskDetailRow } from './sharedComponents';
+import { buildTickerHref } from '@/components/ui/TickerLink';
 
 interface DividendsCalendarSectionProps {
   dividends: CalculatedDividend[];
   kpiCurrency: string;
+  portfolioId?: string;
   embedded?: boolean;
   activeYear?: string;
   activeMonth?: string;
@@ -42,6 +44,7 @@ function isPaidEvent(d: CalculatedDividend): boolean {
 export default function DividendsCalendarSection({
   dividends,
   kpiCurrency,
+  portfolioId,
   embedded = false,
   activeYear,
   activeMonth,
@@ -394,6 +397,7 @@ export default function DividendsCalendarSection({
                 <AssetRiskDetailRow
                   key={i}
                   ticker={item.ticker}
+                  href={isVariableIncomeDividend(item) && item.asset_type !== 'TESOURO' ? buildTickerHref(item.ticker, portfolioId) : undefined}
                   subText={`${item.type || 'Provento'} · ${statusText}`}
                   valueText={formatMoney(item.net_amount, currency)}
                   valueColor={color}
