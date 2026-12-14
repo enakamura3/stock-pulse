@@ -703,24 +703,29 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 	for _, r := range results {
 		pos := r.pos
 		portfolioPositions = append(portfolioPositions, pos)
-		consolidatedTotalEquity += r.totalEquityValue
-		consolidatedInvestedEver += r.totalInvestedEv
-		consolidatedDivs12m += r.divs12m
+		convRate := 1.0
+		if pos.BaseCurrency != "" && pos.BaseCurrency != defaultBaseCurrency && s.marketService != nil {
+			convRate = s.getCurrencyRate(ctx, pos.BaseCurrency, defaultBaseCurrency)
+		}
+
+		consolidatedTotalEquity += r.totalEquityValue * convRate
+		consolidatedInvestedEver += r.totalInvestedEv * convRate
+		consolidatedDivs12m += r.divs12m * convRate
 
 		if pos.Status == "ACTIVE" {
 			hasActive = true
 			consolidated.Quantity += pos.Quantity
 			weightedAvgPriceNum += pos.Quantity * pos.AveragePrice
-			consolidated.TotalCost += pos.TotalCost
-			consolidated.CurrentValue += pos.CurrentValue
-			consolidated.ProfitLoss += pos.ProfitLoss
+			consolidated.TotalCost += pos.TotalCost * convRate
+			consolidated.CurrentValue += pos.CurrentValue * convRate
+			consolidated.ProfitLoss += pos.ProfitLoss * convRate
 		} else if pos.Status == "CLOSED" {
 			hasClosed = true
 		}
 
-		consolidated.RealizedPnL += pos.RealizedPnL
-		consolidated.DividendsReceived += pos.DividendsReceived
-		consolidated.DividendsProvisioned += pos.DividendsProvisioned
+		consolidated.RealizedPnL += pos.RealizedPnL * convRate
+		consolidated.DividendsReceived += pos.DividendsReceived * convRate
+		consolidated.DividendsProvisioned += pos.DividendsProvisioned * convRate
 		consolidated.BuyCount += pos.BuyCount
 		consolidated.SellCount += pos.SellCount
 		consolidated.TotalBoughtQty += pos.TotalBoughtQty

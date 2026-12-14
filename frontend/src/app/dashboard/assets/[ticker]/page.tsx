@@ -300,27 +300,34 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
           if (payload.type === 'quote' && payload.data) {
             const updatedQuote = payload.data as Quote;
             setQuote((current) => {
-              const targetKey = normalizeTickerMatchKey(current?.ticker || decodedTicker);
-              if (normalizeTickerMatchKey(updatedQuote.ticker) === targetKey) {
-                if (current) {
-                  const dir =
-                    updatedQuote.price > current.price
-                      ? 'up'
-                      : updatedQuote.price < current.price
-                        ? 'down'
-                        : null;
-                  if (dir) {
-                    setPriceFlashing((prev) => ({ ...prev, [updatedQuote.ticker]: dir }));
-                    setTimeout(() => {
-                      setPriceFlashing((prev) => {
-                        const copy = { ...prev };
-                        delete copy[updatedQuote.ticker];
-                        return copy;
-                      });
-                    }, 1000);
-                  }
+              if (current && normalizeTickerMatchKey(updatedQuote.ticker) === normalizeTickerMatchKey(current.ticker)) {
+                const dir =
+                  updatedQuote.price > current.price
+                    ? 'up'
+                    : updatedQuote.price < current.price
+                      ? 'down'
+                      : null;
+                if (dir) {
+                  setPriceFlashing((prev) => ({ ...prev, [current.ticker]: dir }));
+                  setTimeout(() => {
+                    setPriceFlashing((prev) => {
+                      const copy = { ...prev };
+                      delete copy[current.ticker];
+                      return copy;
+                    });
+                  }, 1000);
                 }
-                return updatedQuote;
+                return {
+                  ...current,
+                  price: updatedQuote.price,
+                  change: updatedQuote.change ?? current.change,
+                  change_percent: updatedQuote.change_percent ?? current.change_percent,
+                  open: updatedQuote.open ?? current.open,
+                  previous_close: updatedQuote.previous_close ?? current.previous_close,
+                  high: updatedQuote.high ?? current.high,
+                  low: updatedQuote.low ?? current.low,
+                  volume: updatedQuote.volume ?? current.volume,
+                };
               }
               return current;
             });

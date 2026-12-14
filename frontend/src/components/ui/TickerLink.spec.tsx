@@ -7,6 +7,8 @@ describe('TickerLink', () => {
     expect(buildTickerHref('PETR4.SA')).toBe('/dashboard/assets/PETR4.SA');
     expect(buildTickerHref('PETR4.SA', 'p-123')).toBe('/dashboard/assets/PETR4.SA?portfolio=p-123');
     expect(buildTickerHref('BTC-USD', '  ')).toBe('/dashboard/assets/BTC-USD');
+    expect(buildTickerHref('.')).toBe('/dashboard/assets/');
+    expect(buildTickerHref('..', 'p-123')).toBe('/dashboard/assets/?portfolio=p-123');
   });
 
   it('renders semantic link with exact ticker text and optional arrow', () => {

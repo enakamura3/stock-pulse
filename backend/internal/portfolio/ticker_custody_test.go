@@ -429,6 +429,34 @@ func TestService_GetTickerCustody(t *testing.T) {
 		assert.Equal(t, "ACTIVE", resp2.Consolidated.Status)
 		assert.InDelta(t, 1000.0, resp2.Consolidated.CurrentValue, 1e-6)
 		assert.InDelta(t, (1000.0/1500.0)*100.0, resp2.Consolidated.PortfolioWeightPct, 1e-6)
+
+		// Also cover consolidated conversion across portfolios with different base currencies (BRL default + USD)
+		s3, repo3, ms3, _ := setupServiceTest()
+		repo3.On("GetPortfoliosByUserID", mock.Anything, "u-multi").Return([]Portfolio{
+			{ID: "p-brl", UserID: "u-multi", Name: "Carteira BRL", BaseCurrency: "BRL", IsDefault: true},
+			{ID: "p-usd", UserID: "u-multi", Name: "Carteira USD", BaseCurrency: "USD", IsDefault: false},
+		}, nil).Once()
+		repo3.On("GetAssetMetadataByTicker", mock.Anything, "AAPL").Return(&AssetMetadata{
+			ID: "a-aapl", Ticker: "AAPL", Name: "Apple Inc.", AssetType: "STOCK_US", Currency: "USD",
+		}, nil).Once()
+		repo3.On("GetAssetEvents", mock.Anything, "a-aapl").Return([]AssetEvent{}, nil).Once()
+		ms3.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Ticker: "AAPL", Name: "Apple Inc.", Price: 200.0, Currency: "USD"}, nil).Once()
+		ms3.On("GetQuote", mock.Anything, "USDBRL=X").Return(&market.Quote{Ticker: "USDBRL=X", Price: 5.0}, nil)
+		repo3.On("GetTransactionsByPortfolioID", mock.Anything, "p-brl", "u-multi").Return([]Transaction{
+			{ID: "tb1", PortfolioID: "p-brl", AssetID: "a-aapl", Ticker: "AAPL", Currency: "USD", Type: "BUY", Quantity: 10, UnitPrice: 100.0, TotalCost: 1000.0, ExchangeRate: 5.0, ExecutedAt: now.AddDate(0, -1, 0)},
+		}, nil).Once()
+		repo3.On("GetTransactionsByPortfolioID", mock.Anything, "p-usd", "u-multi").Return([]Transaction{
+			{ID: "tu1", PortfolioID: "p-usd", AssetID: "a-aapl", Ticker: "AAPL", Currency: "USD", Type: "BUY", Quantity: 5, UnitPrice: 150.0, TotalCost: 750.0, ExchangeRate: 1.0, ExecutedAt: now.AddDate(0, -1, 0)},
+		}, nil).Once()
+
+		respMulti, errMulti := s3.GetTickerCustody(context.Background(), "u-multi", "AAPL")
+		assert.NoError(t, errMulti)
+		assert.Equal(t, "BRL", respMulti.Consolidated.BaseCurrency)
+		assert.InDelta(t, 15.0, respMulti.Consolidated.Quantity, 1e-6)
+		assert.InDelta(t, (10.0*100.0+5.0*150.0)/15.0, respMulti.Consolidated.AveragePrice, 1e-6)
+		assert.InDelta(t, 8750.0, respMulti.Consolidated.TotalCost, 1e-6)
+		assert.InDelta(t, 15000.0, respMulti.Consolidated.CurrentValue, 1e-6)
+		assert.InDelta(t, 6250.0, respMulti.Consolidated.ProfitLoss, 1e-6)
 	})
 }
 

@@ -2,7 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 
 export function buildTickerHref(ticker: string, portfolioId?: string): string {
-  const cleanTicker = (ticker || '').trim();
+  const rawTicker = (ticker || '').trim();
+  const cleanTicker = rawTicker === '.' || rawTicker === '..' ? '' : rawTicker;
   const base = `/dashboard/assets/${encodeURIComponent(cleanTicker)}`;
   if (portfolioId && portfolioId.trim() !== '') {
     return `${base}?portfolio=${encodeURIComponent(portfolioId.trim())}`;
