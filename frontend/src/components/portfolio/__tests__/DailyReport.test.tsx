@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DailyReport from '../DailyReport';
+import DailyReportDividendsToday from '../daily-report/DailyReportDividendsToday';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { getLocalDateString } from '../helpers';
 
@@ -519,7 +520,7 @@ describe('DailyReport Component', () => {
     expect(mockGoToAssets).toHaveBeenCalledTimes(1);
   });
 
-  it('renders ticker links to dashboard monitoring without making entire rows or mover cards clickable', () => {
+  it('renders ticker links to asset detail page without making entire rows or mover cards clickable', () => {
     render(
       <DailyReport
         positions={mockPositions}
@@ -527,18 +528,18 @@ describe('DailyReport Component', () => {
       />
     );
 
-    expect(screen.getByText('Clique no código do ativo para abrir no Monitoramento')).toBeInTheDocument();
+    expect(screen.getByText('Clique no código do ativo para abrir a página de detalhes')).toBeInTheDocument();
 
-    const petrLinks = screen.getAllByRole('link', { name: /Ver PETR4 no Monitoramento/i });
+    const petrLinks = screen.getAllByRole('link', { name: /Ver detalhes de PETR4/i });
     expect(petrLinks).toHaveLength(2);
     petrLinks.forEach(link => {
-      expect(link).toHaveAttribute('href', '/dashboard?ticker=PETR4');
+      expect(link).toHaveAttribute('href', '/dashboard/assets/PETR4');
     });
 
-    const valeLinks = screen.getAllByRole('link', { name: /Ver VALE3 no Monitoramento/i });
+    const valeLinks = screen.getAllByRole('link', { name: /Ver detalhes de VALE3/i });
     expect(valeLinks).toHaveLength(2);
     valeLinks.forEach(link => {
-      expect(link).toHaveAttribute('href', '/dashboard?ticker=VALE3');
+      expect(link).toHaveAttribute('href', '/dashboard/assets/VALE3');
     });
 
     const petrRow = screen.getAllByText('PETR4').find(el => el.closest('tr'))?.closest('tr');
@@ -546,8 +547,8 @@ describe('DailyReport Component', () => {
     expect(petrRow).not.toHaveAttribute('tabindex');
     expect(petrRow).not.toHaveAttribute('role');
 
-    expect(screen.queryByRole('button', { name: /Ver PETR4 no Monitoramento/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Ver VALE3 no Monitoramento/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ver detalhes de PETR4/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ver detalhes de VALE3/i })).not.toBeInTheDocument();
   });
 
   it('renders refresh button and handles isRefreshing state', () => {
@@ -1025,20 +1026,20 @@ describe('DailyReport Component', () => {
     expect(tickerHeader).toHaveAttribute('aria-sort', 'ascending');
 
     // Semantic links exist only on tickers in top movers cards and table rows
-    const petrLinks = screen.getAllByRole('link', { name: /Ver PETR4 no Monitoramento/i });
+    const petrLinks = screen.getAllByRole('link', { name: /Ver detalhes de PETR4/i });
     expect(petrLinks.length).toBeGreaterThanOrEqual(1);
     petrLinks.forEach(link => {
-      expect(link).toHaveAttribute('href', '/dashboard?ticker=PETR4');
+      expect(link).toHaveAttribute('href', '/dashboard/assets/PETR4');
     });
 
     const rowPETR4 = screen.getAllByText('PETR4').find(el => el.closest('tr'))?.closest('tr');
     expect(rowPETR4).toBeInTheDocument();
     expect(rowPETR4).not.toHaveAttribute('tabindex');
 
-    const valeLinks = screen.getAllByRole('link', { name: /Ver VALE3 no Monitoramento/i });
+    const valeLinks = screen.getAllByRole('link', { name: /Ver detalhes de VALE3/i });
     expect(valeLinks.length).toBeGreaterThanOrEqual(1);
     valeLinks.forEach(link => {
-      expect(link).toHaveAttribute('href', '/dashboard?ticker=VALE3');
+      expect(link).toHaveAttribute('href', '/dashboard/assets/VALE3');
     });
   });
 
@@ -1323,5 +1324,72 @@ describe('DailyReport Component', () => {
     // Toggle top movers mode
     fireEvent.click(screen.getByRole('button', { name: 'Por Variação (%)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Por Impacto (R$)' }));
+  });
+
+  it('renders accrued fixed-income radar items without TickerLink anchor', () => {
+    render(
+      <DailyReportDividendsToday
+        todayDividends={[
+          {
+            asset_id: 'fi-today',
+            ticker: 'CRI Exemplo',
+            type: 'Rendimento',
+            gross_amount: 90,
+            net_amount: 90,
+            currency: 'BRL',
+            quantity: 1,
+            per_share_amount: 90,
+            asset_type: 'FIXED_INCOME',
+            asset_name: 'CRI Exemplo',
+            cum_date: '2026-06-15T00:00:00Z',
+            payment_date: '2026-06-15T00:00:00Z',
+            is_accrued: true,
+          },
+        ]}
+        totalTodayDividends={90}
+        upcomingCumDates7d={[
+          {
+            asset_id: 'fi-cum',
+            ticker: 'CDB Banco Exemplo',
+            type: 'Rendimento',
+            gross_amount: 100,
+            net_amount: 85,
+            currency: 'BRL',
+            quantity: 1,
+            per_share_amount: 85,
+            asset_type: 'FIXED_INCOME',
+            asset_name: 'CDB Banco Exemplo',
+            cum_date: '2026-06-20T00:00:00Z',
+            payment_date: '2026-06-25T00:00:00Z',
+            is_accrued: true,
+          },
+        ]}
+        upcomingPayments7d={[
+          {
+            asset_id: 'fi-pay',
+            ticker: 'LCI Banco Teste',
+            type: 'Rendimento',
+            gross_amount: 150,
+            net_amount: 150,
+            currency: 'BRL',
+            quantity: 1,
+            per_share_amount: 150,
+            asset_type: 'FIXED_INCOME',
+            asset_name: 'LCI Banco Teste',
+            cum_date: '2026-06-18T00:00:00Z',
+            payment_date: '2026-06-21T00:00:00Z',
+            is_accrued: true,
+          },
+        ]}
+        dayOpportunities={[]}
+        kpiCurrency="BRL"
+        portfolioId="pf-1"
+      />
+    );
+
+    expect(screen.getByText('CDB Banco Exemplo')).toBeInTheDocument();
+    expect(screen.getByText('LCI Banco Teste')).toBeInTheDocument();
+    expect(screen.getByText('CDB Banco Exemplo').closest('a')).toBeNull();
+    expect(screen.getByText('LCI Banco Teste').closest('a')).toBeNull();
   });
 });

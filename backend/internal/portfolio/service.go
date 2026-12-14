@@ -80,11 +80,12 @@ type DividendProvider interface {
 
 // Service gerencia as regras de negócio de carteiras, transações e histórico.
 type Service struct {
-	repo           PortfolioRepository
-	marketService  MarketService
-	marketProvider market.QuoteProvider
-	fiService      fixedincome.Service
-	uow            database.UnitOfWork
+	repo             PortfolioRepository
+	marketService    MarketService
+	marketProvider   market.QuoteProvider
+	fiService        fixedincome.Service
+	uow              database.UnitOfWork
+	dividendProvider DividendProvider
 }
 
 // NewService cria uma nova instância de Service.
@@ -96,6 +97,12 @@ func NewService(repo PortfolioRepository, marketService MarketService, marketPro
 		fiService:      fiService,
 		uow:            uow,
 	}
+}
+
+// WithDividendProvider injeta o provedor de proventos para consultas sob demanda de ativos fora da carteira.
+func (s *Service) WithDividendProvider(dp DividendProvider) *Service {
+	s.dividendProvider = dp
+	return s
 }
 
 func (s *Service) GetFixedIncomeService() fixedincome.Service {

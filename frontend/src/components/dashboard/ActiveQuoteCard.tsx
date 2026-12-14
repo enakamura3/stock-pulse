@@ -1,5 +1,7 @@
 import React from 'react';
+import Link from 'next/link';
 import { Quote } from './types';
+import TickerLink, { buildTickerHref } from '@/components/ui/TickerLink';
 
 interface ActiveQuoteCardProps {
   activeQuote: Quote | null;
@@ -48,7 +50,10 @@ export default function ActiveQuoteCard({
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <div>
                 <h2 className="font-mono" style={{ fontSize: '2rem', margin: 0, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {activeQuote.ticker}
+                  <TickerLink
+                    ticker={activeQuote.ticker}
+                    style={{ color: 'var(--text-primary)', fontSize: '2rem', fontWeight: 700 }}
+                  />
                   
                   {/* ÍCONE ESTRELA PARA FAVORITAR DENTRO DA WATCHLIST ATIVA */}
                   <button
@@ -79,7 +84,14 @@ export default function ActiveQuoteCard({
 
             {/* Refresh e Badge */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.35rem' }}>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <Link
+                  href={buildTickerHref(activeQuote.ticker)}
+                  className="btn-secondary"
+                  style={{ padding: '0.35rem 0.85rem', fontSize: '0.78rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                >
+                  📊 Ver Ativo ↗
+                </Link>
                 <button
                   className="primary-button"
                   onClick={onOpenAlertModal}

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
 import AppSidebar from '@/components/AppSidebar';
+import TickerLink from '@/components/ui/TickerLink';
 import { apiFetch } from '@/lib/api';
 
 interface Alert {
@@ -411,7 +412,11 @@ export default function AlertsPage() {
                 {activeAlerts.map((a) => (
                   <div key={a.id} style={{ background: 'var(--panel-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '1.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                      <span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-primary)', display: 'block' }}>{a.ticker}</span>
+                      <TickerLink
+                        ticker={a.ticker}
+                        showArrow
+                        style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-primary)', marginBottom: '0.15rem' }}
+                      />
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '160px' }}>
                         {a.asset_name}
                       </span>
@@ -475,7 +480,11 @@ export default function AlertsPage() {
                 {triggeredAlerts.map((a) => (
                   <div key={a.id} style={{ background: 'var(--color-warning-bg)', border: '1px solid rgba(var(--warning-rgb), 0.25)', borderRadius: '12px', padding: '1.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                      <span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--color-warning)', display: 'block' }}>{a.ticker}</span>
+                      <TickerLink
+                        ticker={a.ticker}
+                        showArrow
+                        style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--color-warning)', marginBottom: '0.15rem' }}
+                      />
                       <span style={{ fontSize: '0.7rem', color: 'var(--color-warning)', display: 'block', fontWeight: 600, marginBottom: '0.2rem' }}>
                         Disparou {a.triggered_at ? formatDate(a.triggered_at) : ''}
                       </span>
@@ -517,7 +526,11 @@ export default function AlertsPage() {
                 {disabledAlerts.map((a) => (
                   <div key={a.id} style={{ background: 'var(--panel-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '1.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.6 }}>
                     <div>
-                      <span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-muted)', display: 'block' }}>{a.ticker}</span>
+                      <TickerLink
+                        ticker={a.ticker}
+                        showArrow
+                        style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}
+                      />
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
                         Pausado
                       </span>

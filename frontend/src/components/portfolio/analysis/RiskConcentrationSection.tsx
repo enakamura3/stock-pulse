@@ -3,8 +3,10 @@ import { Position, FixedIncomePosition, PerformancePoint, TreasuryPosition } fro
 import { formatMoney } from '../helpers';
 import { isFII, isRendaVariavel } from './constants';
 import { SectionTitle, AnalysisCard, KPIScorecard, AssetRiskDetailRow, AlertBadge } from './sharedComponents';
+import TickerLink, { buildTickerHref } from '@/components/ui/TickerLink';
 
 interface RiskConcentrationSectionProps {
+  portfolioId?: string;
   positions: Position[];
   fiPositions: FixedIncomePosition[];
   treasuryPositions: TreasuryPosition[];
@@ -17,6 +19,7 @@ const FGC_LIMIT = 250000;
 const FGC_WARN_THRESHOLD = 200000;
 
 export default function RiskConcentrationSection({
+  portfolioId,
   positions,
   fiPositions,
   treasuryPositions,
@@ -402,6 +405,7 @@ export default function RiskConcentrationSection({
                         <AssetRiskDetailRow
                           key={item.ticker}
                           ticker={item.ticker}
+                          href={buildTickerHref(item.ticker, portfolioId)}
                           subText={`Peso: ${item.weight.toFixed(1)}% · Retorno: ${item.returnPercent.toFixed(1)}% · L/P: +${formatMoney(item.profitLoss, currency)}`}
                           valueText={`+${item.contribution.toFixed(2)}pp`}
                           valueColor="#4ade80"
@@ -427,6 +431,7 @@ export default function RiskConcentrationSection({
                         <AssetRiskDetailRow
                           key={item.ticker}
                           ticker={item.ticker}
+                          href={buildTickerHref(item.ticker, portfolioId)}
                           subText={`Peso: ${item.weight.toFixed(1)}% · Retorno: ${item.returnPercent.toFixed(1)}% · L/P: ${formatMoney(item.profitLoss, currency)}`}
                           valueText={`${item.contribution.toFixed(2)}pp`}
                           valueColor="#f87171"
@@ -507,7 +512,7 @@ export default function RiskConcentrationSection({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                     {volatilityExposure.topAggressive.map(item => (
                       <div key={item.ticker} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                        <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{item.ticker}</span>
+                        <TickerLink ticker={item.ticker} portfolioId={portfolioId} style={{ fontWeight: 600 }} />
                         <span>Peso na Carteira: <strong style={{ color: 'var(--text-primary)' }}>{item.weight.toFixed(1)}%</strong></span>
                       </div>
                     ))}
@@ -575,6 +580,7 @@ export default function RiskConcentrationSection({
                       <AssetRiskDetailRow
                         key={item.ticker}
                         ticker={`${idx + 1}. ${item.ticker}`}
+                        href={buildTickerHref(item.ticker, portfolioId)}
                         subText="Alocação"
                         valueText={`${item.weight.toFixed(1)}%`}
                         barPct={item.weight}

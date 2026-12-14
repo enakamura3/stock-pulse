@@ -538,6 +538,7 @@ export default function PortfolioAnalysis({
 
       {/* 🌡️ SEÇÃO 4: Termômetro de Risco & Concentração */}
       <RiskConcentrationSection
+        portfolioId={portfolioId}
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}
@@ -554,6 +555,7 @@ export default function PortfolioAnalysis({
 
       {/* 🏛️ SEÇÃO 6: Fundamentos e Liquidez */}
       <FundamentalHealthSection
+        portfolioId={portfolioId}
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}

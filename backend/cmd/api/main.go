@@ -141,9 +141,10 @@ func main() {
 	uow := database.NewUnitOfWork(dbPool)
 	portfolioRepo := portfolio.NewRepository(dbPool)
 	portfolioService := portfolio.NewService(portfolioRepo, marketService, marketProvider, fiService, uow)
+	dividendGateway := dividend.NewDefaultGateway(rdb, config.Envs.RedisTTLDividends)
+	portfolioService.WithDividendProvider(dividendGateway)
 	portfolioHandler := portfolio.NewHandler(portfolioService)
 	portfolioWorker := portfolio.NewDailyWorker(portfolioRepo, marketProvider)
-	dividendGateway := dividend.NewDefaultGateway(rdb, config.Envs.RedisTTLDividends)
 	dividendWorker := portfolio.NewDividendWorker(portfolioRepo, dividendGateway)
 
 	// Inicialização das Camadas da Fase 3 (Alertas & Tempo Real)
@@ -264,8 +265,12 @@ func main() {
 
 			// Cotações, Busca e Benchmarks
 			r.Get("/quotes/{ticker}", marketHandler.GetQuote)
+			r.Get("/quotes/{ticker}/history", marketHandler.GetQuoteHistory)
+			r.Get("/quotes/{ticker}/fundamentals", marketHandler.GetQuoteFundamentals)
 			r.Get("/assets/search", marketHandler.Search)
 			r.Get("/assets/{ticker}", portfolioHandler.GetAssetMetadata)
+			r.Get("/assets/{ticker}/dividends", portfolioHandler.GetAssetDividends)
+			r.Get("/assets/{ticker}/custody", portfolioHandler.GetTickerCustody)
 			r.Get("/market/benchmarks", marketHandler.GetBenchmarks)
 			r.With(customMiddleware.RateLimitMarketInvalidate(rdb)).Post("/market/quotes/invalidate", marketHandler.InvalidateCache)
 

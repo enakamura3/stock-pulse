@@ -168,16 +168,24 @@ function DashboardContent() {
               if (current && current.ticker.toUpperCase() === updatedQuote.ticker.toUpperCase()) {
                 const direction = updatedQuote.price > current.price ? 'up' : updatedQuote.price < current.price ? 'down' : null;
                 if (direction) {
-                  setPriceFlashing((prev) => ({ ...prev, [updatedQuote.ticker]: direction }));
+                  setPriceFlashing((prev) => ({ ...prev, [current.ticker]: direction }));
                   setTimeout(() => {
                     setPriceFlashing((prev) => {
                       const copy = { ...prev };
-                      delete copy[updatedQuote.ticker];
+                      delete copy[current.ticker];
                       return copy;
                     });
                   }, 1000);
                 }
-                return updatedQuote;
+                return {
+                  ...current,
+                  price: updatedQuote.price,
+                  change: updatedQuote.change ?? current.change,
+                  change_percent: updatedQuote.change_percent ?? current.change_percent,
+                  high: updatedQuote.high ?? current.high,
+                  low: updatedQuote.low ?? current.low,
+                  volume: updatedQuote.volume ?? current.volume,
+                };
               }
               return current;
             });

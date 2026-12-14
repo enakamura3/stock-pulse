@@ -1,5 +1,5 @@
 import React from 'react';
-import Link from 'next/link';
+import TickerLink from '@/components/ui/TickerLink';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { formatMoney, formatPercentage, exportDailyReportCSV } from '../helpers';
 import { SortKey, SortDir, EnrichedPosition, AssetTypeBadge } from './types';
@@ -13,6 +13,7 @@ export interface DailyReportTableProps {
   sortDir: SortDir;
   onSort: (key: SortKey) => void;
   kpiCurrency: string;
+  portfolioId?: string;
   getAssetTypeBadge: (pos: Position) => AssetTypeBadge | null;
 }
 
@@ -25,6 +26,7 @@ export default function DailyReportTable({
   sortDir,
   onSort,
   kpiCurrency,
+  portfolioId,
   getAssetTypeBadge,
 }: DailyReportTableProps) {
   const sortIcon = (key: SortKey) => {
@@ -49,7 +51,7 @@ export default function DailyReportTable({
       <div className="flex-row justify-between items-center flex-wrap gap-sm">
         <div>
           <h3 className="card-title m-0">📊 Resumo Diário Completo (Renda Variável)</h3>
-          <span className="text-xs text-secondary">Clique no código do ativo para abrir no Monitoramento</span>
+          <span className="text-xs text-secondary">Clique no código do ativo para abrir a página de detalhes</span>
         </div>
         <button
           onClick={() => exportDailyReportCSV(positions, fiPositions, treasuryPositions, kpiCurrency)}
@@ -160,16 +162,14 @@ export default function DailyReportTable({
                   <tr key={pos.asset_id || pos.ticker}>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <div className="flex-row items-center gap-sm">
-                        <Link
-                          href={`/dashboard?ticker=${encodeURIComponent(pos.ticker)}`}
-                          aria-label={`Ver ${pos.ticker} no Monitoramento`}
-                          title={`Clique para ver ${pos.ticker} no Monitoramento de Cotações`}
+                        <TickerLink
+                          ticker={pos.ticker}
+                          portfolioId={portfolioId}
+                          showArrow
+                          ariaLabel={`Ver detalhes de ${pos.ticker}`}
+                          title={`Clique para abrir a página de detalhes de ${pos.ticker}`}
                           className="flex-row items-center gap-xs font-bold text-accent"
-                          style={{ textDecoration: 'none', cursor: 'pointer' }}
-                        >
-                          <span>{pos.ticker}</span>
-                          <span className="text-xs text-secondary" style={{ opacity: 0.7 }}>↗</span>
-                        </Link>
+                        />
                         {badge && (
                           <span
                             style={{

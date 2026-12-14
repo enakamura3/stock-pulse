@@ -18,6 +18,7 @@ interface TransactionHistoryProps {
   handleDeleteTransaction: (txId: string) => void;
   onLaunchOperation?: () => void;
   kpiCurrency?: string;
+  portfolioId?: string;
 }
 
 export default function TransactionHistory({
@@ -28,6 +29,7 @@ export default function TransactionHistory({
   handleDeleteTransaction,
   onLaunchOperation,
   kpiCurrency = 'BRL',
+  portfolioId,
 }: TransactionHistoryProps) {
   const currentYear = new Date().getFullYear().toString();
   const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
@@ -493,6 +495,7 @@ export default function TransactionHistory({
         pagedTxs={pagedTxs}
         groupByDate={groupByDate}
         kpiCurrency={kpiCurrency}
+        portfolioId={portfolioId}
         handleEditTransaction={handleEditTransaction}
         handleDeleteTransaction={handleDeleteTransaction}
       />

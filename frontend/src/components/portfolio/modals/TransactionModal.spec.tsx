@@ -393,4 +393,23 @@ describe('TransactionModal', () => {
     fireEvent.click(screen.getByText('✕'));
     expect(setShowTxModalMock).toHaveBeenCalledWith(false);
   });
+
+  it('renders target portfolio selector when multiple targetPortfolios are provided', () => {
+    const onTargetPortfolioChangeMock = vi.fn();
+    render(
+      <TransactionModalWrapper
+        targetPortfolios={[
+          { id: 'pf-1', name: 'Carteira Principal' },
+          { id: 'pf-2', name: 'Carteira FIIs' },
+        ]}
+        targetPortfolioId=""
+        onTargetPortfolioChange={onTargetPortfolioChangeMock}
+      />
+    );
+
+    const select = screen.getByLabelText('Carteira de Destino') as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'pf-2' } });
+    expect(onTargetPortfolioChangeMock).toHaveBeenCalledWith('pf-2');
+  });
 });

@@ -35,6 +35,8 @@ export interface Quote {
   price: number;
   change: number;
   change_percent: number;
+  previous_close?: number;
+  open?: number;
   high: number;
   low: number;
   volume: number;

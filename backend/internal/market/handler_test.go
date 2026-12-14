@@ -36,6 +36,22 @@ func (m *MockMarketService) GetQuoteWithCacheStatus(ctx context.Context, ticker 
 	return nil, false, args.Error(2)
 }
 
+func (m *MockMarketService) GetTickerHistory(ctx context.Context, ticker, period string) ([]HistoricalPrice, error) {
+	args := m.Called(ctx, ticker, period)
+	if args.Get(0) != nil {
+		return args.Get(0).([]HistoricalPrice), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockMarketService) GetTickerFundamentals(ctx context.Context, ticker string) (*FundamentalsDTO, error) {
+	args := m.Called(ctx, ticker)
+	if args.Get(0) != nil {
+		return args.Get(0).(*FundamentalsDTO), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func (m *MockMarketService) SearchAssets(ctx context.Context, query string) ([]SearchResult, error) {
 	args := m.Called(ctx, query)
 	if args.Get(0) != nil {

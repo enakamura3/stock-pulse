@@ -1,6 +1,7 @@
 import React from 'react';
 import { UnifiedTransaction } from '../types';
-import { formatMoney, formatUnitPrice, formatQuantity } from '../helpers';
+import { formatMoney, formatUnitPrice, formatQuantity, isVariableIncomeTransaction } from '../helpers';
+import TickerLink from '@/components/ui/TickerLink';
 import {
   TransactionWithBalance,
   formatDateStr,
@@ -13,6 +14,7 @@ interface TransactionGroupListProps {
   pagedTxs: TransactionWithBalance[];
   groupByDate: boolean;
   kpiCurrency: string;
+  portfolioId?: string;
   handleEditTransaction: (tx: UnifiedTransaction) => void;
   handleDeleteTransaction: (txId: string) => void;
 }
@@ -22,6 +24,7 @@ export default function TransactionGroupList({
   pagedTxs,
   groupByDate,
   kpiCurrency,
+  portfolioId,
   handleEditTransaction,
   handleDeleteTransaction,
 }: TransactionGroupListProps) {
@@ -75,9 +78,13 @@ export default function TransactionGroupList({
 
           <div className="flex-col" style={{ gap: '0.25rem' }}>
             <div className="flex-row items-center gap-sm">
-              <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                {tx.asset_name}
-              </span>
+              {!isRF && isVariableIncomeTransaction(tx) ? (
+                <TickerLink ticker={tx.asset_name} portfolioId={portfolioId} showArrow style={{ fontSize: '0.95rem' }} />
+              ) : (
+                <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
+                  {tx.asset_name}
+                </span>
+              )}
               <span
                 style={{
                   padding: '0.2rem 0.6rem',

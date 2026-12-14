@@ -37,6 +37,9 @@ export interface TransactionModalProps {
   selectedAssetCurrency: string;
   kpiCurrency: string;
   handleAddTransaction: (e: React.FormEvent) => void;
+  targetPortfolios?: { id: string; name: string }[];
+  targetPortfolioId?: string;
+  onTargetPortfolioChange?: (id: string) => void;
 }
 
 export default function TransactionModal({
@@ -74,6 +77,9 @@ export default function TransactionModal({
   selectedAssetCurrency,
   kpiCurrency,
   handleAddTransaction,
+  targetPortfolios,
+  targetPortfolioId,
+  onTargetPortfolioChange,
 }: TransactionModalProps) {
   if (!showTxModal) return null;
 
@@ -122,6 +128,25 @@ export default function TransactionModal({
         </div>
 
         <form onSubmit={handleAddTransaction} className="flex-col gap-md">
+          {!editingTxId && targetPortfolios && targetPortfolios.length > 1 && onTargetPortfolioChange && (
+            <div className="form-group">
+              <label htmlFor="tx-target-portfolio" className="form-label">Carteira de Destino</label>
+              <select
+                id="tx-target-portfolio"
+                className="form-input"
+                value={targetPortfolioId || ''}
+                onChange={(e) => onTargetPortfolioChange(e.target.value)}
+                disabled={isAddingTx}
+              >
+                {targetPortfolios.map((pf) => (
+                  <option key={pf.id} value={pf.id} style={{ background: 'var(--option-bg)', color: 'var(--option-color)' }}>
+                    {pf.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {isConversion && (
             <div className="flex-col gap-sm" style={{ padding: '0.75rem', borderRadius: '6px', background: 'var(--input-bg)', border: '1px solid var(--panel-border)' }}>
               <div className="form-group" style={{ margin: 0 }}>
