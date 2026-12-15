@@ -328,7 +328,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 	t.Run("GetPortfolioDetails errors", func(t *testing.T) {
 		repo := new(MockRepository)
 		pSvc := new(MockPortfolioService)
-		svc := new(MockService)
 		notifier := new(MockDigestNotifier)
 
 		uID := uuid.New()
@@ -338,7 +337,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			{UserID: uID, TelegramChatID: 103, UserName: "Carlos"},
 		}, nil)
 
-		svc.On("GetActivePortfolio", mock.Anything, int64(103)).Return("", nil)
 		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
 			{ID: pID, Name: "Ações", IsDefault: true},
 		}, nil)
@@ -346,7 +344,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 
 		w := &DailyDigestWorker{
 			repo:         repo,
-			svc:          svc,
 			portfolioSvc: pSvc,
 			notifier:     notifier,
 			targetHour:   19,
@@ -375,8 +372,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 		repo.On("GetLinkedUsers", mock.Anything).Return([]TelegramUserLink{
 			{UserID: uID, TelegramChatID: 200, UserName: "Eduardo"},
 		}, nil)
-
-		svc.On("GetActivePortfolio", mock.Anything, int64(200)).Return(pID, nil)
 
 		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
 			{ID: pID, Name: "Principal", BaseCurrency: "BRL"},
@@ -603,7 +598,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			{UserID: uID, TelegramChatID: 201, UserName: "Lucas"},
 		}, nil)
 
-		svc.On("GetActivePortfolio", mock.Anything, int64(201)).Return("", nil)
 		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
 			{ID: pID, Name: "Ações", BaseCurrency: ""},
 		}, nil)
@@ -665,7 +659,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			{UserID: uID, TelegramChatID: 201, UserName: "Eduardo"},
 		}, nil)
 
-		svc.On("GetActivePortfolio", mock.Anything, int64(201)).Return(pID, nil)
 		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
 			{ID: pID, Name: "Principal", BaseCurrency: "BRL"},
 		}, nil)
@@ -739,7 +732,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			{UserID: uID, TelegramChatID: 202, UserName: "BlockedUser"},
 		}, nil)
 
-		svc.On("GetActivePortfolio", mock.Anything, int64(202)).Return(pID, nil)
 		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
 			{ID: pID, Name: "Ações", BaseCurrency: "BRL"},
 		}, nil)
@@ -790,7 +782,7 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 		assert.Equal(t, "1", portDedup)
 	})
 
-	t.Run("treasury positions and CumDate alert included and multiple portfolios", func(t *testing.T) {
+	t.Run("treasury positions and CumDate alert included and sends only for default portfolio", func(t *testing.T) {
 		mr := miniredis.RunT(t)
 		rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 
@@ -802,28 +794,22 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 
 		uID := uuid.New()
 		pID1 := "port-1"
-		pID2 := "port-empty"
+		pID2 := "port-secondary"
 
 		repo.On("GetLinkedUsers", mock.Anything).Return([]TelegramUserLink{
 			{UserID: uID, TelegramChatID: 203, UserName: "MultiUser"},
 		}, nil)
 
-		svc.On("GetActivePortfolio", mock.Anything, int64(203)).Return(pID1, nil)
 		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
-			{ID: pID2, Name: "Vazia", BaseCurrency: "BRL"},
-			{ID: pID1, Name: "Principal", BaseCurrency: "BRL"},
+			{ID: pID2, Name: "Secundária", BaseCurrency: "BRL", IsDefault: false},
+			{ID: pID1, Name: "Principal", BaseCurrency: "BRL", IsDefault: true},
 		}, nil)
 
 		pSvc.On("GetPortfolioDetails", mock.Anything, pID1, uID.String()).Return(
-			&portfolio.Portfolio{ID: pID1, Name: "Principal", BaseCurrency: "BRL"},
+			&portfolio.Portfolio{ID: pID1, Name: "Principal", BaseCurrency: "BRL", IsDefault: true},
 			[]portfolio.Position{
 				{Ticker: "PETR4", Quantity: 100, CurrentPrice: 30.0, CurrentValue: 3000.0, TotalCost: 2500.0, DailyChange: 1.0, DailyChangePercent: 3.45},
 			},
-			nil,
-		)
-		pSvc.On("GetPortfolioDetails", mock.Anything, pID2, uID.String()).Return(
-			&portfolio.Portfolio{ID: pID2, Name: "Vazia", BaseCurrency: "BRL"},
-			[]portfolio.Position{},
 			nil,
 		)
 
@@ -840,7 +826,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			},
 		}
 		fiSvc.On("GetPortfolioPositions", mock.Anything, pID1).Return(fiPositions, nil).Once()
-		fiSvc.On("GetPortfolioPositions", mock.Anything, pID2).Return([]fixedincome.Position{}, nil).Once()
 
 		trPositions := []fixedincome.TreasuryPosition{
 			{
@@ -852,7 +837,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			},
 		}
 		fiSvc.On("GetTreasuryPositions", mock.Anything, pID1).Return(trPositions, nil).Once()
-		fiSvc.On("GetTreasuryPositions", mock.Anything, pID2).Return([]fixedincome.TreasuryPosition{}, nil).Once()
 
 		divs := []portfolio.CalculatedDividend{
 			{
@@ -865,7 +849,6 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 			},
 		}
 		pSvc.On("GetPortfolioDividends", mock.Anything, pID1, uID.String()).Return(divs, nil).Once()
-		pSvc.On("GetPortfolioDividends", mock.Anything, pID2, uID.String()).Return([]portfolio.CalculatedDividend{}, nil).Once()
 
 		notifier.On("SendDailyDigest",
 			int64(203),
@@ -900,6 +883,7 @@ func TestDailyDigestWorker_ProcessDailyDigests(t *testing.T) {
 
 		w.ProcessDailyDigests(context.Background())
 
+		pSvc.AssertNotCalled(t, "GetPortfolioDetails", mock.Anything, pID2, mock.Anything)
 		notifier.AssertExpectations(t)
 	})
 }
