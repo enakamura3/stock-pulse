@@ -520,6 +520,9 @@ export default function PortfolioAnalysis({
         dividends={dividends}
         macroRates={macroRates}
         kpiCurrency={currency}
+        rvPerf={baseRvPerformance}
+        fiPerf={activeFiPerf}
+        tdPerf={activeTdPerf}
       />
 
       {/* 🎯 SEÇÃO 2: Alocação Estratégica & Rebalanceamento */}

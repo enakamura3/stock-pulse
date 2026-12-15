@@ -24,12 +24,15 @@ export interface ProjectionEngineInput {
   macroRates: MacroRates;
   assumptions: ProjectionAssumptions;
   referenceDate?: Date;
+  monthlyContributionsOverride?: Record<number, number>;
 }
 
 export interface ProjectionSnapshot {
   months: number;
   label: string;
   projectedPortfolio: number;
+  conservativePortfolio: number;
+  optimisticPortfolio: number;
   initialCapital: number;
   contributionsTotal: number;
   reinvestedIncomeTotal: number;
@@ -85,6 +88,7 @@ export interface ProjectionResult {
   timelineShort: ProjectionTimelinePoint[];
   timelineMedium: ProjectionTimelinePoint[];
   timelineLong: ProjectionTimelinePoint[];
+  monthlyTimeline240: ProjectionTimelinePoint[];
   milestones: ProjectionMilestones;
 }
 
@@ -147,6 +151,7 @@ function runScenarioSimulation(params: {
   showRealValues: boolean;
   monthlyGoal: number;
   nextWealthTarget: number | null;
+  monthlyContributionsOverride?: Record<number, number>;
 }) {
   const {
     scenario,
@@ -162,6 +167,7 @@ function runScenarioSimulation(params: {
     showRealValues,
     monthlyGoal,
     nextWealthTarget,
+    monthlyContributionsOverride,
   } = params;
 
   const currentTotalValue = currentRvValue + currentFixedValue;
@@ -217,9 +223,15 @@ function runScenarioSimulation(params: {
 
   for (let m = 1; m <= 240; m++) {
     const yearIdx = Math.floor((m - 1) / 12);
-    const currContrib = adjustContributionByInflation
-      ? monthlyContribution * Math.pow(1 + ipcaAnnual / 100, yearIdx)
-      : monthlyContribution;
+    const hasOverride =
+      monthlyContributionsOverride !== undefined &&
+      Object.prototype.hasOwnProperty.call(monthlyContributionsOverride, m);
+    const currContrib = hasOverride
+      ? monthlyContributionsOverride[m]
+      : adjustContributionByInflation
+        ? monthlyContribution * Math.pow(1 + ipcaAnnual / 100, yearIdx)
+        : monthlyContribution;
+    const effectiveReinvest = reinvestDividends && !hasOverride;
 
     const inflFactor = Math.pow(1 + monthlyIpca, m);
     const deflate = showRealValues ? inflFactor : 1;
@@ -229,11 +241,11 @@ function runScenarioSimulation(params: {
     const rfGain = rfBal * rfMonthlyNet;
     const monthPassive = rvDiv + rfGain;
 
-    rvBal += rvGain + (reinvestDividends ? rvDiv : 0) + currContrib * rvWeight;
+    rvBal += rvGain + (effectiveReinvest ? rvDiv : 0) + currContrib * rvWeight;
     rfBal += rfGain + currContrib * rfWeight;
 
     nominalContributions += currContrib;
-    nominalReinvested += (reinvestDividends ? rvDiv : 0) + rfGain;
+    nominalReinvested += (effectiveReinvest ? rvDiv : 0) + rfGain;
     nominalAppreciation += rvGain;
     nominalCumulativeIncome += monthPassive;
 
@@ -299,6 +311,7 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
     macroRates,
     assumptions,
     referenceDate,
+    monthlyContributionsOverride,
   } = input;
 
   const refDate = referenceDate ?? new Date();
@@ -431,6 +444,7 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
     showRealValues: assumptions.showRealValues,
     monthlyGoal: assumptions.monthlyGoal ?? 0,
     nextWealthTarget,
+    monthlyContributionsOverride,
   };
 
   const baseSim = runScenarioSimulation({ ...commonSimParams, scenario: 'base' });
@@ -439,10 +453,14 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
 
   const buildSnapshot = (m: number): ProjectionSnapshot => {
     const s = baseSim.monthlyStates[m - 1];
+    const c = consSim.monthlyStates[m - 1];
+    const o = optSim.monthlyStates[m - 1];
     return {
       months: m,
       label: formatMonthLabel(m),
       projectedPortfolio: s.portfolio,
+      conservativePortfolio: c.portfolio,
+      optimisticPortfolio: o.portfolio,
       initialCapital: currentTotalValue,
       contributionsTotal: s.contributionsTotal,
       reinvestedIncomeTotal: s.reinvestedIncomeTotal,
@@ -497,6 +515,7 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
     timelineShort: buildTimeline([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     timelineMedium: buildTimeline([6, 12, 18, 24, 30, 36, 42, 48, 54, 60]),
     timelineLong: buildTimeline([12, 24, 36, 48, 60, 84, 108, 120, 144, 168, 180, 204, 228, 240]),
+    monthlyTimeline240: buildTimeline(Array.from({ length: 240 }, (_, i) => i + 1)),
     milestones: {
       crossoverMonths: baseSim.crossoverMonths,
       goalMonths: baseSim.goalMonths,

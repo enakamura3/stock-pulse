@@ -255,4 +255,85 @@ describe('PortfolioProjectionsSection', () => {
     );
     expect(screen.getAllByText('> 20 anos').length).toBeGreaterThanOrEqual(2);
   });
+
+  it('supports historical backtest simulation across presets, custom date, contribution modes, and elapsed vs in-progress cards', () => {
+    const rvPerf = [
+      { date: '2025-12-14', value: 10000, total_invested: 10000, cdi_return_pct: 0, ipca_return_pct: 0 },
+      { date: '2026-06-14', value: 15000, total_invested: 13000, cdi_return_pct: 5, ipca_return_pct: 2 },
+      { date: '2026-09-14', value: 17000, total_invested: 15000, cdi_return_pct: 8, ipca_return_pct: 3 },
+      { date: '2026-11-14', value: 18500, total_invested: 16000, cdi_return_pct: 10, ipca_return_pct: 4 },
+      { date: '2026-12-14', value: 25000, total_invested: 16000, cdi_return_pct: 11, ipca_return_pct: 4.5 },
+    ];
+    const fiPerf = [
+      { date: '2025-12-14', value: 10000, total_invested: 10000 },
+      { date: '2026-12-14', value: 10800, total_invested: 10000 },
+    ];
+    const tdPerf = [
+      { date: '2025-12-14', value: 10000, total_invested: 10000 },
+      { date: '2026-12-14', value: 10400, total_invested: 10000 },
+    ];
+
+    render(
+      <PortfolioProjectionsSection
+        positions={mockPositions}
+        fiPositions={mockFI}
+        treasuryPositions={mockTreasury}
+        dividends={mockDividends}
+        macroRates={{ cdiAnnual: 11.0, selicAnnual: 11.1, ipcaAnnual: 4.5 }}
+        kpiCurrency="BRL"
+        rvPerf={rvPerf}
+        fiPerf={fiPerf}
+        tdPerf={tdPerf}
+      />
+    );
+
+    expect(screen.getByTestId('projection-backtest-panel')).toBeInTheDocument();
+
+    // Activate 3M backtest -> 3m card shows Realizado na data, 6m/12m show Em andamento, chart renders actualPortfolio
+    fireEvent.click(screen.getByRole('button', { name: 'Há 3m' }));
+    expect(screen.getByTestId('backtest-today-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('area-actualPortfolio')).toBeInTheDocument();
+    expect(screen.getByTestId('snapshot-comparison-3')).toHaveTextContent('Realizado na data:');
+    expect(screen.getByTestId('snapshot-comparison-6')).toHaveTextContent('Em andamento');
+    expect(screen.getByRole('button', { name: /Base Nominal \(Comparação\)/i })).toBeDisabled();
+
+    // Toggle contribution mode: Aportes Reais vs Aporte Planejado
+    fireEvent.click(screen.getByRole('button', { name: /Aportes Reais/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aporte Planejado/i }));
+
+    // Test Medium and Long timelines in backtest mode
+    fireEvent.click(screen.getByRole('tab', { name: /Médio Prazo/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Longo Prazo/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Curto Prazo/i }));
+
+    // Switch to custom date and change date input (including clamped date before inception)
+    fireEvent.click(screen.getByRole('button', { name: 'Data...' }));
+    const dateInput = screen.getByLabelText('Data base personalizada');
+    fireEvent.change(dateInput, { target: { value: '2025-01-01' } });
+    expect(screen.getByTestId('backtest-clamped-notice')).toBeInTheDocument();
+
+    // Return to LIVE mode
+    fireEvent.click(screen.getByRole('button', { name: 'Hoje (Atual)' }));
+    expect(screen.queryByTestId('backtest-today-summary')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('area-actualPortfolio')).not.toBeInTheDocument();
+
+    // Render dropping portfolio to cover below-conservative banner and negative snapshot diff
+    render(
+      <PortfolioProjectionsSection
+        positions={mockPositions}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        dividends={[]}
+        macroRates={{ cdiAnnual: 11.0, selicAnnual: 11.1, ipcaAnnual: 4.5 }}
+        kpiCurrency="BRL"
+        rvPerf={[
+          { date: '2026-09-14', value: 50000, total_invested: 50000 },
+          { date: '2026-12-14', value: 10000, total_invested: 50000 },
+        ]}
+      />
+    );
+    const buttons3m = screen.getAllByRole('button', { name: 'Há 3m' });
+    fireEvent.click(buttons3m[buttons3m.length - 1]);
+    expect(screen.getByText(/Abaixo do conservador/i)).toBeInTheDocument();
+  });
 });
