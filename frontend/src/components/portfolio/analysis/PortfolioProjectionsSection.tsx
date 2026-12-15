@@ -525,9 +525,17 @@ export default function PortfolioProjectionsSection({
               </div>
 
               <div>
-                <div className="text-xs text-secondary">Montante Projetado</div>
+                <div className="text-xs text-secondary">Montante Projetado (Base)</div>
                 <div className="text-xl font-extrabold font-mono" style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
                   {formatMoney(snap.projectedPortfolio, currency)}
+                </div>
+                <div className="flex-row justify-between text-xs font-mono mt-xs" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <span style={{ color: '#fbbf24' }}>
+                    Cons.: {formatMoney(snap.conservativePortfolio, currency)}
+                  </span>
+                  <span style={{ color: '#4ade80' }}>
+                    Otim.: {formatMoney(snap.optimisticPortfolio, currency)}
+                  </span>
                 </div>
               </div>
 
@@ -535,6 +543,12 @@ export default function PortfolioProjectionsSection({
                 <div className="flex-row justify-between text-xs font-mono">
                   <span className="text-secondary">Renda Passiva Est.:</span>
                   <strong className="text-success">{formatMoney(snap.projectedMonthlyPassiveIncome, currency)}/mês</strong>
+                </div>
+                <div className="flex-row justify-between text-xs font-mono">
+                  <span className="text-secondary">Faixa Renda (C–O):</span>
+                  <span className="text-secondary">
+                    {formatMoney(snap.conservativeMonthlyPassiveIncome, currency)} – {formatMoney(snap.optimisticMonthlyPassiveIncome, currency)}
+                  </span>
                 </div>
                 <div className="flex-row justify-between text-xs font-mono">
                   <span className="text-secondary">Proventos RV Est.:</span>
@@ -616,9 +630,7 @@ export default function PortfolioProjectionsSection({
       {/* Gráfico de Evolução / Cenários */}
       <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm">
         <span className="text-xs font-mono uppercase text-secondary">
-          {horizon === 'long'
-            ? 'Projeção de 3 Cenários (Conservador, Base e Otimista)'
-            : 'Trajetória Projetada no Período'}
+          Projeção de 3 Cenários (Conservador, Base e Otimista)
         </span>
         <div className="flex-row gap-xs" style={{ background: 'var(--input-bg)', padding: '0.2rem', borderRadius: '6px' }}>
           <button
@@ -670,18 +682,10 @@ export default function PortfolioProjectionsSection({
 
           {chartMetric === 'portfolio' ? (
             <>
-              {horizon === 'long' ? (
-                <>
-                  <Area type="monotone" dataKey="optimisticPortfolio" name="Cenário Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
-                  <Area type="monotone" dataKey="basePortfolio" name="Cenário Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
-                  <Area type="monotone" dataKey="conservativePortfolio" name="Cenário Conservador" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
-                </>
-              ) : (
-                <>
-                  <Area type="monotone" dataKey="basePortfolio" name="Montante Projetado (Base)" stroke="#4ade80" fill="#4ade80" fillOpacity={0.14} strokeWidth={2} />
-                  <Area type="monotone" dataKey="investedCapital" name="Capital + Aportes" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
-                </>
-              )}
+              <Area type="monotone" dataKey="optimisticPortfolio" name="Cenário Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
+              <Area type="monotone" dataKey="basePortfolio" name="Cenário Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
+              <Area type="monotone" dataKey="conservativePortfolio" name="Cenário Conservador" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+              <Area type="monotone" dataKey="investedCapital" name="Capital + Aportes" stroke="#a78bfa" fill="transparent" strokeWidth={1.25} strokeDasharray="3 3" />
               {isBacktestActive && (
                 <Area
                   type="monotone"
@@ -696,15 +700,11 @@ export default function PortfolioProjectionsSection({
               )}
             </>
           ) : (
-            horizon === 'long' ? (
-              <>
-                <Area type="monotone" dataKey="optimisticMonthlyIncome" name="Renda Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
-                <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
-                <Area type="monotone" dataKey="conservativeMonthlyIncome" name="Renda Conservadora" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
-              </>
-            ) : (
-              <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Passiva Mensal (Base)" stroke="#4ade80" fill="#4ade80" fillOpacity={0.14} strokeWidth={2} />
-            )
+            <>
+              <Area type="monotone" dataKey="optimisticMonthlyIncome" name="Renda Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
+              <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
+              <Area type="monotone" dataKey="conservativeMonthlyIncome" name="Renda Conservadora" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+            </>
           )}
         </AreaChart>
       </ResponsiveContainer>

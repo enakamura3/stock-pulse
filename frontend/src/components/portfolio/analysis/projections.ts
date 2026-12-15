@@ -39,6 +39,8 @@ export interface ProjectionSnapshot {
   capitalAppreciationTotal: number;
   projectedMonthlyDividends: number;
   projectedMonthlyPassiveIncome: number;
+  conservativeMonthlyPassiveIncome: number;
+  optimisticMonthlyPassiveIncome: number;
   cumulativeIncomeInPeriod: number;
   totalReturnPct: number;
   annualizedReturnPct: number;
@@ -467,6 +469,8 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
       capitalAppreciationTotal: s.capitalAppreciationTotal,
       projectedMonthlyDividends: s.monthlyDividends,
       projectedMonthlyPassiveIncome: s.monthlyPassiveIncome,
+      conservativeMonthlyPassiveIncome: c.monthlyPassiveIncome,
+      optimisticMonthlyPassiveIncome: o.monthlyPassiveIncome,
       cumulativeIncomeInPeriod: s.cumulativeIncomeInPeriod,
       totalReturnPct: s.totalReturnPct,
       annualizedReturnPct: s.annualizedReturnPct,

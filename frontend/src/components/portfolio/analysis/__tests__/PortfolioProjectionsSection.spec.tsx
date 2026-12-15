@@ -137,13 +137,23 @@ describe('PortfolioProjectionsSection', () => {
     expect(screen.getByText('Proventos Est. (12m Cotas)')).toBeInTheDocument();
     expect(screen.getByText(/Meta Mensal/i)).toBeInTheDocument();
 
-    // Switch to Medium horizon & Income chart metric
+    // Short horizon already renders 3-scenario cone & card scenario range
+    expect(screen.getByTestId('area-optimisticPortfolio')).toBeInTheDocument();
+    expect(screen.getByTestId('area-basePortfolio')).toBeInTheDocument();
+    expect(screen.getByTestId('area-conservativePortfolio')).toBeInTheDocument();
+    expect(screen.getByTestId('area-investedCapital')).toBeInTheDocument();
+    expect(screen.getAllByText(/Cons\.:/).length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByText(/Otim\.:/).length).toBeGreaterThanOrEqual(3);
+
+    // Switch to Medium horizon & Income chart metric (also shows 3 scenarios)
     fireEvent.click(screen.getByRole('tab', { name: /Médio Prazo/i }));
     expect(screen.getByText('Em 2 anos')).toBeInTheDocument();
     expect(screen.getByText('Em 5 anos')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Renda Passiva / Mês' }));
+    expect(screen.getByTestId('area-optimisticMonthlyIncome')).toBeInTheDocument();
     expect(screen.getByTestId('area-baseMonthlyIncome')).toBeInTheDocument();
+    expect(screen.getByTestId('area-conservativeMonthlyIncome')).toBeInTheDocument();
 
     // Switch to Long horizon (3-scenario cone) in both income and portfolio modes
     fireEvent.click(screen.getByRole('tab', { name: /Longo Prazo/i }));
