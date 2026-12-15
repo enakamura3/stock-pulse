@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import {
   AreaChart,
   Area,
@@ -9,6 +9,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { apiFetch } from '@/lib/api';
 import { useThemeOptional } from '@/components/ThemeProvider';
 import {
   Position,
@@ -31,7 +32,34 @@ import {
 } from './projectionBacktest';
 import ProjectionBacktestBanner from './ProjectionBacktestBanner';
 
+export type AssumptionPresetMode = 'current' | 'avg5y' | 'avg10y' | 'custom';
+
+export interface AssumptionMetric {
+  value: number;
+  has_data: boolean;
+  source: string;
+  sample_size: number;
+}
+
+export interface AssumptionWindow {
+  years: number;
+  start_date: string;
+  end_date: string;
+  cdi_annual: AssumptionMetric;
+  ipca_annual: AssumptionMetric;
+  rv_appreciation_real_annual: AssumptionMetric;
+  rv_dy_annual: AssumptionMetric;
+}
+
+export interface ProjectionAssumptionsResponse {
+  as_of_date: string;
+  recommended: string;
+  window_5y: AssumptionWindow;
+  window_10y: AssumptionWindow;
+}
+
 export interface PortfolioProjectionsSectionProps {
+  portfolioId?: string;
   positions: Position[];
   fiPositions: FixedIncomePosition[];
   treasuryPositions: TreasuryPosition[];
@@ -52,6 +80,7 @@ function formatMonthsDuration(months: number): string {
 }
 
 export default function PortfolioProjectionsSection({
+  portfolioId,
   positions,
   fiPositions,
   treasuryPositions,
@@ -83,6 +112,11 @@ export default function PortfolioProjectionsSection({
   const [ipcaAnnual, setIpcaAnnual] = useState<number>(macroRates.ipcaAnnual);
   const [rvAppreciationRealAnnual, setRvAppreciationRealAnnual] = useState<number>(4.0);
   const [overrideRvDyAnnual, setOverrideRvDyAnnual] = useState<number | null>(null);
+  const [assumptionPreset, setAssumptionPreset] = useState<AssumptionPresetMode>('current');
+  const [assumptionsData, setAssumptionsData] = useState<ProjectionAssumptionsResponse | null>(null);
+  const assumptionsCacheRef = useRef<Map<string, ProjectionAssumptionsResponse>>(new Map());
+  const assumptionPresetRef = useRef<AssumptionPresetMode>('current');
+  assumptionPresetRef.current = assumptionPreset;
   const [backtestPreset, setBacktestPreset] = useState<BacktestPreset>('LIVE');
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [contributionMode, setContributionMode] = useState<BacktestContributionMode>('planned');
@@ -107,10 +141,22 @@ export default function PortfolioProjectionsSection({
     } catch {}
   }, []);
 
+  const applyHistoricalWindow = useCallback((win: AssumptionWindow) => {
+    if (win.cdi_annual.has_data) setCdiAnnual(win.cdi_annual.value);
+    if (win.ipca_annual.has_data) setIpcaAnnual(win.ipca_annual.value);
+    if (win.rv_appreciation_real_annual.has_data) {
+      setRvAppreciationRealAnnual(win.rv_appreciation_real_annual.value);
+    }
+    if (win.rv_dy_annual.has_data) {
+      setOverrideRvDyAnnual(win.rv_dy_annual.value);
+    }
+  }, []);
+
   useEffect(() => {
+    if (assumptionPreset !== 'current') return;
     setCdiAnnual(macroRates.cdiAnnual);
     setIpcaAnnual(macroRates.ipcaAnnual);
-  }, [macroRates.cdiAnnual, macroRates.ipcaAnnual]);
+  }, [macroRates.cdiAnnual, macroRates.ipcaAnnual, assumptionPreset]);
 
   const handleContributionChange = (raw: string) => {
     setContributionInput(raw);
@@ -207,6 +253,82 @@ export default function PortfolioProjectionsSection({
   ]);
 
   const isBacktestActive = Boolean(backtestResult);
+  const backtestAsOfIso = backtestResult ? backtestResult.summaryToToday.startDateIso : '';
+
+  useEffect(() => {
+    if (!portfolioId) return;
+    const syncPresetFromData = (data: ProjectionAssumptionsResponse) => {
+      setAssumptionsData(data);
+      if (assumptionPresetRef.current === 'avg5y') applyHistoricalWindow(data.window_5y);
+      else if (assumptionPresetRef.current === 'avg10y') applyHistoricalWindow(data.window_10y);
+    };
+
+    const cacheKey = `${portfolioId}:${backtestAsOfIso || 'LIVE'}`;
+    const cached = assumptionsCacheRef.current.get(cacheKey);
+    if (cached) {
+      syncPresetFromData(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const qs = backtestAsOfIso ? `?as_of=${encodeURIComponent(backtestAsOfIso)}` : '';
+    (async () => {
+      try {
+        const res = await apiFetch(`/portfolios/${portfolioId}/projection-assumptions${qs}`);
+        if (!res.ok) return;
+        const data: ProjectionAssumptionsResponse = await res.json();
+        if (cancelled || !data?.window_5y || !data?.window_10y) return;
+        assumptionsCacheRef.current.set(cacheKey, data);
+        syncPresetFromData(data);
+      } catch {
+        // Falha silenciosa: mantém premissas manuais atuais
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portfolioId, backtestAsOfIso, applyHistoricalWindow]);
+
+  const handleSelectAssumptionPreset = (mode: 'current' | 'avg5y' | 'avg10y') => {
+    setAssumptionPreset(mode);
+    if (mode === 'current') {
+      setCdiAnnual(macroRates.cdiAnnual);
+      setIpcaAnnual(macroRates.ipcaAnnual);
+      setRvAppreciationRealAnnual(4.0);
+      setOverrideRvDyAnnual(null);
+      return;
+    }
+    if (!assumptionsData) return;
+    applyHistoricalWindow(mode === 'avg5y' ? assumptionsData.window_5y : assumptionsData.window_10y);
+  };
+
+  const activeReferenceWindow = assumptionsData
+    ? assumptionPreset === 'avg5y'
+      ? assumptionsData.window_5y
+      : assumptionsData.window_10y
+    : null;
+  const refYearsLabel = activeReferenceWindow ? `${activeReferenceWindow.years}a` : '10a';
+
+  const hasHistoricalDivergence = useMemo(() => {
+    if (!activeReferenceWindow || (assumptionPreset !== 'avg5y' && assumptionPreset !== 'avg10y')) {
+      return false;
+    }
+    const basePairs: Array<[AssumptionMetric, number]> = [
+      [activeReferenceWindow.cdi_annual, macroRates.cdiAnnual],
+      [activeReferenceWindow.ipca_annual, macroRates.ipcaAnnual],
+      [activeReferenceWindow.rv_appreciation_real_annual, 4.0],
+      [activeReferenceWindow.rv_dy_annual, liveProjection.impliedRvDyAnnual],
+    ];
+    return basePairs.some(([metric, baseline]) => metric.has_data && Math.abs(metric.value - baseline) >= 2.0 - 1e-6);
+  }, [
+    activeReferenceWindow,
+    assumptionPreset,
+    macroRates.cdiAnnual,
+    macroRates.ipcaAnnual,
+    liveProjection.impliedRvDyAnnual,
+  ]);
+
   const projection = backtestResult ? backtestResult.projection : liveProjection;
   const activeSnapshots = projection.horizons[horizon];
   const activeTimeline = backtestResult
@@ -428,6 +550,40 @@ export default function PortfolioProjectionsSection({
             marginBottom: '1rem',
           }}
         >
+          <div className="flex-row items-center justify-between flex-wrap gap-sm mb-sm">
+            <span className="text-xs font-mono text-secondary">Preenchimento automático:</span>
+            <div className="flex-row items-center flex-wrap gap-xs">
+              <button
+                type="button"
+                onClick={() => handleSelectAssumptionPreset('current')}
+                className={assumptionPreset === 'current' ? 'tab-btn active' : 'tab-btn'}
+                style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}
+              >
+                Atual
+              </button>
+              {assumptionsData && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAssumptionPreset('avg5y')}
+                    className={assumptionPreset === 'avg5y' ? 'tab-btn active' : 'tab-btn'}
+                    style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}
+                  >
+                    Média 5a
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAssumptionPreset('avg10y')}
+                    className={assumptionPreset === 'avg10y' ? 'tab-btn active' : 'tab-btn'}
+                    style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}
+                  >
+                    Média 10a (Rec.)
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-cdi" className="text-xs text-secondary font-mono">CDI Base (% a.a.)</label>
@@ -438,9 +594,17 @@ export default function PortfolioProjectionsSection({
                 min="0"
                 max="40"
                 value={cdiAnnual}
-                onChange={(e) => setCdiAnnual(Math.max(0, parseFloat(e.target.value) || 0))}
+                onChange={(e) => {
+                  setCdiAnnual(Math.max(0, parseFloat(e.target.value) || 0));
+                  setAssumptionPreset('custom');
+                }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.cdi_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.cdi_annual.value.toFixed(2)}% · {activeReferenceWindow.cdi_annual.source}
+                </span>
+              )}
             </div>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-ipca" className="text-xs text-secondary font-mono">IPCA Projetado (% a.a.)</label>
@@ -451,9 +615,17 @@ export default function PortfolioProjectionsSection({
                 min="0"
                 max="30"
                 value={ipcaAnnual}
-                onChange={(e) => setIpcaAnnual(Math.max(0, parseFloat(e.target.value) || 0))}
+                onChange={(e) => {
+                  setIpcaAnnual(Math.max(0, parseFloat(e.target.value) || 0));
+                  setAssumptionPreset('custom');
+                }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.ipca_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.ipca_annual.value.toFixed(2)}% · {activeReferenceWindow.ipca_annual.source}
+                </span>
+              )}
             </div>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-rv-app" className="text-xs text-secondary font-mono">Valorização Real RV (% a.a.)</label>
@@ -464,9 +636,17 @@ export default function PortfolioProjectionsSection({
                 min="-10"
                 max="25"
                 value={rvAppreciationRealAnnual}
-                onChange={(e) => setRvAppreciationRealAnnual(parseFloat(e.target.value) || 0)}
+                onChange={(e) => {
+                  setRvAppreciationRealAnnual(parseFloat(e.target.value) || 0);
+                  setAssumptionPreset('custom');
+                }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.rv_appreciation_real_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.rv_appreciation_real_annual.value.toFixed(2)}% · {activeReferenceWindow.rv_appreciation_real_annual.source}
+                </span>
+              )}
             </div>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-rv-dy" className="text-xs text-secondary font-mono">DY RV (% a.a.)</label>
@@ -480,11 +660,30 @@ export default function PortfolioProjectionsSection({
                 onChange={(e) => {
                   const val = parseFloat(e.target.value);
                   setOverrideRvDyAnnual(isNaN(val) ? null : Math.max(0, val));
+                  setAssumptionPreset('custom');
                 }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.rv_dy_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.rv_dy_annual.value.toFixed(2)}% · {activeReferenceWindow.rv_dy_annual.source}
+                </span>
+              )}
             </div>
           </div>
+
+          {horizon === 'short' && (assumptionPreset === 'avg5y' || assumptionPreset === 'avg10y') && (
+            <p className="text-xs text-muted mt-sm" style={{ marginBottom: 0 }}>
+              Dica: para curto prazo (3m–12m), taxas atuais costumam refletir melhor os contratos vigentes.
+            </p>
+          )}
+
+          {hasHistoricalDivergence && (
+            <p className="text-xs mt-sm" style={{ color: '#f59e0b', marginBottom: 0 }}>
+              Atenção: a média histórica selecionada diverge em pelo menos 2 p.p. das taxas atuais da carteira.
+            </p>
+          )}
+
           <label className="flex-row items-center gap-xs text-xs text-secondary mt-sm" style={{ cursor: 'pointer' }}>
             <input
               type="checkbox"

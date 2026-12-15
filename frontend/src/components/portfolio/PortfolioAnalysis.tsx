@@ -514,6 +514,7 @@ export default function PortfolioAnalysis({
 
       {/* 🔮 SEÇÃO 1: Estimativas da Carteira (Curto, Médio e Longo Prazo) */}
       <PortfolioProjectionsSection
+        portfolioId={portfolioId}
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}

@@ -142,7 +142,7 @@ func main() {
 	portfolioRepo := portfolio.NewRepository(dbPool)
 	portfolioService := portfolio.NewService(portfolioRepo, marketService, marketProvider, fiService, uow)
 	dividendGateway := dividend.NewDefaultGateway(rdb, config.Envs.RedisTTLDividends)
-	portfolioService.WithDividendProvider(dividendGateway)
+	portfolioService.WithDividendProvider(dividendGateway).WithCache(rdb)
 	portfolioHandler := portfolio.NewHandler(portfolioService)
 	portfolioWorker := portfolio.NewDailyWorker(portfolioRepo, marketProvider)
 	dividendWorker := portfolio.NewDividendWorker(portfolioRepo, dividendGateway)
@@ -296,6 +296,7 @@ func main() {
 			r.Delete("/portfolios/{id}/transactions/{txId}", portfolioHandler.DeleteTransaction)
 			r.Get("/portfolios/{id}/performance", portfolioHandler.GetPerformance)
 			r.Get("/portfolios/{id}/dividends", portfolioHandler.GetDividends)
+			r.Get("/portfolios/{id}/projection-assumptions", portfolioHandler.GetProjectionAssumptions)
 			r.Get("/portfolios/{id}/export", portfolioHandler.ExportPortfolio)
 
 			// Renda Fixa

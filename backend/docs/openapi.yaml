@@ -880,6 +880,35 @@ paths:
         '200':
           description: Transação removida e carteira recalculada
 
+  /portfolios/{id}/projection-assumptions:
+    get:
+      summary: Obter médias históricas de 5 e 10 anos para premissas de projeção
+      tags:
+        - Portfólios
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: as_of
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2026-12-14"
+      responses:
+        '200':
+          description: Médias históricas de 5 e 10 anos (CDI, IPCA, IBOV real e DY da carteira)
+        '400':
+          description: Parâmetros inválidos
+        '401':
+          description: Não autorizado
+
   /portfolios/{id}/performance:
     get:
       summary: Evolução Patrimonial Diária do Portfólio (LOCF)

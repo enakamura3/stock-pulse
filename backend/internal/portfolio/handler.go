@@ -34,6 +34,7 @@ type PortfolioService interface {
 	GetAssetMetadata(ctx context.Context, ticker string) (*AssetMetadata, error)
 	GetAssetDividends(ctx context.Context, ticker string) ([]AssetDividendItem, error)
 	GetTickerCustody(ctx context.Context, userID, ticker string) (*TickerCustodyResponse, error)
+	GetProjectionAssumptions(ctx context.Context, userID, portfolioID, asOfStr string) (*ProjectionAssumptionsResponse, error)
 	ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error)
 	UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error
 
@@ -593,6 +594,37 @@ func (h *Handler) GetTickerCustody(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputils.RespondWithJSON(w, http.StatusOK, custody)
+}
+
+// GetProjectionAssumptions retorna médias históricas de 5 e 10 anos (macro e DY da carteira) para projeções.
+func (h *Handler) GetProjectionAssumptions(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(auth.UserIDKey).(string)
+	if !ok || userID == "" {
+		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+		return
+	}
+
+	portfolioID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if portfolioID == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "ID da carteira é obrigatório")
+		return
+	}
+
+	asOfStr := strings.TrimSpace(r.URL.Query().Get("as_of"))
+	if asOfStr != "" {
+		if _, err := time.Parse("2006-01-02", asOfStr); err != nil {
+			httputils.RespondWithError(w, http.StatusBadRequest, "Parâmetro as_of inválido (use YYYY-MM-DD)")
+			return
+		}
+	}
+
+	res, err := h.service.GetProjectionAssumptions(ctxOrDefault(r), userID, portfolioID, asOfStr)
+	if err != nil {
+		httputils.RespondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, res)
 }
 
 // BulkImportTransactions processa um arquivo CSV contendo múltiplas transações.
