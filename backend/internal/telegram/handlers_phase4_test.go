@@ -242,36 +242,42 @@ func TestDailyDigestWorker_Phase4_CoverageBranches(t *testing.T) {
 		fiSvc := new(MockFixedIncomeSvc)
 		notifier := new(MockDigestNotifier)
 
-		uID := uuid.New()
+		uID1 := uuid.New()
+		uID2 := uuid.New()
 		pID1 := "p-already-sent"
-		pID2 := "p-unnamed"
+		pID2 := "p-secondary"
+		pIDUnnamed := "p-unnamed"
 
 		todayStr := targetTime.Format("2006-01-02")
-		// Mark pID1 as already sent in Redis
-		_ = rdb.Set(context.Background(), "daily_digest_sent:"+uID.String()+":"+pID1+":"+todayStr, "1", 24*time.Hour)
+		// Mark uID1 default portfolio (pID1) as already sent in Redis
+		_ = rdb.Set(context.Background(), "daily_digest_sent:"+uID1.String()+":"+pID1+":"+todayStr, "1", 24*time.Hour)
 
 		repo.On("GetLinkedUsers", mock.Anything).Return([]TelegramUserLink{
-			{UserID: uID, TelegramChatID: 300, UserName: "UnnamedTester"},
+			{UserID: uID1, TelegramChatID: 300, UserName: "DedupTester"},
+			{UserID: uID2, TelegramChatID: 301, UserName: "UnnamedTester"},
 		}, nil)
 
-		svc.On("GetActivePortfolio", mock.Anything, int64(300)).Return(pID2, nil)
-		pSvc.On("GetPortfolios", mock.Anything, uID.String()).Return([]portfolio.Portfolio{
-			{ID: pID1, Name: "Enviada", BaseCurrency: "BRL"},
-			{ID: pID2, Name: "", BaseCurrency: "BRL"}, // Empty name should default to "Principal"
+		pSvc.On("GetPortfolios", mock.Anything, uID1.String()).Return([]portfolio.Portfolio{
+			{ID: pID1, Name: "Enviada", BaseCurrency: "BRL", IsDefault: true},
+			{ID: pID2, Name: "Secundária", BaseCurrency: "BRL", IsDefault: false},
 		}, nil)
 
-		pSvc.On("GetPortfolioDetails", mock.Anything, pID2, uID.String()).Return(
-			&portfolio.Portfolio{ID: pID2, Name: "", BaseCurrency: "BRL"},
+		pSvc.On("GetPortfolios", mock.Anything, uID2.String()).Return([]portfolio.Portfolio{
+			{ID: pIDUnnamed, Name: "", BaseCurrency: "BRL", IsDefault: true}, // Empty name should default to "Principal"
+		}, nil)
+
+		pSvc.On("GetPortfolioDetails", mock.Anything, pIDUnnamed, uID2.String()).Return(
+			&portfolio.Portfolio{ID: pIDUnnamed, Name: "", BaseCurrency: "BRL", IsDefault: true},
 			[]portfolio.Position{
 				{Ticker: "WEGE3", Quantity: 50, CurrentPrice: 40.0, CurrentValue: 2000.0, TotalCost: 1800.0, DailyChange: 0.5, DailyChangePercent: 1.25},
 			},
 			nil,
 		)
 
-		pSvc.On("GetPortfolioDividends", mock.Anything, pID2, uID.String()).Return([]portfolio.CalculatedDividend{}, nil)
+		pSvc.On("GetPortfolioDividends", mock.Anything, pIDUnnamed, uID2.String()).Return([]portfolio.CalculatedDividend{}, nil)
 
 		notifier.On("SendDailyDigest",
-			int64(300),
+			int64(301),
 			"UnnamedTester",
 			"Principal", // Defaulted
 			"BRL",
@@ -299,6 +305,7 @@ func TestDailyDigestWorker_Phase4_CoverageBranches(t *testing.T) {
 		}
 
 		w.ProcessDailyDigests(context.Background())
+		pSvc.AssertNotCalled(t, "GetPortfolioDetails", mock.Anything, pID2, mock.Anything)
 		notifier.AssertExpectations(t)
 	})
 }
