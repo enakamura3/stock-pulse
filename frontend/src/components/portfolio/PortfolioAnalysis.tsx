@@ -514,12 +514,16 @@ export default function PortfolioAnalysis({
 
       {/* 🔮 SEÇÃO 1: Estimativas da Carteira (Curto, Médio e Longo Prazo) */}
       <PortfolioProjectionsSection
+        portfolioId={portfolioId}
         positions={positions}
         fiPositions={fiPositions}
         treasuryPositions={treasuryPositions}
         dividends={dividends}
         macroRates={macroRates}
         kpiCurrency={currency}
+        rvPerf={baseRvPerformance}
+        fiPerf={activeFiPerf}
+        tdPerf={activeTdPerf}
       />
 
       {/* 🎯 SEÇÃO 2: Alocação Estratégica & Rebalanceamento */}

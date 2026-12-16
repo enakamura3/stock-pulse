@@ -18,6 +18,7 @@ import (
 	"github.com/onigiri/stock-pulse/backend/internal/fixedincome"
 	"github.com/onigiri/stock-pulse/backend/internal/history"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
+	"github.com/redis/go-redis/v9"
 )
 
 // determineAssetType define a categoria oficial do ativo no banco
@@ -86,6 +87,7 @@ type Service struct {
 	fiService        fixedincome.Service
 	uow              database.UnitOfWork
 	dividendProvider DividendProvider
+	rdb              redis.Cmdable
 }
 
 // NewService cria uma nova instância de Service.
@@ -102,6 +104,12 @@ func NewService(repo PortfolioRepository, marketService MarketService, marketPro
 // WithDividendProvider injeta o provedor de proventos para consultas sob demanda de ativos fora da carteira.
 func (s *Service) WithDividendProvider(dp DividendProvider) *Service {
 	s.dividendProvider = dp
+	return s
+}
+
+// WithCache injeta o cliente Redis para cache de premissas macro históricas.
+func (s *Service) WithCache(rdb redis.Cmdable) *Service {
+	s.rdb = rdb
 	return s
 }
 

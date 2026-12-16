@@ -277,6 +277,14 @@ describe('computePortfolioProjections', () => {
     expect(result.shortTermCashFlow.maturing12m).toBe(23350); // + fi3 (3150)
 
     expect(result.horizons.short).toHaveLength(3);
+    expect(result.horizons.short[0].conservativePortfolio).toBeLessThan(result.horizons.short[0].projectedPortfolio);
+    expect(result.horizons.short[0].projectedPortfolio).toBeLessThan(result.horizons.short[0].optimisticPortfolio);
+    expect(result.horizons.short[0].conservativeMonthlyPassiveIncome).toBeLessThanOrEqual(
+      result.horizons.short[0].projectedMonthlyPassiveIncome
+    );
+    expect(result.horizons.short[0].projectedMonthlyPassiveIncome).toBeLessThanOrEqual(
+      result.horizons.short[0].optimisticMonthlyPassiveIncome
+    );
     expect(result.horizons.medium).toHaveLength(3);
     expect(result.horizons.long).toHaveLength(3);
     expect(result.timelineShort).toHaveLength(12);
@@ -401,5 +409,28 @@ describe('computePortfolioProjections', () => {
       referenceDate: refDate,
     });
     expect(crashResult.horizons.medium[2].annualizedReturnPct).toBe(0);
+
+    // Cover monthlyContributionsOverride (suppresses automatic dividend reinvestment in overridden months)
+    const overrideResult = computePortfolioProjections({
+      positions: mockPositions,
+      fiPositions: [],
+      treasuryPositions: [],
+      dividends: mockDividends,
+      macroRates: { cdiAnnual: 10, selicAnnual: 10, ipcaAnnual: 0 },
+      assumptions: {
+        monthlyContribution: 1000,
+        adjustContributionByInflation: false,
+        reinvestDividends: true,
+        showRealValues: false,
+        cdiAnnual: 10,
+        ipcaAnnual: 0,
+        rvAppreciationRealAnnual: 4,
+        monthlyGoal: 0,
+      },
+      referenceDate: refDate,
+      monthlyContributionsOverride: { 1: 2500, 2: 0 },
+    });
+    expect(overrideResult.horizons.short[0].contributionsTotal).toBe(3500);
+    expect(overrideResult.monthlyTimeline240).toHaveLength(240);
   });
 });

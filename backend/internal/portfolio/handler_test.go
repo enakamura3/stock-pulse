@@ -118,6 +118,14 @@ func (m *MockPortfolioService) GetTickerCustody(ctx context.Context, userID, tic
 	return nil, args.Error(1)
 }
 
+func (m *MockPortfolioService) GetProjectionAssumptions(ctx context.Context, userID, portfolioID, asOfStr string) (*ProjectionAssumptionsResponse, error) {
+	args := m.Called(ctx, userID, portfolioID, asOfStr)
+	if args.Get(0) != nil {
+		return args.Get(0).(*ProjectionAssumptionsResponse), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func (m *MockPortfolioService) ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error) {
 	args := m.Called(ctx)
 	if args.Get(0) != nil {

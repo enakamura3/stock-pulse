@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import {
   AreaChart,
   Area,
@@ -9,19 +9,66 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { apiFetch } from '@/lib/api';
 import { useThemeOptional } from '@/components/ThemeProvider';
-import { Position, FixedIncomePosition, TreasuryPosition, CalculatedDividend } from '../types';
+import {
+  Position,
+  FixedIncomePosition,
+  TreasuryPosition,
+  CalculatedDividend,
+  PerformancePoint,
+  TreasuryPerfPoint,
+} from '../types';
 import { formatMoney, MacroRates, parseCurrency } from '../helpers';
 import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
+import { formatIsoDateBr } from './consolidatedPerformance';
 import { computePortfolioProjections, ProjectionHorizon } from './projections';
+import {
+  BacktestContributionMode,
+  BacktestPreset,
+  buildHistoricalPortfolioSeries,
+  resolvePresetCutoffIso,
+  runHistoricalProjectionBacktest,
+} from './projectionBacktest';
+import ProjectionBacktestBanner from './ProjectionBacktestBanner';
+
+export type AssumptionPresetMode = 'current' | 'avg5y' | 'avg10y' | 'custom';
+
+export interface AssumptionMetric {
+  value: number;
+  has_data: boolean;
+  source: string;
+  sample_size: number;
+}
+
+export interface AssumptionWindow {
+  years: number;
+  start_date: string;
+  end_date: string;
+  cdi_annual: AssumptionMetric;
+  ipca_annual: AssumptionMetric;
+  rv_appreciation_real_annual: AssumptionMetric;
+  rv_dy_annual: AssumptionMetric;
+}
+
+export interface ProjectionAssumptionsResponse {
+  as_of_date: string;
+  recommended: string;
+  window_5y: AssumptionWindow;
+  window_10y: AssumptionWindow;
+}
 
 export interface PortfolioProjectionsSectionProps {
+  portfolioId?: string;
   positions: Position[];
   fiPositions: FixedIncomePosition[];
   treasuryPositions: TreasuryPosition[];
   dividends: CalculatedDividend[];
   macroRates: MacroRates;
   kpiCurrency: string;
+  rvPerf?: PerformancePoint[];
+  fiPerf?: PerformancePoint[];
+  tdPerf?: TreasuryPerfPoint[];
 }
 
 function formatMonthsDuration(months: number): string {
@@ -33,12 +80,16 @@ function formatMonthsDuration(months: number): string {
 }
 
 export default function PortfolioProjectionsSection({
+  portfolioId,
   positions,
   fiPositions,
   treasuryPositions,
   dividends,
   macroRates,
   kpiCurrency,
+  rvPerf,
+  fiPerf,
+  tdPerf,
 }: PortfolioProjectionsSectionProps) {
   const themeContext = useThemeOptional();
   const isLight = themeContext?.theme === 'light';
@@ -61,6 +112,14 @@ export default function PortfolioProjectionsSection({
   const [ipcaAnnual, setIpcaAnnual] = useState<number>(macroRates.ipcaAnnual);
   const [rvAppreciationRealAnnual, setRvAppreciationRealAnnual] = useState<number>(4.0);
   const [overrideRvDyAnnual, setOverrideRvDyAnnual] = useState<number | null>(null);
+  const [assumptionPreset, setAssumptionPreset] = useState<AssumptionPresetMode>('current');
+  const [assumptionsData, setAssumptionsData] = useState<ProjectionAssumptionsResponse | null>(null);
+  const assumptionsCacheRef = useRef<Map<string, ProjectionAssumptionsResponse>>(new Map());
+  const assumptionPresetRef = useRef<AssumptionPresetMode>('current');
+  assumptionPresetRef.current = assumptionPreset;
+  const [backtestPreset, setBacktestPreset] = useState<BacktestPreset>('LIVE');
+  const [customStartDate, setCustomStartDate] = useState<string>('');
+  const [contributionMode, setContributionMode] = useState<BacktestContributionMode>('planned');
 
   useEffect(() => {
     try {
@@ -82,10 +141,22 @@ export default function PortfolioProjectionsSection({
     } catch {}
   }, []);
 
+  const applyHistoricalWindow = useCallback((win: AssumptionWindow) => {
+    if (win.cdi_annual.has_data) setCdiAnnual(win.cdi_annual.value);
+    if (win.ipca_annual.has_data) setIpcaAnnual(win.ipca_annual.value);
+    if (win.rv_appreciation_real_annual.has_data) {
+      setRvAppreciationRealAnnual(win.rv_appreciation_real_annual.value);
+    }
+    if (win.rv_dy_annual.has_data) {
+      setOverrideRvDyAnnual(win.rv_dy_annual.value);
+    }
+  }, []);
+
   useEffect(() => {
+    if (assumptionPreset !== 'current') return;
     setCdiAnnual(macroRates.cdiAnnual);
     setIpcaAnnual(macroRates.ipcaAnnual);
-  }, [macroRates.cdiAnnual, macroRates.ipcaAnnual]);
+  }, [macroRates.cdiAnnual, macroRates.ipcaAnnual, assumptionPreset]);
 
   const handleContributionChange = (raw: string) => {
     setContributionInput(raw);
@@ -98,45 +169,175 @@ export default function PortfolioProjectionsSection({
     }
   };
 
-  const projection = useMemo(() => {
+  const assumptions = useMemo(
+    () => ({
+      monthlyContribution,
+      adjustContributionByInflation,
+      reinvestDividends,
+      showRealValues,
+      cdiAnnual,
+      ipcaAnnual,
+      rvAppreciationRealAnnual,
+      overrideRvDyAnnual,
+      monthlyGoal,
+    }),
+    [
+      monthlyContribution,
+      adjustContributionByInflation,
+      reinvestDividends,
+      showRealValues,
+      cdiAnnual,
+      ipcaAnnual,
+      rvAppreciationRealAnnual,
+      overrideRvDyAnnual,
+      monthlyGoal,
+    ]
+  );
+
+  const liveProjection = useMemo(() => {
     return computePortfolioProjections({
       positions,
       fiPositions,
       treasuryPositions,
       dividends,
       macroRates,
-      assumptions: {
-        monthlyContribution,
-        adjustContributionByInflation,
-        reinvestDividends,
-        showRealValues,
-        cdiAnnual,
-        ipcaAnnual,
-        rvAppreciationRealAnnual,
-        overrideRvDyAnnual,
-        monthlyGoal,
-      },
+      assumptions,
+    });
+  }, [positions, fiPositions, treasuryPositions, dividends, macroRates, assumptions]);
+
+  const history = useMemo(
+    () => buildHistoricalPortfolioSeries({ rvPerf, fiPerf, tdPerf }),
+    [rvPerf, fiPerf, tdPerf]
+  );
+
+  const handleBacktestPresetChange = (nextPreset: BacktestPreset) => {
+    setBacktestPreset(nextPreset);
+    if (nextPreset === 'CUSTOM' && !customStartDate && history.length >= 2) {
+      const fallbackCutoff = resolvePresetCutoffIso(history[history.length - 1].date, '3M');
+      setCustomStartDate(fallbackCutoff < history[0].date ? history[0].date : fallbackCutoff);
+    }
+  };
+
+  const backtestResult = useMemo(() => {
+    if (backtestPreset === 'LIVE' || history.length < 2) return null;
+    const latestIso = history[history.length - 1].date;
+    const targetStartIso = resolvePresetCutoffIso(
+      latestIso,
+      backtestPreset,
+      customStartDate || history[0].date
+    );
+    return runHistoricalProjectionBacktest({
+      history,
+      rvPerf,
+      positions,
+      fiPositions,
+      treasuryPositions,
+      dividends,
+      fallbackMacroRates: macroRates,
+      assumptions,
+      targetStartIso,
+      contributionMode,
     });
   }, [
+    backtestPreset,
+    history,
+    customStartDate,
+    rvPerf,
     positions,
     fiPositions,
     treasuryPositions,
     dividends,
     macroRates,
-    monthlyContribution,
-    adjustContributionByInflation,
-    reinvestDividends,
-    showRealValues,
-    cdiAnnual,
-    ipcaAnnual,
-    rvAppreciationRealAnnual,
-    overrideRvDyAnnual,
-    monthlyGoal,
+    assumptions,
+    contributionMode,
   ]);
 
+  const isBacktestActive = Boolean(backtestResult);
+  const backtestAsOfIso = backtestResult ? backtestResult.summaryToToday.startDateIso : '';
+
+  useEffect(() => {
+    if (!portfolioId) return;
+    const syncPresetFromData = (data: ProjectionAssumptionsResponse) => {
+      setAssumptionsData(data);
+      if (assumptionPresetRef.current === 'avg5y') applyHistoricalWindow(data.window_5y);
+      else if (assumptionPresetRef.current === 'avg10y') applyHistoricalWindow(data.window_10y);
+    };
+
+    const cacheKey = `${portfolioId}:${backtestAsOfIso || 'LIVE'}`;
+    const cached = assumptionsCacheRef.current.get(cacheKey);
+    if (cached) {
+      syncPresetFromData(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const qs = backtestAsOfIso ? `?as_of=${encodeURIComponent(backtestAsOfIso)}` : '';
+    (async () => {
+      try {
+        const res = await apiFetch(`/portfolios/${portfolioId}/projection-assumptions${qs}`);
+        if (!res.ok) return;
+        const data: ProjectionAssumptionsResponse = await res.json();
+        if (cancelled || !data?.window_5y || !data?.window_10y) return;
+        assumptionsCacheRef.current.set(cacheKey, data);
+        syncPresetFromData(data);
+      } catch {
+        // Falha silenciosa: mantém premissas manuais atuais
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portfolioId, backtestAsOfIso, applyHistoricalWindow]);
+
+  const handleSelectAssumptionPreset = (mode: 'current' | 'avg5y' | 'avg10y') => {
+    setAssumptionPreset(mode);
+    if (mode === 'current') {
+      setCdiAnnual(macroRates.cdiAnnual);
+      setIpcaAnnual(macroRates.ipcaAnnual);
+      setRvAppreciationRealAnnual(4.0);
+      setOverrideRvDyAnnual(null);
+      return;
+    }
+    if (!assumptionsData) return;
+    applyHistoricalWindow(mode === 'avg5y' ? assumptionsData.window_5y : assumptionsData.window_10y);
+  };
+
+  const activeReferenceWindow = assumptionsData
+    ? assumptionPreset === 'avg5y'
+      ? assumptionsData.window_5y
+      : assumptionsData.window_10y
+    : null;
+  const refYearsLabel = activeReferenceWindow ? `${activeReferenceWindow.years}a` : '10a';
+
+  const hasHistoricalDivergence = useMemo(() => {
+    if (!activeReferenceWindow || (assumptionPreset !== 'avg5y' && assumptionPreset !== 'avg10y')) {
+      return false;
+    }
+    const basePairs: Array<[AssumptionMetric, number]> = [
+      [activeReferenceWindow.cdi_annual, macroRates.cdiAnnual],
+      [activeReferenceWindow.ipca_annual, macroRates.ipcaAnnual],
+      [activeReferenceWindow.rv_appreciation_real_annual, 4.0],
+      [activeReferenceWindow.rv_dy_annual, liveProjection.impliedRvDyAnnual],
+    ];
+    return basePairs.some(([metric, baseline]) => metric.has_data && Math.abs(metric.value - baseline) >= 2.0 - 1e-6);
+  }, [
+    activeReferenceWindow,
+    assumptionPreset,
+    macroRates.cdiAnnual,
+    macroRates.ipcaAnnual,
+    liveProjection.impliedRvDyAnnual,
+  ]);
+
+  const projection = backtestResult ? backtestResult.projection : liveProjection;
   const activeSnapshots = projection.horizons[horizon];
-  const activeTimeline =
-    horizon === 'short'
+  const activeTimeline = backtestResult
+    ? horizon === 'short'
+      ? backtestResult.timelineShort
+      : horizon === 'medium'
+        ? backtestResult.timelineMedium
+        : backtestResult.timelineLong
+    : horizon === 'short'
       ? projection.timelineShort
       : horizon === 'medium'
         ? projection.timelineMedium
@@ -184,29 +385,42 @@ export default function PortfolioProjectionsSection({
           emoji="🔮"
           title="Estimativas da Carteira (Curto, Médio e Longo Prazo)"
           subtitle={
-            showRealValues
-              ? 'Projeção consolidada de montante, proventos e rentabilidade em poder de compra atual (descontando IPCA)'
-              : 'Projeção consolidada nominal de montante, proventos e rentabilidade (RV + Renda Fixa + Tesouro)'
+            isBacktestActive
+              ? 'Simulação retroativa nominal comparando a trajetória estimada a partir da data base com o patrimônio realizado'
+              : showRealValues
+                ? 'Projeção consolidada de montante, proventos e rentabilidade em poder de compra atual (descontando IPCA)'
+                : 'Projeção consolidada nominal de montante, proventos e rentabilidade (RV + Renda Fixa + Tesouro)'
           }
         />
 
         <div className="flex-row gap-xs flex-wrap items-center">
           <button
             type="button"
+            disabled={isBacktestActive}
             onClick={() => setShowRealValues(v => !v)}
+            title={
+              isBacktestActive
+                ? 'Comparações históricas utilizam valores nominais para bater diretamente com o saldo real da carteira'
+                : undefined
+            }
             style={{
-              background: showRealValues ? 'var(--accent-bg)' : 'var(--input-bg)',
-              border: `1px solid ${showRealValues ? 'var(--accent-color)' : 'var(--panel-border)'}`,
+              background: !isBacktestActive && showRealValues ? 'var(--accent-bg)' : 'var(--input-bg)',
+              border: `1px solid ${!isBacktestActive && showRealValues ? 'var(--accent-color)' : 'var(--panel-border)'}`,
               borderRadius: '6px',
               padding: '0.35rem 0.7rem',
               fontSize: '0.72rem',
               fontWeight: 600,
               fontFamily: 'var(--font-mono)',
-              color: showRealValues ? 'var(--accent-color)' : 'var(--text-secondary)',
-              cursor: 'pointer',
+              color: !isBacktestActive && showRealValues ? 'var(--accent-color)' : 'var(--text-secondary)',
+              cursor: isBacktestActive ? 'not-allowed' : 'pointer',
+              opacity: isBacktestActive ? 0.75 : 1,
             }}
           >
-            {showRealValues ? '🛡️ Poder de Compra (Real)' : '💵 Valores Nominais'}
+            {isBacktestActive
+              ? '💵 Base Nominal (Comparação)'
+              : showRealValues
+                ? '🛡️ Poder de Compra (Real)'
+                : '💵 Valores Nominais'}
           </button>
 
           <button
@@ -246,6 +460,22 @@ export default function PortfolioProjectionsSection({
           </button>
         </div>
       </div>
+
+      {/* Controles de Data Base / Backtest Histórico */}
+      {history.length >= 2 && (
+        <ProjectionBacktestBanner
+          preset={backtestPreset}
+          onPresetChange={handleBacktestPresetChange}
+          customDate={customStartDate}
+          onCustomDateChange={setCustomStartDate}
+          minDate={history[0].date}
+          maxDate={history[history.length - 1].date}
+          contributionMode={contributionMode}
+          onContributionModeChange={setContributionMode}
+          summary={backtestResult?.summaryToToday ?? null}
+          currency={currency}
+        />
+      )}
 
       {/* Controles de Horizonte & Aporte */}
       <div
@@ -320,6 +550,40 @@ export default function PortfolioProjectionsSection({
             marginBottom: '1rem',
           }}
         >
+          <div className="flex-row items-center justify-between flex-wrap gap-sm mb-sm">
+            <span className="text-xs font-mono text-secondary">Preenchimento automático:</span>
+            <div className="flex-row items-center flex-wrap gap-xs">
+              <button
+                type="button"
+                onClick={() => handleSelectAssumptionPreset('current')}
+                className={assumptionPreset === 'current' ? 'tab-btn active' : 'tab-btn'}
+                style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}
+              >
+                Atual
+              </button>
+              {assumptionsData && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAssumptionPreset('avg5y')}
+                    className={assumptionPreset === 'avg5y' ? 'tab-btn active' : 'tab-btn'}
+                    style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}
+                  >
+                    Média 5a
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAssumptionPreset('avg10y')}
+                    className={assumptionPreset === 'avg10y' ? 'tab-btn active' : 'tab-btn'}
+                    style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}
+                  >
+                    Média 10a (Rec.)
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-cdi" className="text-xs text-secondary font-mono">CDI Base (% a.a.)</label>
@@ -330,9 +594,17 @@ export default function PortfolioProjectionsSection({
                 min="0"
                 max="40"
                 value={cdiAnnual}
-                onChange={(e) => setCdiAnnual(Math.max(0, parseFloat(e.target.value) || 0))}
+                onChange={(e) => {
+                  setCdiAnnual(Math.max(0, parseFloat(e.target.value) || 0));
+                  setAssumptionPreset('custom');
+                }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.cdi_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.cdi_annual.value.toFixed(2)}% · {activeReferenceWindow.cdi_annual.source}
+                </span>
+              )}
             </div>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-ipca" className="text-xs text-secondary font-mono">IPCA Projetado (% a.a.)</label>
@@ -343,9 +615,17 @@ export default function PortfolioProjectionsSection({
                 min="0"
                 max="30"
                 value={ipcaAnnual}
-                onChange={(e) => setIpcaAnnual(Math.max(0, parseFloat(e.target.value) || 0))}
+                onChange={(e) => {
+                  setIpcaAnnual(Math.max(0, parseFloat(e.target.value) || 0));
+                  setAssumptionPreset('custom');
+                }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.ipca_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.ipca_annual.value.toFixed(2)}% · {activeReferenceWindow.ipca_annual.source}
+                </span>
+              )}
             </div>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-rv-app" className="text-xs text-secondary font-mono">Valorização Real RV (% a.a.)</label>
@@ -356,9 +636,17 @@ export default function PortfolioProjectionsSection({
                 min="-10"
                 max="25"
                 value={rvAppreciationRealAnnual}
-                onChange={(e) => setRvAppreciationRealAnnual(parseFloat(e.target.value) || 0)}
+                onChange={(e) => {
+                  setRvAppreciationRealAnnual(parseFloat(e.target.value) || 0);
+                  setAssumptionPreset('custom');
+                }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.rv_appreciation_real_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.rv_appreciation_real_annual.value.toFixed(2)}% · {activeReferenceWindow.rv_appreciation_real_annual.source}
+                </span>
+              )}
             </div>
             <div className="flex-col gap-xs">
               <label htmlFor="assump-rv-dy" className="text-xs text-secondary font-mono">DY RV (% a.a.)</label>
@@ -372,11 +660,30 @@ export default function PortfolioProjectionsSection({
                 onChange={(e) => {
                   const val = parseFloat(e.target.value);
                   setOverrideRvDyAnnual(isNaN(val) ? null : Math.max(0, val));
+                  setAssumptionPreset('custom');
                 }}
                 className="input font-mono text-xs"
               />
+              {activeReferenceWindow?.rv_dy_annual.has_data && (
+                <span className="text-xs text-muted font-mono">
+                  Ref. {refYearsLabel}: {activeReferenceWindow.rv_dy_annual.value.toFixed(2)}% · {activeReferenceWindow.rv_dy_annual.source}
+                </span>
+              )}
             </div>
           </div>
+
+          {horizon === 'short' && (assumptionPreset === 'avg5y' || assumptionPreset === 'avg10y') && (
+            <p className="text-xs text-muted mt-sm" style={{ marginBottom: 0 }}>
+              Dica: para curto prazo (3m–12m), taxas atuais costumam refletir melhor os contratos vigentes.
+            </p>
+          )}
+
+          {hasHistoricalDivergence && (
+            <p className="text-xs mt-sm" style={{ color: '#f59e0b', marginBottom: 0 }}>
+              Atenção: a média histórica selecionada diverge em pelo menos 2 p.p. das taxas atuais da carteira.
+            </p>
+          )}
+
           <label className="flex-row items-center gap-xs text-xs text-secondary mt-sm" style={{ cursor: 'pointer' }}>
             <input
               type="checkbox"
@@ -390,53 +697,107 @@ export default function PortfolioProjectionsSection({
 
       {/* 3 Cards de Estimativa do Horizonte Selecionado */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem', marginBottom: '1.25rem' }}>
-        {activeSnapshots.map(snap => (
-          <div
-            key={snap.months}
-            style={{
-              background: 'var(--input-bg)',
-              border: '1px solid var(--panel-border)',
-              borderRadius: '12px',
-              padding: '1rem 1.15rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.45rem',
-            }}
-          >
-            <div className="flex-row justify-between items-center">
-              <span className="font-mono text-xs font-bold text-accent" style={{ textTransform: 'uppercase' }}>
-                Em {snap.label}
-              </span>
-              <span
-                className={`font-mono text-xs font-bold ${snap.totalReturnPct >= 0 ? 'text-success' : 'text-danger'}`}
-              >
-                {snap.totalReturnPct >= 0 ? '+' : ''}{snap.totalReturnPct.toFixed(1)}% ({snap.annualizedReturnPct.toFixed(1)}% a.a.)
-              </span>
-            </div>
+        {activeSnapshots.map(snap => {
+          const comp = backtestResult?.snapshotComparisons[snap.months];
+          return (
+            <div
+              key={snap.months}
+              style={{
+                background: 'var(--input-bg)',
+                border: '1px solid var(--panel-border)',
+                borderRadius: '12px',
+                padding: '1rem 1.15rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.45rem',
+              }}
+            >
+              <div className="flex-row justify-between items-center">
+                <span className="font-mono text-xs font-bold text-accent" style={{ textTransform: 'uppercase' }}>
+                  Em {snap.label}{comp ? ` (${formatIsoDateBr(comp.targetDateIso)})` : ''}
+                </span>
+                <span
+                  className={`font-mono text-xs font-bold ${snap.totalReturnPct >= 0 ? 'text-success' : 'text-danger'}`}
+                >
+                  {snap.totalReturnPct >= 0 ? '+' : ''}{snap.totalReturnPct.toFixed(1)}% ({snap.annualizedReturnPct.toFixed(1)}% a.a.)
+                </span>
+              </div>
 
-            <div>
-              <div className="text-xs text-secondary">Montante Projetado</div>
-              <div className="text-xl font-extrabold font-mono" style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                {formatMoney(snap.projectedPortfolio, currency)}
+              <div>
+                <div className="text-xs text-secondary">Montante Projetado (Base)</div>
+                <div className="text-xl font-extrabold font-mono" style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                  {formatMoney(snap.projectedPortfolio, currency)}
+                </div>
+                <div className="flex-row justify-between text-xs font-mono mt-xs" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <span style={{ color: '#fbbf24' }}>
+                    Cons.: {formatMoney(snap.conservativePortfolio, currency)}
+                  </span>
+                  <span style={{ color: '#4ade80' }}>
+                    Otim.: {formatMoney(snap.optimisticPortfolio, currency)}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <div style={{ borderTop: '1px dashed var(--panel-border)', paddingTop: '0.45rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-              <div className="flex-row justify-between text-xs font-mono">
-                <span className="text-secondary">Renda Passiva Est.:</span>
-                <strong className="text-success">{formatMoney(snap.projectedMonthlyPassiveIncome, currency)}/mês</strong>
+              <div style={{ borderTop: '1px dashed var(--panel-border)', paddingTop: '0.45rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                <div className="flex-row justify-between text-xs font-mono">
+                  <span className="text-secondary">Renda Passiva Est.:</span>
+                  <strong className="text-success">{formatMoney(snap.projectedMonthlyPassiveIncome, currency)}/mês</strong>
+                </div>
+                <div className="flex-row justify-between text-xs font-mono">
+                  <span className="text-secondary">Faixa Renda (C–O):</span>
+                  <span className="text-secondary">
+                    {formatMoney(snap.conservativeMonthlyPassiveIncome, currency)} – {formatMoney(snap.optimisticMonthlyPassiveIncome, currency)}
+                  </span>
+                </div>
+                <div className="flex-row justify-between text-xs font-mono">
+                  <span className="text-secondary">Proventos RV Est.:</span>
+                  <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.projectedMonthlyDividends, currency)}/mês</span>
+                </div>
+                <div className="flex-row justify-between text-xs font-mono">
+                  <span className="text-secondary">Renda Acum. Período:</span>
+                  <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.cumulativeIncomeInPeriod, currency)}</span>
+                </div>
               </div>
-              <div className="flex-row justify-between text-xs font-mono">
-                <span className="text-secondary">Proventos RV Est.:</span>
-                <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.projectedMonthlyDividends, currency)}/mês</span>
-              </div>
-              <div className="flex-row justify-between text-xs font-mono">
-                <span className="text-secondary">Renda Acum. Período:</span>
-                <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.cumulativeIncomeInPeriod, currency)}</span>
-              </div>
+
+              {comp && (
+                <div
+                  data-testid={`snapshot-comparison-${snap.months}`}
+                  style={{
+                    borderTop: '1px solid var(--panel-border)',
+                    paddingTop: '0.45rem',
+                    marginTop: '0.1rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.2rem',
+                  }}
+                >
+                  {comp.isElapsed && comp.actualPortfolio !== null ? (
+                    <>
+                      <div className="flex-row justify-between items-center text-xs font-mono">
+                        <span className="text-secondary">Realizado na data:</span>
+                        <strong style={{ color: '#38bdf8' }}>{formatMoney(comp.actualPortfolio, currency)}</strong>
+                      </div>
+                      <div className="flex-row justify-between items-center text-xs font-mono">
+                        <span className="text-secondary">Desvio vs. est.:</span>
+                        <span className={`font-bold ${comp.diffMoney! >= -1e-6 ? 'text-success' : 'text-danger'}`}>
+                          {comp.diffMoney! >= -1e-6 ? '+' : ''}{formatMoney(comp.diffMoney!, currency)} ({comp.diffPct! >= -1e-6 ? '+' : ''}{comp.diffPct!.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="flex-row justify-between items-center text-xs font-mono">
+                        <span className="text-secondary">Proventos reais:</span>
+                        <span style={{ color: 'var(--text-primary)' }}>{formatMoney(comp.actualDividendsInPeriod!, currency)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs font-mono text-secondary">
+                      ⏳ Em andamento (alvo em {formatIsoDateBr(comp.targetDateIso)})
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Faixa de Fluxo de Caixa Curto Prazo (12m) */}
@@ -468,9 +829,7 @@ export default function PortfolioProjectionsSection({
       {/* Gráfico de Evolução / Cenários */}
       <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm">
         <span className="text-xs font-mono uppercase text-secondary">
-          {horizon === 'long'
-            ? 'Projeção de 3 Cenários (Conservador, Base e Otimista)'
-            : 'Trajetória Projetada no Período'}
+          Projeção de 3 Cenários (Conservador, Base e Otimista)
         </span>
         <div className="flex-row gap-xs" style={{ background: 'var(--input-bg)', padding: '0.2rem', borderRadius: '6px' }}>
           <button
@@ -521,28 +880,30 @@ export default function PortfolioProjectionsSection({
           <Legend wrapperStyle={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)' }} />
 
           {chartMetric === 'portfolio' ? (
-            horizon === 'long' ? (
-              <>
-                <Area type="monotone" dataKey="optimisticPortfolio" name="Cenário Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
-                <Area type="monotone" dataKey="basePortfolio" name="Cenário Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
-                <Area type="monotone" dataKey="conservativePortfolio" name="Cenário Conservador" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
-              </>
-            ) : (
-              <>
-                <Area type="monotone" dataKey="basePortfolio" name="Montante Projetado (Base)" stroke="#4ade80" fill="#4ade80" fillOpacity={0.14} strokeWidth={2} />
-                <Area type="monotone" dataKey="investedCapital" name="Capital + Aportes" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
-              </>
-            )
+            <>
+              <Area type="monotone" dataKey="optimisticPortfolio" name="Cenário Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
+              <Area type="monotone" dataKey="basePortfolio" name="Cenário Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
+              <Area type="monotone" dataKey="conservativePortfolio" name="Cenário Conservador" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+              <Area type="monotone" dataKey="investedCapital" name="Capital + Aportes" stroke="#a78bfa" fill="transparent" strokeWidth={1.25} strokeDasharray="3 3" />
+              {isBacktestActive && (
+                <Area
+                  type="monotone"
+                  dataKey="actualPortfolio"
+                  name="Patrimônio Realizado"
+                  stroke="#38bdf8"
+                  fill="#38bdf8"
+                  fillOpacity={0.08}
+                  strokeWidth={2.5}
+                  connectNulls={false}
+                />
+              )}
+            </>
           ) : (
-            horizon === 'long' ? (
-              <>
-                <Area type="monotone" dataKey="optimisticMonthlyIncome" name="Renda Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
-                <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
-                <Area type="monotone" dataKey="conservativeMonthlyIncome" name="Renda Conservadora" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
-              </>
-            ) : (
-              <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Passiva Mensal (Base)" stroke="#4ade80" fill="#4ade80" fillOpacity={0.14} strokeWidth={2} />
-            )
+            <>
+              <Area type="monotone" dataKey="optimisticMonthlyIncome" name="Renda Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
+              <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
+              <Area type="monotone" dataKey="conservativeMonthlyIncome" name="Renda Conservadora" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+            </>
           )}
         </AreaChart>
       </ResponsiveContainer>
