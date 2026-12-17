@@ -138,8 +138,8 @@ describe('PortfolioProjectionsSection', () => {
     );
 
     expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
-    expect(screen.getByText('Proventos Provisionados')).toBeInTheDocument();
-    expect(screen.getByText('Proventos Est. (12m Cotas)')).toBeInTheDocument();
+    expect(screen.queryByText('Proventos Provisionados')).not.toBeInTheDocument();
+    expect(screen.queryByText('Proventos Est. (12m Cotas)')).not.toBeInTheDocument();
     expect(screen.getByText(/Meta Mensal/i)).toBeInTheDocument();
 
     // Short horizon already renders 3-scenario cone & card scenario range
