@@ -530,4 +530,42 @@ describe('PortfolioProjectionsSection', () => {
     pendingRender.unmount();
     resolveSlow({ ok: true, json: () => Promise.resolve(mockLiveAssumptions) });
   });
+
+  it('displays clear income labels, toggles the reading guide panel, and opens indicator tooltips', () => {
+    render(
+      <PortfolioProjectionsSection
+        positions={mockPositions}
+        fiPositions={mockFI}
+        treasuryPositions={mockTreasury}
+        dividends={mockDividends}
+        macroRates={{ cdiAnnual: 11.0, selicAnnual: 11.1, ipcaAnnual: 4.5 }}
+        kpiCurrency="BRL"
+      />
+    );
+
+    // Novos rótulos autoexplicativos nos 3 cards
+    expect(screen.getAllByText('Renda Total (RV + RF):').length).toBe(3);
+    expect(screen.getAllByText('Faixa (Cons. – Otim.):').length).toBe(3);
+    expect(screen.getAllByText('Só Proventos de RV:').length).toBe(3);
+    expect(screen.getAllByText('Renda Acum. no Prazo:').length).toBe(3);
+
+    // Toggle do painel guia "❓ Como ler"
+    expect(screen.queryByTestId('projections-guide-panel')).not.toBeInTheDocument();
+    const guideBtn = screen.getByRole('button', { name: /Como ler/i });
+    fireEvent.click(guideBtn);
+    const guidePanel = screen.getByTestId('projections-guide-panel');
+    expect(guidePanel).toBeInTheDocument();
+    expect(guidePanel).toHaveTextContent('📊 3 Cenários (Cons. · Base · Otim.)');
+    expect(guidePanel).toHaveTextContent('💰 Renda Total vs. Só Proventos de RV');
+    expect(guidePanel).toHaveTextContent('🛡️ Poder de Compra (Real) vs. 💵 Nominal');
+    expect(guidePanel).toHaveTextContent('♻️ Reinvestimento & Marcos (até 20 anos)');
+
+    fireEvent.click(guideBtn);
+    expect(screen.queryByTestId('projections-guide-panel')).not.toBeInTheDocument();
+
+    // Abertura de tooltip ⓘ de indicador na seção
+    const rangeTooltipBtn = screen.getAllByRole('button', { name: 'Explicação Faixa Conservador a Otimista' })[0];
+    fireEvent.click(rangeTooltipBtn);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/cenário Conservador/i);
+  });
 });

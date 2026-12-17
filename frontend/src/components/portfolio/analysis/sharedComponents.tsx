@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import Link from 'next/link';
 
 export function SectionTitle({ emoji, title, subtitle }: { emoji: string; title: string; subtitle?: string }) {
@@ -243,7 +243,99 @@ export function KPIScorecard({
   );
 }
 
-export function StatPill({ label, value, color }: { label: string; value: string; color: string }) {
+export function InfoTooltip({
+  text,
+  ariaLabel = 'Explicação do indicador',
+}: {
+  text: string;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-describedby={open ? tooltipId : undefined}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((prev) => !prev);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+        }}
+        style={{
+          width: '15px',
+          height: '15px',
+          borderRadius: '50%',
+          border: '1px solid var(--panel-border-strong)',
+          background: 'var(--panel-bg)',
+          color: 'var(--text-secondary)',
+          fontSize: '0.64rem',
+          fontWeight: 700,
+          fontFamily: 'var(--font-mono)',
+          lineHeight: 1,
+          padding: 0,
+          cursor: 'help',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
+      >
+        ⓘ
+      </button>
+      {open && (
+        <span
+          id={tooltipId}
+          role="tooltip"
+          style={{
+            position: 'absolute',
+            bottom: 'calc(100% + 6px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: '250px',
+            background: 'var(--tooltip-bg)',
+            border: '1px solid var(--tooltip-border)',
+            borderRadius: '8px',
+            padding: '0.55rem 0.7rem',
+            fontSize: '0.72rem',
+            fontWeight: 400,
+            fontFamily: 'var(--font-family)',
+            color: 'var(--text-primary)',
+            lineHeight: 1.4,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
+            zIndex: 'var(--z-tooltip)',
+            pointerEvents: 'none',
+            textAlign: 'left',
+            whiteSpace: 'normal',
+          }}
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function StatPill({
+  label,
+  value,
+  color,
+  tooltip,
+}: {
+  label: string;
+  value: string;
+  color: string;
+  tooltip?: string;
+}) {
   return (
     <div style={{
       background: `${color}10`,
@@ -254,7 +346,10 @@ export function StatPill({ label, value, color }: { label: string; value: string
       justifyContent: 'space-between',
       alignItems: 'center',
     }}>
-      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{label}</span>
+      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+        <span>{label}</span>
+        {tooltip && <InfoTooltip text={tooltip} ariaLabel={`Sobre ${label}`} />}
+      </span>
       <span style={{ fontSize: '1.05rem', fontWeight: 700, color, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
     </div>
   );

@@ -20,7 +20,7 @@ import {
   TreasuryPerfPoint,
 } from '../types';
 import { formatMoney, MacroRates, parseCurrency } from '../helpers';
-import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
+import { SectionTitle, AnalysisCard, StatPill, InfoTooltip } from './sharedComponents';
 import { formatIsoDateBr } from './consolidatedPerformance';
 import { computePortfolioProjections, ProjectionHorizon } from './projections';
 import {
@@ -103,6 +103,7 @@ export default function PortfolioProjectionsSection({
   const [reinvestDividends, setReinvestDividends] = useState<boolean>(true);
   const [adjustContributionByInflation, setAdjustContributionByInflation] = useState<boolean>(true);
   const [showAssumptions, setShowAssumptions] = useState<boolean>(false);
+  const [showGuide, setShowGuide] = useState<boolean>(false);
 
   const [monthlyContribution, setMonthlyContribution] = useState<number>(1000);
   const [contributionInput, setContributionInput] = useState<string>('1000');
@@ -458,6 +459,25 @@ export default function PortfolioProjectionsSection({
           >
             ⚙️ Premissas
           </button>
+
+          <button
+            type="button"
+            aria-expanded={showGuide}
+            onClick={() => setShowGuide(v => !v)}
+            style={{
+              background: showGuide ? 'var(--accent-bg)' : 'var(--input-bg)',
+              border: `1px solid ${showGuide ? 'var(--accent-color)' : 'var(--panel-border)'}`,
+              borderRadius: '6px',
+              padding: '0.35rem 0.7rem',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: showGuide ? 'var(--accent-color)' : 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            ❓ Como ler
+          </button>
         </div>
       </div>
 
@@ -586,7 +606,13 @@ export default function PortfolioProjectionsSection({
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
             <div className="flex-col gap-xs">
-              <label htmlFor="assump-cdi" className="text-xs text-secondary font-mono">CDI Base (% a.a.)</label>
+              <div className="flex-row items-center gap-xs">
+                <label htmlFor="assump-cdi" className="text-xs text-secondary font-mono">CDI Base (% a.a.)</label>
+                <InfoTooltip
+                  ariaLabel="Ajuda: taxa CDI"
+                  text="Taxa anual usada para projetar títulos pós-fixados atrelados ao CDI."
+                />
+              </div>
               <input
                 id="assump-cdi"
                 type="number"
@@ -607,7 +633,13 @@ export default function PortfolioProjectionsSection({
               )}
             </div>
             <div className="flex-col gap-xs">
-              <label htmlFor="assump-ipca" className="text-xs text-secondary font-mono">IPCA Projetado (% a.a.)</label>
+              <div className="flex-row items-center gap-xs">
+                <label htmlFor="assump-ipca" className="text-xs text-secondary font-mono">IPCA Projetado (% a.a.)</label>
+                <InfoTooltip
+                  ariaLabel="Ajuda: inflação anual"
+                  text="Inflação anual usada em títulos IPCA+, correção anual do aporte e desconto para Poder de Compra (Real)."
+                />
+              </div>
               <input
                 id="assump-ipca"
                 type="number"
@@ -628,7 +660,13 @@ export default function PortfolioProjectionsSection({
               )}
             </div>
             <div className="flex-col gap-xs">
-              <label htmlFor="assump-rv-app" className="text-xs text-secondary font-mono">Valorização Real RV (% a.a.)</label>
+              <div className="flex-row items-center gap-xs">
+                <label htmlFor="assump-rv-app" className="text-xs text-secondary font-mono">Valorização Real RV (% a.a.)</label>
+                <InfoTooltip
+                  ariaLabel="Ajuda: ganho real em renda variável"
+                  text="Crescimento anual estimado no preço das ações/cotas acima da inflação (IPCA), sem contar dividendos."
+                />
+              </div>
               <input
                 id="assump-rv-app"
                 type="number"
@@ -649,7 +687,13 @@ export default function PortfolioProjectionsSection({
               )}
             </div>
             <div className="flex-col gap-xs">
-              <label htmlFor="assump-rv-dy" className="text-xs text-secondary font-mono">DY RV (% a.a.)</label>
+              <div className="flex-row items-center gap-xs">
+                <label htmlFor="assump-rv-dy" className="text-xs text-secondary font-mono">DY RV (% a.a.)</label>
+                <InfoTooltip
+                  ariaLabel="Ajuda: dividend yield anual"
+                  text="Dividend Yield anual médio aplicado sobre o saldo de Renda Variável para estimar os proventos mensais (DY ÷ 12)."
+                />
+              </div>
               <input
                 id="assump-rv-dy"
                 type="number"
@@ -695,6 +739,61 @@ export default function PortfolioProjectionsSection({
         </div>
       )}
 
+      {/* Guia Recolhível: Como ler estas estimativas */}
+      {showGuide && (
+        <div
+          data-testid="projections-guide-panel"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: '0.75rem',
+            padding: '1rem',
+            background: 'var(--input-bg)',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '10px',
+            marginBottom: '1rem',
+          }}
+        >
+          <div className="flex-col gap-xs">
+            <strong className="text-xs font-mono" style={{ color: 'var(--text-primary)' }}>
+              📊 3 Cenários (Cons. · Base · Otim.)
+            </strong>
+            <p className="text-xs text-secondary" style={{ margin: 0, lineHeight: 1.45 }}>
+              O cenário <strong>Base</strong> aplica suas premissas atuais; o <strong>Conservador (Cons.)</strong> reduz
+              DY e RF líquida em 15% e valorização de RV em 2,5 p.p.; o <strong>Otimista (Otim.)</strong> soma +15% no DY,
+              +12% na RF e +2,5 p.p. na RV. Por esse corte inicial, o Conservador pode mostrar renda menor que a atual no curto prazo.
+            </p>
+          </div>
+          <div className="flex-col gap-xs">
+            <strong className="text-xs font-mono" style={{ color: 'var(--text-primary)' }}>
+              💰 Renda Total vs. Só Proventos de RV
+            </strong>
+            <p className="text-xs text-secondary" style={{ margin: 0, lineHeight: 1.45 }}>
+              <strong>Renda Total (RV + RF)</strong> soma dividendos mensais de RV e juros líquidos mensais de Renda Fixa/Tesouro
+              (já descontando IR estimado), enquanto <strong>Só Proventos de RV</strong> mostra apenas o fluxo pago em caixa pela Renda Variável.
+            </p>
+          </div>
+          <div className="flex-col gap-xs">
+            <strong className="text-xs font-mono" style={{ color: 'var(--text-primary)' }}>
+              🛡️ Poder de Compra (Real) vs. 💵 Nominal
+            </strong>
+            <p className="text-xs text-secondary" style={{ margin: 0, lineHeight: 1.45 }}>
+              O modo <strong>Real</strong> desconta o IPCA acumulado mês a mês para exibir o poder de compra equivalente ao dinheiro de hoje
+              (se a carteira crescer menos que a inflação ou sem reinvestir, a renda real cai). <strong>Valores Nominais</strong> projeta o valor bruto futuro.
+            </p>
+          </div>
+          <div className="flex-col gap-xs">
+            <strong className="text-xs font-mono" style={{ color: 'var(--text-primary)' }}>
+              ♻️ Reinvestimento & Marcos (até 20 anos)
+            </strong>
+            <p className="text-xs text-secondary" style={{ margin: 0, lineHeight: 1.45 }}>
+              Com <strong>Reinvestir Proventos: ON</strong>, os dividendos de RV são reaplicados todo mês gerando juros compostos.
+              Os marcos no rodapé estimam quando o cenário Base atinge <em>Renda ≥ Aporte</em>, sua <em>Meta Mensal</em> e o próximo patamar patrimonial.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* 3 Cards de Estimativa do Horizonte Selecionado */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem', marginBottom: '1.25rem' }}>
         {activeSnapshots.map(snap => {
@@ -724,7 +823,13 @@ export default function PortfolioProjectionsSection({
               </div>
 
               <div>
-                <div className="text-xs text-secondary">Montante Projetado (Base)</div>
+                <div className="text-xs text-secondary flex-row items-center gap-xs">
+                  <span>Montante Projetado (Base)</span>
+                  <InfoTooltip
+                    ariaLabel="Explicação Montante Projetado"
+                    text="Patrimônio total estimado (RV + Renda Fixa + Tesouro) ao final do prazo no cenário Base, somando saldo atual, aportes, valorização e reinvestimentos. Abaixo são exibidos os extremos Conservador (Cons.) e Otimista (Otim.)."
+                  />
+                </div>
                 <div className="text-xl font-extrabold font-mono" style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
                   {formatMoney(snap.projectedPortfolio, currency)}
                 </div>
@@ -740,21 +845,45 @@ export default function PortfolioProjectionsSection({
 
               <div style={{ borderTop: '1px dashed var(--panel-border)', paddingTop: '0.45rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                 <div className="flex-row justify-between text-xs font-mono">
-                  <span className="text-secondary">Renda Passiva Est.:</span>
+                  <span className="text-secondary flex-row items-center gap-xs">
+                    <span>Renda Total (RV + RF):</span>
+                    <InfoTooltip
+                      ariaLabel="Explicação Renda Total"
+                      text="Renda passiva mensal estimada ao fim do prazo no cenário Base, somando proventos de Renda Variável e juros mensais líquidos de Renda Fixa/Tesouro (após IR estimado e descontando o IPCA se o modo Real estiver ativo)."
+                    />
+                  </span>
                   <strong className="text-success">{formatMoney(snap.projectedMonthlyPassiveIncome, currency)}/mês</strong>
                 </div>
                 <div className="flex-row justify-between text-xs font-mono">
-                  <span className="text-secondary">Faixa Renda (C–O):</span>
+                  <span className="text-secondary flex-row items-center gap-xs">
+                    <span>Faixa (Cons. – Otim.):</span>
+                    <InfoTooltip
+                      ariaLabel="Explicação Faixa Conservador a Otimista"
+                      text="Intervalo da renda mensal total entre o cenário Conservador (−15% em DY/juros e −2,5 p.p. na valorização RV) e o Otimista (+15% em DY, +12% na RF e +2,5 p.p. na RV). No Conservador ou em Poder de Compra (Real), pode ficar abaixo da renda atual."
+                    />
+                  </span>
                   <span className="text-secondary">
                     {formatMoney(snap.conservativeMonthlyPassiveIncome, currency)} – {formatMoney(snap.optimisticMonthlyPassiveIncome, currency)}
                   </span>
                 </div>
                 <div className="flex-row justify-between text-xs font-mono">
-                  <span className="text-secondary">Proventos RV Est.:</span>
+                  <span className="text-secondary flex-row items-center gap-xs">
+                    <span>Só Proventos de RV:</span>
+                    <InfoTooltip
+                      ariaLabel="Explicação Só Proventos de RV"
+                      text="Parcela da Renda Total mensal vinda exclusivamente de dividendos, JCP e rendimentos de Renda Variável (ações, FIIs, ETFs, BDRs e exterior) no cenário Base, sem contar juros de Renda Fixa."
+                    />
+                  </span>
                   <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.projectedMonthlyDividends, currency)}/mês</span>
                 </div>
                 <div className="flex-row justify-between text-xs font-mono">
-                  <span className="text-secondary">Renda Acum. Período:</span>
+                  <span className="text-secondary flex-row items-center gap-xs">
+                    <span>Renda Acum. no Prazo:</span>
+                    <InfoTooltip
+                      ariaLabel="Explicação Renda Acumulada no Prazo"
+                      text="Soma acumulada de todos os proventos de RV e juros líquidos de Renda Fixa gerados mês a mês desde hoje até o final deste prazo no cenário Base."
+                    />
+                  </span>
                   <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.cumulativeIncomeInPeriod, currency)}</span>
                 </div>
               </div>
@@ -807,21 +936,25 @@ export default function PortfolioProjectionsSection({
             label="Proventos Provisionados"
             value={formatMoney(projection.shortTermCashFlow.provisionedDividends, currency)}
             color="var(--color-warning)"
+            tooltip="Dividendos, JCP e rendimentos já anunciados pelas empresas/fundos com data de pagamento futura confirmada."
           />
           <StatPill
             label="Proventos Est. (12m Cotas)"
             value={formatMoney(projection.shortTermCashFlow.totalProjectedDividends12m, currency)}
             color="var(--color-success)"
+            tooltip="Projeção de proventos para os próximos 12 meses multiplicando a sua quantidade atual de cotas pelo histórico pago por cota nos últimos 12 meses (ou DY atual), somada a cupons líquidos do Tesouro."
           />
           <StatPill
             label="Vencimentos RF/TD (Até 6m)"
             value={formatMoney(projection.shortTermCashFlow.maturing6m, currency)}
             color="var(--color-info)"
+            tooltip="Valor líquido atual dos títulos de Renda Fixa e Tesouro Direto da carteira que vencem nos próximos 180 dias."
           />
           <StatPill
             label="Vencimentos RF/TD (Até 12m)"
             value={formatMoney(projection.shortTermCashFlow.maturing12m, currency)}
             color="var(--accent-color)"
+            tooltip="Valor líquido atual dos títulos de Renda Fixa e Tesouro Direto da carteira que vencem nos próximos 365 dias."
           />
         </div>
       )}
@@ -917,7 +1050,13 @@ export default function PortfolioProjectionsSection({
         }}
       >
         <div className="flex-col gap-xs" style={{ flex: '1 1 200px' }}>
-          <span className="text-xs text-secondary font-mono">⚡ Ponto de Virada (Renda ≥ Aporte)</span>
+          <div className="flex-row items-center gap-xs">
+            <span className="text-xs text-secondary font-mono">⚡ Ponto de Virada (Renda ≥ Aporte)</span>
+            <InfoTooltip
+              ariaLabel="Explicação Ponto de Virada"
+              text="Tempo estimado no cenário Base até que a renda passiva mensal total iguale ou supere o aporte mensal planejado."
+            />
+          </div>
           <strong className="text-sm font-mono text-success">
             {monthlyContribution <= 1e-6
               ? 'Informe um aporte > 0'
@@ -931,7 +1070,13 @@ export default function PortfolioProjectionsSection({
 
         {monthlyGoal > 1e-6 && (
           <div className="flex-col gap-xs" style={{ flex: '1 1 200px' }}>
-            <span className="text-xs text-secondary font-mono">🎯 Meta Mensal ({formatMoney(monthlyGoal, currency)})</span>
+            <div className="flex-row items-center gap-xs">
+              <span className="text-xs text-secondary font-mono">🎯 Meta Mensal ({formatMoney(monthlyGoal, currency)})</span>
+              <InfoTooltip
+                ariaLabel="Explicação Meta Mensal"
+                text="Tempo estimado no cenário Base até que a renda passiva mensal atinja a sua meta definida na seção Cobertura de Renda Passiva (limite de simulação: 20 anos)."
+              />
+            </div>
             <strong className="text-sm font-mono text-accent">
               {projection.milestones.goalMonths !== null
                 ? projection.milestones.goalMonths === 1
@@ -944,9 +1089,15 @@ export default function PortfolioProjectionsSection({
 
         {projection.milestones.nextWealthTarget !== null && (
           <div className="flex-col gap-xs" style={{ flex: '1 1 200px' }}>
-            <span className="text-xs text-secondary font-mono">
-              🏆 Próximo Marco ({formatMoney(projection.milestones.nextWealthTarget, currency)})
-            </span>
+            <div className="flex-row items-center gap-xs">
+              <span className="text-xs text-secondary font-mono">
+                🏆 Próximo Marco ({formatMoney(projection.milestones.nextWealthTarget, currency)})
+              </span>
+              <InfoTooltip
+                ariaLabel="Explicação Próximo Marco"
+                text="Tempo estimado no cenário Base para o patrimônio total projetado alcançar o próximo patamar de referência."
+              />
+            </div>
             <strong className="text-sm font-mono" style={{ color: 'var(--text-primary)' }}>
               {projection.milestones.monthsToNextWealthTarget !== null
                 ? `Em ${formatMonthsDuration(projection.milestones.monthsToNextWealthTarget)}`

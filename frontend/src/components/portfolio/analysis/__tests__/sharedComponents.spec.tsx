@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   SectionTitle,
   ProgressBar,
@@ -9,6 +9,7 @@ import {
   AssetRiskDetailRow,
   KPIScorecard,
   StatPill,
+  InfoTooltip,
   ChartTooltipShell,
   DonutCenterLabel,
 } from '../sharedComponents';
@@ -189,6 +190,52 @@ describe('sharedComponents', () => {
       render(<StatPill label="Sharpe" value="1.85" color="#00ff00" />);
       expect(screen.getByText('Sharpe')).toBeInTheDocument();
       expect(screen.getByText('1.85')).toBeInTheDocument();
+    });
+
+    it('renders optional InfoTooltip when tooltip prop is provided', () => {
+      render(<StatPill label="Sharpe" value="1.85" color="#00ff00" tooltip="Retorno ajustado ao risco" />);
+      const btn = screen.getByRole('button', { name: 'Sobre Sharpe' });
+      fireEvent.click(btn);
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Retorno ajustado ao risco');
+    });
+  });
+
+  describe('InfoTooltip', () => {
+    it('opens and closes on hover, focus/blur, click with stopPropagation, and Escape', () => {
+      const parentClick = vi.fn();
+      render(
+        <div onClick={parentClick}>
+          <InfoTooltip text="Detalhes do indicador" />
+        </div>
+      );
+
+      const trigger = screen.getByRole('button', { name: 'Explicação do indicador' });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      fireEvent.mouseEnter(trigger);
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Detalhes do indicador');
+      fireEvent.mouseLeave(trigger);
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      fireEvent.focus(trigger);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      fireEvent.blur(trigger);
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      fireEvent.click(trigger);
+      expect(parentClick).not.toHaveBeenCalled();
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      fireEvent.keyDown(trigger, { key: 'Enter' });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      fireEvent.keyDown(trigger, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      fireEvent.click(trigger);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      fireEvent.click(trigger);
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
   });
 
