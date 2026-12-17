@@ -31,6 +31,8 @@ import {
 } from './analysis/consolidatedPerformance';
 import { computePortfolioProjections } from './analysis/projections';
 import PortfolioProjectionsSection from './analysis/PortfolioProjectionsSection';
+import WealthOriginXirrSection from './analysis/WealthOriginXirrSection';
+import MacroStressSection from './analysis/MacroStressSection';
 import StrategicAllocationSection from './analysis/StrategicAllocationSection';
 import PerformanceBenchmarkSection from './analysis/PerformanceBenchmarkSection';
 import RiskConcentrationSection from './analysis/RiskConcentrationSection';
@@ -57,6 +59,15 @@ const PERIOD_OPTIONS: { id: AnalysisPeriod; label: string }[] = [
   { id: '2Y', label: '2A' },
   { id: 'YTD', label: 'YTD' },
   { id: 'ALL', label: 'Tudo' },
+];
+
+type AnalysisTheme = 'all' | 'wealth' | 'risk_macro' | 'income_fundamentals';
+
+const THEME_OPTIONS: { id: AnalysisTheme; label: string }[] = [
+  { id: 'all', label: '🧭 Visão Completa' },
+  { id: 'wealth', label: '📈 Patrimônio & Projeções' },
+  { id: 'risk_macro', label: '🛡️ Risco & Macro' },
+  { id: 'income_fundamentals', label: '💰 Renda & Fundamentos' },
 ];
 
 const EMPTY_FI_PERF: PerformancePoint[] = [];
@@ -141,6 +152,7 @@ export default function PortfolioAnalysis({
   performanceData,
   kpiCurrency,
 }: PortfolioAnalysisProps) {
+  const [analysisTheme, setAnalysisTheme] = useState<AnalysisTheme>('all');
   const [analysisPeriod, setAnalysisPeriod] = useState<AnalysisPeriod>('ALL');
   const [includeDividends, setIncludeDividends] = useState<boolean>(true);
   const [fetchedPerf, setFetchedPerf] = useState<{
@@ -265,8 +277,31 @@ export default function PortfolioAnalysis({
     overviewMetrics.totalInvested,
   ]);
 
+  const allTimeSummary = useMemo(() => {
+    return computeConsolidatedPeriodSummary({
+      rvPerf: baseRvPerformance,
+      fiPerf: activeFiPerf,
+      tdPerf: activeTdPerf,
+      dividends,
+      period: 'ALL',
+      includeDividends: true,
+      liveTotalValue: overviewMetrics.currentTotalValue,
+      liveTotalInvested: overviewMetrics.totalInvested,
+    });
+  }, [
+    baseRvPerformance,
+    activeFiPerf,
+    activeTdPerf,
+    dividends,
+    overviewMetrics.currentTotalValue,
+    overviewMetrics.totalInvested,
+  ]);
+
   const consolidatedPerformance = periodSummary.rebasedSeries;
   const activePeriodLabel = PERIOD_OPTIONS.find(opt => opt.id === analysisPeriod)!.label;
+  const showWealth = analysisTheme === 'all' || analysisTheme === 'wealth';
+  const showRiskMacro = analysisTheme === 'all' || analysisTheme === 'risk_macro';
+  const showIncomeFund = analysisTheme === 'all' || analysisTheme === 'income_fundamentals';
 
   if (positions.length === 0 && fiPositions.length === 0 && treasuryPositions.length === 0) {
     return (
@@ -281,8 +316,46 @@ export default function PortfolioAnalysis({
 
   return (
     <div className="flex-col gap-xl">
+      {/* Barra rápida de navegação por tema */}
+      <div
+        data-testid="analysis-theme-bar"
+        role="tablist"
+        aria-label="Filtro por tema da análise"
+        style={{
+          display: 'flex',
+          gap: '0.45rem',
+          flexWrap: 'wrap',
+          background: 'var(--panel-bg)',
+          border: '1px solid var(--panel-border)',
+          borderRadius: '12px',
+          padding: '0.45rem',
+        }}
+      >
+        {THEME_OPTIONS.map(opt => (
+          <button
+            key={opt.id}
+            type="button"
+            role="tab"
+            aria-selected={analysisTheme === opt.id}
+            onClick={() => setAnalysisTheme(opt.id)}
+            className="font-mono text-xs font-bold"
+            style={{
+              padding: '0.42rem 0.85rem',
+              borderRadius: '8px',
+              border: 'none',
+              cursor: 'pointer',
+              background: analysisTheme === opt.id ? 'var(--accent-gradient)' : 'transparent',
+              color: analysisTheme === opt.id ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+            }}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
       {/* 🧭 SEÇÃO 0: Raio-X Consolidado da Carteira & Indexadores Macro */}
-      <AnalysisCard id="section-overview">
+      {showWealth && (
+        <AnalysisCard id="section-overview">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
           <SectionTitle
             emoji="🧭"
@@ -510,71 +583,112 @@ export default function PortfolioAnalysis({
             </div>
           </div>
         )}
-      </AnalysisCard>
+        </AnalysisCard>
+      )}
+
+      {/* 🏗️ Construção Patrimonial & TIR Pessoal (XIRR vs. TWRR) */}
+      {showWealth && (
+        <WealthOriginXirrSection
+          currentTotalValue={overviewMetrics.currentTotalValue}
+          totalInvested={overviewMetrics.totalInvested}
+          dividends={dividends}
+          transactions={transactions}
+          twrrTotalPct={allTimeSummary.periodReturnPct}
+          inceptionDateIso={allTimeSummary.effectiveStartDate ?? undefined}
+          kpiCurrency={currency}
+        />
+      )}
 
       {/* 🔮 SEÇÃO 1: Estimativas da Carteira (Curto, Médio e Longo Prazo) */}
-      <PortfolioProjectionsSection
-        portfolioId={portfolioId}
-        positions={positions}
-        fiPositions={fiPositions}
-        treasuryPositions={treasuryPositions}
-        dividends={dividends}
-        macroRates={macroRates}
-        kpiCurrency={currency}
-        rvPerf={baseRvPerformance}
-        fiPerf={activeFiPerf}
-        tdPerf={activeTdPerf}
-      />
+      {showWealth && (
+        <PortfolioProjectionsSection
+          portfolioId={portfolioId}
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          dividends={dividends}
+          macroRates={macroRates}
+          kpiCurrency={currency}
+          rvPerf={baseRvPerformance}
+          fiPerf={activeFiPerf}
+          tdPerf={activeTdPerf}
+        />
+      )}
+
+      {/* 🌪️ Teste de Estresse & Sensibilidade Macro */}
+      {showRiskMacro && (
+        <MacroStressSection
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          macroRates={macroRates}
+          forwardMonthlyIncome={overviewMetrics.forwardMonthlyIncome}
+          kpiCurrency={currency}
+        />
+      )}
 
       {/* 🎯 SEÇÃO 2: Alocação Estratégica & Rebalanceamento */}
-      <StrategicAllocationSection
-        positions={positions}
-        fiPositions={fiPositions}
-        treasuryPositions={treasuryPositions}
-        kpiCurrency={currency}
-      />
+      {showRiskMacro && (
+        <StrategicAllocationSection
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          kpiCurrency={currency}
+        />
+      )}
 
       {/* 📈 SEÇÃO 3: Comparação com Benchmarks */}
-      <PerformanceBenchmarkSection
-        performanceData={consolidatedPerformance}
-        periodLabel={activePeriodLabel}
-      />
+      {showWealth && (
+        <PerformanceBenchmarkSection
+          performanceData={consolidatedPerformance}
+          periodLabel={activePeriodLabel}
+        />
+      )}
 
       {/* 🌡️ SEÇÃO 4: Termômetro de Risco & Concentração */}
-      <RiskConcentrationSection
-        portfolioId={portfolioId}
-        positions={positions}
-        fiPositions={fiPositions}
-        treasuryPositions={treasuryPositions}
-        performanceData={consolidatedPerformance}
-        kpiCurrency={currency}
-      />
+      {showRiskMacro && (
+        <RiskConcentrationSection
+          portfolioId={portfolioId}
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          performanceData={consolidatedPerformance}
+          kpiCurrency={currency}
+        />
+      )}
 
       {/* 💰 SEÇÃO 5: Geração & Fluxo de Renda Passiva */}
-      <PassiveIncomeSection
-        positions={positions}
-        dividends={dividends}
-        kpiCurrency={currency}
-      />
+      {showIncomeFund && (
+        <PassiveIncomeSection
+          portfolioId={portfolioId}
+          positions={positions}
+          dividends={dividends}
+          kpiCurrency={currency}
+        />
+      )}
 
       {/* 🏛️ SEÇÃO 6: Fundamentos e Liquidez */}
-      <FundamentalHealthSection
-        portfolioId={portfolioId}
-        positions={positions}
-        fiPositions={fiPositions}
-        treasuryPositions={treasuryPositions}
-        kpiCurrency={currency}
-      />
+      {showIncomeFund && (
+        <FundamentalHealthSection
+          portfolioId={portfolioId}
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          kpiCurrency={currency}
+        />
+      )}
 
       {/* 💸 SEÇÃO 7: Eficiência Tributária */}
-      <TaxEfficiencySection
-        positions={positions}
-        dividends={dividends}
-        fiPositions={fiPositions}
-        treasuryPositions={treasuryPositions}
-        transactions={transactions}
-        kpiCurrency={currency}
-      />
+      {showRiskMacro && (
+        <TaxEfficiencySection
+          positions={positions}
+          dividends={dividends}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          transactions={transactions}
+          kpiCurrency={currency}
+        />
+      )}
     </div>
   );
 }
