@@ -1,10 +1,15 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, beforeEach } from 'vitest';
 import FundamentalHealthSection from '../FundamentalHealthSection';
 
 describe('FundamentalHealthSection', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('renders with low PVP (< 0.95), low PE (< 10), DY, safety margin summary and FI liquidity', () => {
+    localStorage.setItem('stockpulse_target_allocation', JSON.stringify({ 'Ações (B3)': 60 }));
     const mockPositions = [
       {
         asset_id: '1',
@@ -72,6 +77,16 @@ describe('FundamentalHealthSection', () => {
     expect(screen.getByText('2 de 3')).toBeInTheDocument();
     expect(screen.getByText(/Maior desconto: PETR4/i)).toBeInTheDocument();
     expect(screen.getByText(/Liquidez da Renda Fixa/)).toBeInTheDocument();
+
+    // Open individual valuation radar panel
+    const radarToggle = screen.getByTestId('toggle-valuation-radar');
+    fireEvent.click(radarToggle);
+    const panel = screen.getByTestId('valuation-radar-panel');
+    expect(panel).toHaveTextContent('PETR4');
+    expect(panel).toHaveTextContent('Prioridade de Aporte');
+    expect(panel).toHaveTextContent('VALE3');
+    fireEvent.click(radarToggle);
+    expect(screen.queryByTestId('valuation-radar-panel')).not.toBeInTheDocument();
   });
 
   it('renders PVP between 0.95 and 1.05, PE between 10 and 18, and evaluated safety margin with zero discounts', () => {
@@ -132,5 +147,19 @@ describe('FundamentalHealthSection', () => {
     expect(screen.getByText('Sem FIIs/FIAGROs com P/VP disponível')).toBeInTheDocument();
     expect(screen.getByText('Sem ações/ETFs com P/L disponível')).toBeInTheDocument();
     expect(screen.getByText('Sem dados suficientes de preço-teto na carteira.')).toBeInTheDocument();
+
+    // Render asset with fair valuation (-5% <= discount <= +5%) and fallback empty currency
+    render(
+      <FundamentalHealthSection
+        positions={[
+          { asset_id: 'fair1', ticker: 'ITUB4', type: 'STOCK_BR', current_value: 5000, current_price: 100, graham_value: 102 },
+        ] as any}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        kpiCurrency=""
+      />
+    );
+    fireEvent.click(screen.getByTestId('toggle-valuation-radar'));
+    expect(screen.getByTestId('valuation-radar-panel')).toHaveTextContent('Preço Justo');
   });
 });

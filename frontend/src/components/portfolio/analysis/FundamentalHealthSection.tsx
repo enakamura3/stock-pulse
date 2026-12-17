@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { formatMoney } from '../helpers';
 import { isFII, isAcaoOuETF } from './constants';
 import { SectionTitle, AnalysisCard } from './sharedComponents';
+import { computeValuationRadar, readSavedTargetAllocation } from './phase1Analytics';
 import Link from 'next/link';
 import { buildTickerHref } from '@/components/ui/TickerLink';
 
@@ -21,6 +22,15 @@ export default function FundamentalHealthSection({
   treasuryPositions,
   kpiCurrency,
 }: FundamentalHealthSectionProps) {
+  const [showRadar, setShowRadar] = useState(false);
+
+  const valuationRadar = useMemo(() => {
+    const targetAlloc = readSavedTargetAllocation();
+    const rvTotal = positions.reduce((s, p) => s + (p.current_value || 0), 0);
+    const fiTotal = fiPositions.reduce((s, p) => s + (p.net_value || 0), 0);
+    const tdTotal = treasuryPositions.reduce((s, p) => s + (p.net_value || 0), 0);
+    return computeValuationRadar(positions, targetAlloc, rvTotal + fiTotal + tdTotal);
+  }, [positions, fiPositions, treasuryPositions]);
   const fundamentals = useMemo(() => {
     // P/VP médio (FIIs e FIAGROs)
     const fiiPositions = positions.filter(p => isFII(p.type) && p.pvp && p.pvp > 0 && p.current_value && p.current_value > 0);
@@ -291,6 +301,103 @@ export default function FundamentalHealthSection({
             </div>
           </div>
         </div>
+
+        {valuationRadar.length > 0 && (
+          <div style={{ marginTop: '1rem' }}>
+            <button
+              type="button"
+              data-testid="toggle-valuation-radar"
+              aria-expanded={showRadar}
+              onClick={() => setShowRadar(v => !v)}
+              className="text-xs font-mono font-semibold"
+              style={{
+                background: 'var(--input-bg)',
+                border: '1px solid var(--panel-border)',
+                borderRadius: '8px',
+                padding: '0.4rem 0.8rem',
+                color: 'var(--accent-color)',
+                cursor: 'pointer',
+              }}
+            >
+              {showRadar
+                ? 'Ocultar radar individual de preço-teto'
+                : `🔍 Ver radar individual de preço-teto (${valuationRadar.length})`}
+            </button>
+
+            {showRadar && (
+              <div
+                data-testid="valuation-radar-panel"
+                style={{
+                  marginTop: '0.75rem',
+                  background: 'var(--input-bg)',
+                  border: '1px solid var(--panel-border)',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.5rem',
+                }}
+              >
+                {valuationRadar.map(item => {
+                  const isDiscount = item.discountPct > 1e-6;
+                  const statusColor =
+                    item.status === 'discounted'
+                      ? 'var(--color-success)'
+                      : item.status === 'fair'
+                        ? 'var(--color-warning)'
+                        : 'var(--color-danger)';
+                  const statusLabel =
+                    item.status === 'discounted'
+                      ? 'Descontado'
+                      : item.status === 'fair'
+                        ? 'Preço Justo'
+                        : 'Esticado';
+
+                  return (
+                    <div
+                      key={item.ticker}
+                      className="flex-row justify-between items-center flex-wrap gap-sm text-xs font-mono"
+                      style={{
+                        borderBottom: '1px dashed var(--panel-border)',
+                        paddingBottom: '0.4rem',
+                      }}
+                    >
+                      <div className="flex-row items-center gap-xs flex-wrap">
+                        <Link
+                          href={buildTickerHref(item.ticker, portfolioId)}
+                          style={{ fontWeight: 700, color: 'var(--accent-color)', textDecoration: 'none' }}
+                        >
+                          {item.ticker}
+                        </Link>
+                        <span className="text-secondary">
+                          {formatMoney(item.currentPrice, kpiCurrency || 'BRL')} vs. Teto {formatMoney(item.ceilingPrice, kpiCurrency || 'BRL')} ({item.basis})
+                        </span>
+                        {item.isPriorityContribution && (
+                          <span
+                            style={{
+                              background: 'var(--color-success-bg)',
+                              color: 'var(--color-success)',
+                              borderRadius: '4px',
+                              padding: '0.1rem 0.4rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            🎯 Prioridade de Aporte
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex-row items-center gap-sm">
+                        <span style={{ color: statusColor, fontWeight: 700 }}>
+                          {isDiscount ? `-${item.discountPct.toFixed(1)}%` : `+${Math.abs(item.discountPct).toFixed(1)}%`} · {statusLabel}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </AnalysisCard>
 
       {/* Liquidez e Renda Fixa */}

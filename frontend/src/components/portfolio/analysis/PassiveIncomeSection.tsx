@@ -5,8 +5,11 @@ import { Position, CalculatedDividend } from '../types';
 import { formatMoney } from '../helpers';
 import { DIVIDENDS_COLORS } from './constants';
 import { SectionTitle, AnalysisCard, StatPill, AlertBadge, ProgressBar } from './sharedComponents';
+import { computeAssetDividendPayback } from './phase1Analytics';
+import TickerLink from '@/components/ui/TickerLink';
 
 interface PassiveIncomeSectionProps {
+  portfolioId?: string;
   positions: Position[];
   dividends: CalculatedDividend[];
   kpiCurrency: string;
@@ -22,6 +25,7 @@ function parseDividendDate(dateStr?: string): Date | null {
 }
 
 export default function PassiveIncomeSection({
+  portfolioId,
   positions,
   dividends,
   kpiCurrency,
@@ -35,6 +39,12 @@ export default function PassiveIncomeSection({
   const [monthlyGoal, setMonthlyGoal] = useState<number>(0);
   const [goalInput, setGoalInput] = useState<string>('');
   const [editingGoal, setEditingGoal] = useState<boolean>(false);
+  const [showPayback, setShowPayback] = useState<boolean>(false);
+
+  const paybackItems = useMemo(
+    () => computeAssetDividendPayback(positions, dividends),
+    [positions, dividends]
+  );
 
   useEffect(() => {
     try {
@@ -307,6 +317,70 @@ export default function PassiveIncomeSection({
             <p style={{ fontSize: '1.1rem', color: 'var(--text-primary)', fontWeight: 700, margin: 0, fontVariantNumeric: 'tabular-nums' }}>
               {formatMoney(upcomingDividends.reduce((s, d) => s + d.net_amount, 0), currency)}
             </p>
+          </div>
+        )}
+
+        {paybackItems.length > 0 && (
+          <div style={{ marginTop: '1rem' }}>
+            <button
+              type="button"
+              data-testid="toggle-dividend-payback"
+              aria-expanded={showPayback}
+              onClick={() => setShowPayback(v => !v)}
+              className="text-xs font-mono font-semibold"
+              style={{
+                background: 'var(--input-bg)',
+                border: '1px solid var(--panel-border)',
+                borderRadius: '8px',
+                padding: '0.4rem 0.8rem',
+                color: 'var(--color-success)',
+                cursor: 'pointer',
+              }}
+            >
+              {showPayback
+                ? 'Ocultar Payback e YoC por ativo'
+                : `🏆 Ver Payback e YoC por ativo (${paybackItems.length})`}
+            </button>
+
+            {showPayback && (
+              <div
+                data-testid="dividend-payback-panel"
+                style={{
+                  marginTop: '0.75rem',
+                  background: 'var(--input-bg)',
+                  border: '1px solid var(--panel-border)',
+                  borderRadius: '10px',
+                  padding: '0.85rem 1rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.65rem',
+                }}
+              >
+                {paybackItems.map(item => {
+                  const barWidth = Math.min(100, Math.max(0, item.paybackPct));
+                  return (
+                    <div key={item.ticker} className="flex-col gap-xs text-xs font-mono">
+                      <div className="flex-row justify-between items-center flex-wrap gap-sm">
+                        <div className="flex-row items-center gap-sm flex-wrap">
+                          <TickerLink ticker={item.ticker} portfolioId={portfolioId} style={{ fontWeight: 700 }} />
+                          <span className="text-secondary">
+                            YoC (12m): <strong style={{ color: 'var(--color-info)' }}>{item.yocPct.toFixed(2)}%</strong>
+                            {' · '}
+                            DY Atual: <strong style={{ color: 'var(--text-primary)' }}>{item.currentDyPct.toFixed(2)}%</strong>
+                          </span>
+                        </div>
+                        <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>
+                          Recebido: {formatMoney(item.totalReceived, currency)} ({item.paybackPct.toFixed(1)}% do custo)
+                        </span>
+                      </div>
+                      <div style={{ height: '5px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
+                        <div style={{ width: `${barWidth}%`, height: '100%', background: 'var(--color-success)' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </AnalysisCard>

@@ -294,5 +294,14 @@ describe('PassiveIncomeSection', () => {
     fireEvent.change(goalInput4, { target: { value: '1.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     expect(screen.getByText(/Faltam/i)).toBeInTheDocument();
+
+    // Toggle individual payback and YoC ranking
+    const paybackBtn = screen.getByTestId('toggle-dividend-payback');
+    fireEvent.click(paybackBtn);
+    const paybackPanel = screen.getByTestId('dividend-payback-panel');
+    expect(paybackPanel).toHaveTextContent('PETR4');
+    expect(paybackPanel).toHaveTextContent(/YoC \(12m\):/);
+    fireEvent.click(paybackBtn);
+    expect(screen.queryByTestId('dividend-payback-panel')).not.toBeInTheDocument();
   });
 });
