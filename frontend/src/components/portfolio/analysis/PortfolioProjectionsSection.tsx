@@ -20,7 +20,7 @@ import {
   TreasuryPerfPoint,
 } from '../types';
 import { formatMoney, MacroRates, parseCurrency } from '../helpers';
-import { SectionTitle, AnalysisCard, StatPill, InfoTooltip } from './sharedComponents';
+import { SectionTitle, AnalysisCard, InfoTooltip } from './sharedComponents';
 import { formatIsoDateBr } from './consolidatedPerformance';
 import { computePortfolioProjections, ProjectionHorizon } from './projections';
 import {
@@ -928,36 +928,6 @@ export default function PortfolioProjectionsSection({
           );
         })}
       </div>
-
-      {/* Faixa de Fluxo de Caixa Curto Prazo (12m) */}
-      {horizon === 'short' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
-          <StatPill
-            label="Proventos Provisionados"
-            value={formatMoney(projection.shortTermCashFlow.provisionedDividends, currency)}
-            color="var(--color-warning)"
-            tooltip="Dividendos, JCP e rendimentos já anunciados pelas empresas/fundos com data de pagamento futura confirmada."
-          />
-          <StatPill
-            label="Proventos Est. (12m Cotas)"
-            value={formatMoney(projection.shortTermCashFlow.totalProjectedDividends12m, currency)}
-            color="var(--color-success)"
-            tooltip="Projeção de proventos para os próximos 12 meses multiplicando a sua quantidade atual de cotas pelo histórico pago por cota nos últimos 12 meses (ou DY atual), somada a cupons líquidos do Tesouro."
-          />
-          <StatPill
-            label="Vencimentos RF/TD (Até 6m)"
-            value={formatMoney(projection.shortTermCashFlow.maturing6m, currency)}
-            color="var(--color-info)"
-            tooltip="Valor líquido atual dos títulos de Renda Fixa e Tesouro Direto da carteira que vencem nos próximos 180 dias."
-          />
-          <StatPill
-            label="Vencimentos RF/TD (Até 12m)"
-            value={formatMoney(projection.shortTermCashFlow.maturing12m, currency)}
-            color="var(--accent-color)"
-            tooltip="Valor líquido atual dos títulos de Renda Fixa e Tesouro Direto da carteira que vencem nos próximos 365 dias."
-          />
-        </div>
-      )}
 
       {/* Gráfico de Evolução / Cenários */}
       <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm">
