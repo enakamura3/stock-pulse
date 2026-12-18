@@ -225,6 +225,34 @@ describe('PortfolioAnalysis', () => {
           json: () => Promise.resolve([{ date: '2026-03-15', value: 0, total_invested: 0 }]),
         });
       }
+      if (url.includes('/market-insights')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              as_of_date: '2026-12-08',
+              range_52w: [
+                {
+                  ticker: 'PETR4',
+                  asset_type: 'STOCK_BR',
+                  currency: 'BRL',
+                  current_price: 30,
+                  low_52w: 22,
+                  high_52w: 34,
+                  range_position_pct: 66.67,
+                  drawdown_from_high_pct: -11.76,
+                  weight_pct: 100,
+                  sample_days: 200,
+                },
+              ],
+              has_correlation_data: false,
+              avg_pair_correlation: 0,
+              false_diversification_alert: false,
+              high_correlation_pairs: [],
+              diversifier_pairs: [],
+            }),
+        });
+      }
       return Promise.resolve({
         ok: true,
         json: () => Promise.resolve(mockPerformance),
@@ -268,6 +296,8 @@ describe('PortfolioAnalysis', () => {
 
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/performance?period=ALL', { cache: 'no-store' });
+      expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/market-insights', { cache: 'no-store' });
+      expect(screen.getByTestId('range-52w-panel')).toBeInTheDocument();
     });
 
     // All-time dividends = 100 + 200 + 50 = R$ 350,00

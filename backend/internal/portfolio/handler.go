@@ -35,6 +35,7 @@ type PortfolioService interface {
 	GetAssetDividends(ctx context.Context, ticker string) ([]AssetDividendItem, error)
 	GetTickerCustody(ctx context.Context, userID, ticker string) (*TickerCustodyResponse, error)
 	GetProjectionAssumptions(ctx context.Context, userID, portfolioID, asOfStr string) (*ProjectionAssumptionsResponse, error)
+	GetPortfolioMarketInsights(ctx context.Context, userID, portfolioID string) (*PortfolioMarketInsightsResponse, error)
 	ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error)
 	UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error
 
@@ -619,6 +620,29 @@ func (h *Handler) GetProjectionAssumptions(w http.ResponseWriter, r *http.Reques
 	}
 
 	res, err := h.service.GetProjectionAssumptions(ctxOrDefault(r), userID, portfolioID, asOfStr)
+	if err != nil {
+		httputils.RespondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, res)
+}
+
+// GetMarketInsights retorna faixa de 52 semanas e correlação real entre os ativos da carteira.
+func (h *Handler) GetMarketInsights(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(auth.UserIDKey).(string)
+	if !ok || userID == "" {
+		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+		return
+	}
+
+	portfolioID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if portfolioID == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "ID da carteira é obrigatório")
+		return
+	}
+
+	res, err := h.service.GetPortfolioMarketInsights(ctxOrDefault(r), userID, portfolioID)
 	if err != nil {
 		httputils.RespondWithError(w, http.StatusBadRequest, err.Error())
 		return

@@ -33,6 +33,9 @@ import { computePortfolioProjections } from './analysis/projections';
 import PortfolioProjectionsSection from './analysis/PortfolioProjectionsSection';
 import WealthOriginXirrSection from './analysis/WealthOriginXirrSection';
 import MacroStressSection from './analysis/MacroStressSection';
+import CorrelationSection from './analysis/CorrelationSection';
+import MarketCycleSpreadSection from './analysis/MarketCycleSpreadSection';
+import { PortfolioMarketInsightsResponse } from './analysis/phase2Analytics';
 import StrategicAllocationSection from './analysis/StrategicAllocationSection';
 import PerformanceBenchmarkSection from './analysis/PerformanceBenchmarkSection';
 import RiskConcentrationSection from './analysis/RiskConcentrationSection';
@@ -160,6 +163,7 @@ export default function PortfolioAnalysis({
     rv: PerformancePoint[] | null;
     fi: PerformancePoint[];
     td: TreasuryPerfPoint[];
+    marketInsights: PortfolioMarketInsightsResponse | null;
   } | null>(null);
 
   useEffect(() => {
@@ -170,11 +174,13 @@ export default function PortfolioAnalysis({
       apiFetch(`/portfolios/${portfolioId}/performance?period=ALL`, { cache: 'no-store' }),
       apiFetch(`/portfolios/${portfolioId}/fixed-income/performance?period=ALL`, { cache: 'no-store' }),
       apiFetch(`/portfolios/${portfolioId}/treasury/performance`, { cache: 'no-store' }),
-    ]).then(async ([rvRes, fiRes, tdRes]) => {
+      apiFetch(`/portfolios/${portfolioId}/market-insights`, { cache: 'no-store' }),
+    ]).then(async ([rvRes, fiRes, tdRes, insightsRes]) => {
       if (cancelled) return;
       let rv: PerformancePoint[] | null = null;
       let fi: PerformancePoint[] = [];
       let td: TreasuryPerfPoint[] = [];
+      let marketInsights: PortfolioMarketInsightsResponse | null = null;
 
       if (rvRes.status === 'fulfilled' && rvRes.value.ok) {
         const data = await rvRes.value.json().catch(() => null);
@@ -188,8 +194,14 @@ export default function PortfolioAnalysis({
         const data = await tdRes.value.json().catch(() => null);
         if (Array.isArray(data)) td = data;
       }
+      if (insightsRes.status === 'fulfilled' && insightsRes.value.ok) {
+        const data = await insightsRes.value.json().catch(() => null);
+        if (data && !Array.isArray(data) && Array.isArray(data.range_52w)) {
+          marketInsights = data;
+        }
+      }
       if (!cancelled) {
-        setFetchedPerf({ portfolioId, rv, fi, td });
+        setFetchedPerf({ portfolioId, rv, fi, td, marketInsights });
       }
     });
 
@@ -202,6 +214,7 @@ export default function PortfolioAnalysis({
   const baseRvPerformance = currentFetched && currentFetched.rv !== null ? currentFetched.rv : performanceData;
   const activeFiPerf = currentFetched?.fi ?? EMPTY_FI_PERF;
   const activeTdPerf = currentFetched?.td ?? EMPTY_TD_PERF;
+  const activeMarketInsights = currentFetched?.marketInsights ?? null;
 
   const macroRates = useMemo(
     () => inferMacroRatesFromPerformance(baseRvPerformance),
@@ -657,6 +670,11 @@ export default function PortfolioAnalysis({
         />
       )}
 
+      {/* 🔗 Correlação Real & Qualidade da Diversificação */}
+      {showRiskMacro && (
+        <CorrelationSection portfolioId={portfolioId} insights={activeMarketInsights} />
+      )}
+
       {/* 💰 SEÇÃO 5: Geração & Fluxo de Renda Passiva */}
       {showIncomeFund && (
         <PassiveIncomeSection
@@ -664,6 +682,17 @@ export default function PortfolioAnalysis({
           positions={positions}
           dividends={dividends}
           kpiCurrency={currency}
+        />
+      )}
+
+      {/* 📡 Prêmio de Risco vs. Renda Fixa & Ciclo de 52 Semanas */}
+      {(showRiskMacro || showIncomeFund) && (
+        <MarketCycleSpreadSection
+          portfolioId={portfolioId}
+          positions={positions}
+          dividends={dividends}
+          macroRates={macroRates}
+          insights={activeMarketInsights}
         />
       )}
 
