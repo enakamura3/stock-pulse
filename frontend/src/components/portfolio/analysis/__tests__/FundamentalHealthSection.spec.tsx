@@ -72,11 +72,10 @@ describe('FundamentalHealthSection', () => {
     expect(screen.getByText(/Fundamentos da Carteira/)).toBeInTheDocument();
     expect(screen.getByText(/Abaixo do VP/)).toBeInTheDocument();
     expect(screen.getByText(/P\/L atrativo/)).toBeInTheDocument();
-    expect(screen.getByText('DY Médio')).toBeInTheDocument();
+    expect(screen.queryByText('DY Médio')).not.toBeInTheDocument();
     expect(screen.getByText('Margem de Segurança')).toBeInTheDocument();
     expect(screen.getByText('2 de 3')).toBeInTheDocument();
     expect(screen.getByText(/Maior desconto: PETR4/i)).toBeInTheDocument();
-    expect(screen.getByText(/Liquidez da Renda Fixa/)).toBeInTheDocument();
 
     // Open individual valuation radar panel
     const radarToggle = screen.getByTestId('toggle-valuation-radar');
@@ -110,7 +109,6 @@ describe('FundamentalHealthSection', () => {
     expect(screen.getByText(/P\/L na média do mercado/)).toBeInTheDocument();
     expect(screen.getByText('0 de 2')).toBeInTheDocument();
     expect(screen.getByText(/Nenhum ativo negociando abaixo do teto Graham\/Bazin ou VP/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Liquidez da Renda Fixa/)).not.toBeInTheDocument();
   });
 
   it('renders PVP > 1.05 and PE > 18, and tracks best discount when Bazin beats Graham', () => {

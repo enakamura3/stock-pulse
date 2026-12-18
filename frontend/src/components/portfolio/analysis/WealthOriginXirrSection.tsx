@@ -47,6 +47,12 @@ export default function WealthOriginXirrSection({
     [metrics.annualFlows]
   );
 
+  const baseScale = Math.max(metrics.netContributions, metrics.totalWealthGenerated);
+  const gainSharePct =
+    baseScale > 1e-6 ? Math.max(0, (metrics.marketAndRfGain / baseScale) * 100) : 0;
+  const dividendsSharePct =
+    baseScale > 1e-6 ? Math.max(0, (metrics.receivedRvDividends / baseScale) * 100) : 0;
+
   return (
     <AnalysisCard id="section-wealth-origin">
       <SectionTitle
@@ -86,10 +92,10 @@ export default function WealthOriginXirrSection({
             />
           </div>
           <div className="text-xl font-extrabold font-mono mt-xs" style={{ color: 'var(--color-info)' }}>
-            {formatMoney(metrics.netContributions, currency)}
+            {metrics.contributionsSharePct.toFixed(1)}%
           </div>
           <div className="text-xs text-secondary font-mono mt-xs">
-            {metrics.contributionsSharePct.toFixed(1)}% da riqueza gerada
+            {formatMoney(metrics.netContributions, currency)} do seu bolso
           </div>
         </div>
 
@@ -104,11 +110,11 @@ export default function WealthOriginXirrSection({
           <div
             className={`text-xl font-extrabold font-mono mt-xs ${metrics.marketAndRfGain >= -1e-6 ? 'text-success' : 'text-danger'}`}
           >
-            {metrics.marketAndRfGain >= -1e-6 ? '+' : ''}
-            {formatMoney(metrics.marketAndRfGain, currency)}
+            {gainSharePct.toFixed(1)}%
           </div>
           <div className="text-xs text-secondary font-mono mt-xs">
-            Ganho de capital atual sobre custo
+            {metrics.marketAndRfGain >= -1e-6 ? '+' : ''}
+            {formatMoney(metrics.marketAndRfGain, currency)} sobre o custo
           </div>
         </div>
 
@@ -121,10 +127,10 @@ export default function WealthOriginXirrSection({
             />
           </div>
           <div className="text-xl font-extrabold font-mono mt-xs text-success">
-            +{formatMoney(metrics.receivedRvDividends, currency)}
+            {dividendsSharePct.toFixed(1)}%
           </div>
           <div className="text-xs text-secondary font-mono mt-xs">
-            Efeito Bola de Neve total: {metrics.snowballGain >= -1e-6 ? '+' : ''}
+            +{formatMoney(metrics.receivedRvDividends, currency)} · Bola de Neve: {metrics.snowballGain >= -1e-6 ? '+' : ''}
             {formatMoney(metrics.snowballGain, currency)}
           </div>
         </div>
@@ -217,7 +223,13 @@ export default function WealthOriginXirrSection({
             {metrics.annualFlows.map(row => {
               const contribWidth = Math.max(0, Math.min(100, (row.netContribution / maxAnnualAmount) * 100));
               const divWidth = Math.max(0, Math.min(100, (row.dividendsReceived / maxAnnualAmount) * 100));
-              return (
+              const baseScale = Math.max(metrics.netContributions, metrics.totalWealthGenerated);
+  const gainSharePct =
+    baseScale > 1e-6 ? Math.max(0, (metrics.marketAndRfGain / baseScale) * 100) : 0;
+  const dividendsSharePct =
+    baseScale > 1e-6 ? Math.max(0, (metrics.receivedRvDividends / baseScale) * 100) : 0;
+
+  return (
                 <div key={row.year} className="flex-row items-center gap-sm flex-wrap text-xs font-mono">
                   <span style={{ width: '44px', fontWeight: 700, color: 'var(--text-primary)' }}>{row.year}</span>
                   <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '3px' }}>

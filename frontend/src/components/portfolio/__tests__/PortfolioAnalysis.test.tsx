@@ -273,23 +273,34 @@ describe('PortfolioAnalysis', () => {
     expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
     expect(screen.getByText(/Construção Patrimonial & TIR Pessoal/i)).toBeInTheDocument();
     expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
-    expect(screen.getByText(/Teste de Estresse & Sensibilidade Macro/i)).toBeInTheDocument();
+    expect(screen.getByText(/Teste de Estresse, Indexadores Macro & Liquidez RF/i)).toBeInTheDocument();
     expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
-    expect(screen.getByText(/Exposição por Indexador Econômico/i)).toBeInTheDocument();
+    expect(screen.getByTestId('macro-indexer-exposure')).toBeInTheDocument();
     expect(screen.getByTestId('consolidated-overview-chart')).toBeInTheDocument();
 
-    // Switch themes via top filter bar
-    fireEvent.click(screen.getByRole('tab', { name: /Risco & Macro/i }));
-    expect(screen.getByText(/Teste de Estresse & Sensibilidade Macro/i)).toBeInTheDocument();
+    // Switch themes via top filter bar (exclusive 4-4-4 split)
+    fireEvent.click(screen.getByRole('tab', { name: /Alocação, Risco & Macro/i }));
+    expect(screen.getByText(/Correlação Real & Qualidade da Diversificação/i)).toBeInTheDocument();
+    expect(screen.getByText(/Teste de Estresse, Indexadores Macro & Liquidez RF/i)).toBeInTheDocument();
     expect(screen.queryByText(/Visão Consolidada da Carteira/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Prêmio de Risco vs\. Renda Fixa/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Eficiência Tributária/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Renda & Fundamentos/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Renda, Valuation & Impostos/i }));
+    expect(screen.getByText(/Geração & Fluxo de Renda Passiva/i)).toBeInTheDocument();
     expect(screen.getByText(/Fundamentos da Carteira/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Teste de Estresse & Sensibilidade Macro/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Prêmio de Risco vs\. Renda Fixa/i)).toBeInTheDocument();
+    expect(screen.getByText(/Eficiência Tributária/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Correlação Real & Qualidade da Diversificação/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Teste de Estresse, Indexadores Macro & Liquidez RF/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Patrimônio & Projeções/i }));
+    expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
+    expect(screen.getByText(/Construção Patrimonial & TIR Pessoal/i)).toBeInTheDocument();
     expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Fundamentos da Carteira/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Comparação com Benchmarks/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Alocação Estratégica/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Prêmio de Risco vs\. Renda Fixa/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Visão Completa/i }));
     expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();

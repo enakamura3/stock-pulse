@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { FixedIncomePosition, Position, TreasuryPosition } from '../types';
 import { formatMoney, MacroRates } from '../helpers';
 import { AnalysisCard, InfoTooltip, SectionTitle } from './sharedComponents';
+import { computeMacroIndexerExposure } from './consolidatedPerformance';
 import { computeMacroStressScenarios, readSavedMonthlyContribution } from './phase1Analytics';
 
 export interface MacroStressSectionProps {
@@ -35,13 +36,72 @@ export default function MacroStressSection({
     });
   }, [positions, fiPositions, treasuryPositions, macroRates, forwardMonthlyIncome]);
 
+  const macroExposure = useMemo(
+    () => computeMacroIndexerExposure(positions, fiPositions, treasuryPositions),
+    [positions, fiPositions, treasuryPositions]
+  );
+
+  const fiLiquidity = useMemo(() => {
+    let daily = 0;
+    let upTo1Year = 0;
+    let upTo3Years = 0;
+    let longTerm = 0;
+
+    [...fiPositions, ...treasuryPositions].forEach(p => {
+      if (p.days_to_maturity <= 0) {
+        daily += p.net_value;
+      } else if (p.days_to_maturity <= 365) {
+        upTo1Year += p.net_value;
+      } else if (p.days_to_maturity <= 1095) {
+        upTo3Years += p.net_value;
+      } else {
+        longTerm += p.net_value;
+      }
+    });
+
+    return [
+      { label: 'Liquidez Diária / Vencido', value: daily, color: 'var(--color-success)' },
+      { label: 'Até 1 ano', value: upTo1Year, color: 'var(--color-info)' },
+      { label: '1 a 3 anos', value: upTo3Years, color: 'var(--color-warning)' },
+      { label: 'Longo Prazo (> 3 anos)', value: longTerm, color: 'var(--color-danger)' },
+    ].filter(i => i.value > 1e-6);
+  }, [fiPositions, treasuryPositions]);
+
+  const totalLiquidity = fiLiquidity.reduce((s, x) => s + x.value, 0);
+
   return (
     <AnalysisCard id="section-macro-stress">
       <SectionTitle
         emoji="🌪️"
-        title="Teste de Estresse & Sensibilidade Macro"
-        subtitle="Simulação determinística do impacto imediato de juros, inflação, câmbio e quedas de bolsa sobre a carteira atual"
+        title="Teste de Estresse, Indexadores Macro & Liquidez RF"
+        subtitle="Exposição por indexador econômico, sensibilidade imediata a choques de mercado e perfil de vencimentos da Renda Fixa"
       />
+
+      {macroExposure.length > 0 && (
+        <div data-testid="macro-indexer-exposure" style={{ marginBottom: '1.1rem' }}>
+          <div className="text-xs font-mono uppercase text-secondary mb-xs">
+            Exposição por Indexador Econômico
+          </div>
+          <div style={{ display: 'flex', height: '10px', borderRadius: '6px', overflow: 'hidden', marginBottom: '0.55rem' }}>
+            {macroExposure.map(item => (
+              <div
+                key={item.label}
+                style={{ width: `${item.pct}%`, background: item.color }}
+                title={`${item.label}: ${item.pct.toFixed(1)}% (${formatMoney(item.value, currency)})`}
+              />
+            ))}
+          </div>
+          <div className="flex-row gap-md flex-wrap">
+            {macroExposure.map(item => (
+              <div key={item.label} className="flex-row items-center gap-xs text-xs font-mono">
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color, display: 'inline-block' }} />
+                <span className="text-secondary">{item.label}:</span>
+                <strong style={{ color: 'var(--text-primary)' }}>{item.pct.toFixed(1)}%</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.9rem' }}>
         {/* 1. Choque de Juros */}
@@ -138,6 +198,55 @@ export default function MacroStressSection({
           </div>
         </div>
       </div>
+
+      {fiLiquidity.length > 0 && (
+        <div
+          data-testid="fi-liquidity-panel"
+          style={{
+            marginTop: '1.1rem',
+            background: 'var(--input-bg)',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '12px',
+            padding: '0.95rem 1.05rem',
+          }}
+        >
+          <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm">
+            <span className="text-xs font-mono uppercase text-secondary font-bold">
+              💧 Liquidez da Renda Fixa (Perfil de Vencimentos)
+            </span>
+            <span className="text-xs font-mono text-secondary">
+              Total RF + Tesouro: <strong style={{ color: 'var(--text-primary)' }}>{formatMoney(totalLiquidity, currency)}</strong>
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', height: '10px', borderRadius: '6px', overflow: 'hidden', marginBottom: '0.75rem' }}>
+            {fiLiquidity.map((item, i) => (
+              <div
+                key={i}
+                style={{ width: `${(item.value / totalLiquidity) * 100}%`, background: item.color }}
+                title={`${item.label}: ${formatMoney(item.value, currency)}`}
+              />
+            ))}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.45rem' }}>
+            {fiLiquidity.map((item, i) => {
+              const pct = (item.value / totalLiquidity) * 100;
+              return (
+                <div key={i} className="flex-row justify-between items-center text-xs font-mono">
+                  <span className="flex-row items-center gap-xs text-secondary">
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color, display: 'inline-block' }} />
+                    <span>{item.label}</span>
+                  </span>
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {pct.toFixed(1)}% ({formatMoney(item.value, currency)})
+                  </strong>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </AnalysisCard>
   );
 }

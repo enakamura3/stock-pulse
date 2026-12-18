@@ -26,7 +26,6 @@ import {
   AnalysisPeriod,
   ConsolidatedEvolutionPoint,
   computeConsolidatedPeriodSummary,
-  computeMacroIndexerExposure,
   formatIsoDateBr,
 } from './analysis/consolidatedPerformance';
 import { computePortfolioProjections } from './analysis/projections';
@@ -69,8 +68,8 @@ type AnalysisTheme = 'all' | 'wealth' | 'risk_macro' | 'income_fundamentals';
 const THEME_OPTIONS: { id: AnalysisTheme; label: string }[] = [
   { id: 'all', label: '🧭 Visão Completa' },
   { id: 'wealth', label: '📈 Patrimônio & Projeções' },
-  { id: 'risk_macro', label: '🛡️ Risco & Macro' },
-  { id: 'income_fundamentals', label: '💰 Renda & Fundamentos' },
+  { id: 'risk_macro', label: '🛡️ Alocação, Risco & Macro' },
+  { id: 'income_fundamentals', label: '💰 Renda, Valuation & Impostos' },
 ];
 
 const EMPTY_FI_PERF: PerformancePoint[] = [];
@@ -219,11 +218,6 @@ export default function PortfolioAnalysis({
   const macroRates = useMemo(
     () => inferMacroRatesFromPerformance(baseRvPerformance),
     [baseRvPerformance]
-  );
-
-  const macroExposure = useMemo(
-    () => computeMacroIndexerExposure(positions, fiPositions, treasuryPositions),
-    [positions, fiPositions, treasuryPositions]
   );
 
   const overviewMetrics = useMemo(() => {
@@ -569,33 +563,6 @@ export default function PortfolioAnalysis({
             </ResponsiveContainer>
           </div>
         )}
-
-        {/* Barra de Exposição por Indexador Macro */}
-        {macroExposure.length > 0 && (
-          <div>
-            <div className="text-xs font-mono uppercase text-secondary mb-xs">
-              Exposição por Indexador Econômico
-            </div>
-            <div style={{ display: 'flex', height: '10px', borderRadius: '6px', overflow: 'hidden', marginBottom: '0.6rem' }}>
-              {macroExposure.map(item => (
-                <div
-                  key={item.label}
-                  style={{ width: `${item.pct}%`, background: item.color }}
-                  title={`${item.label}: ${item.pct.toFixed(1)}% (${formatMoney(item.value, currency)})`}
-                />
-              ))}
-            </div>
-            <div className="flex-row gap-md flex-wrap">
-              {macroExposure.map(item => (
-                <div key={item.label} className="flex-row items-center gap-xs text-xs font-mono">
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color, display: 'inline-block' }} />
-                  <span className="text-secondary">{item.label}:</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{item.pct.toFixed(1)}%</strong>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
         </AnalysisCard>
       )}
 
@@ -628,15 +595,11 @@ export default function PortfolioAnalysis({
         />
       )}
 
-      {/* 🌪️ Teste de Estresse & Sensibilidade Macro */}
-      {showRiskMacro && (
-        <MacroStressSection
-          positions={positions}
-          fiPositions={fiPositions}
-          treasuryPositions={treasuryPositions}
-          macroRates={macroRates}
-          forwardMonthlyIncome={overviewMetrics.forwardMonthlyIncome}
-          kpiCurrency={currency}
+      {/* 📈 SEÇÃO 3: Comparação com Benchmarks */}
+      {showWealth && (
+        <PerformanceBenchmarkSection
+          performanceData={consolidatedPerformance}
+          periodLabel={activePeriodLabel}
         />
       )}
 
@@ -647,14 +610,6 @@ export default function PortfolioAnalysis({
           fiPositions={fiPositions}
           treasuryPositions={treasuryPositions}
           kpiCurrency={currency}
-        />
-      )}
-
-      {/* 📈 SEÇÃO 3: Comparação com Benchmarks */}
-      {showWealth && (
-        <PerformanceBenchmarkSection
-          performanceData={consolidatedPerformance}
-          periodLabel={activePeriodLabel}
         />
       )}
 
@@ -675,6 +630,18 @@ export default function PortfolioAnalysis({
         <CorrelationSection portfolioId={portfolioId} insights={activeMarketInsights} />
       )}
 
+      {/* 🌪️ Teste de Estresse, Indexadores Macro & Liquidez RF */}
+      {showRiskMacro && (
+        <MacroStressSection
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          macroRates={macroRates}
+          forwardMonthlyIncome={overviewMetrics.forwardMonthlyIncome}
+          kpiCurrency={currency}
+        />
+      )}
+
       {/* 💰 SEÇÃO 5: Geração & Fluxo de Renda Passiva */}
       {showIncomeFund && (
         <PassiveIncomeSection
@@ -685,18 +652,7 @@ export default function PortfolioAnalysis({
         />
       )}
 
-      {/* 📡 Prêmio de Risco vs. Renda Fixa & Ciclo de 52 Semanas */}
-      {(showRiskMacro || showIncomeFund) && (
-        <MarketCycleSpreadSection
-          portfolioId={portfolioId}
-          positions={positions}
-          dividends={dividends}
-          macroRates={macroRates}
-          insights={activeMarketInsights}
-        />
-      )}
-
-      {/* 🏛️ SEÇÃO 6: Fundamentos e Liquidez */}
+      {/* 🏛️ SEÇÃO 6: Fundamentos e Valuation */}
       {showIncomeFund && (
         <FundamentalHealthSection
           portfolioId={portfolioId}
@@ -707,8 +663,19 @@ export default function PortfolioAnalysis({
         />
       )}
 
+      {/* 📡 Prêmio de Risco vs. Renda Fixa & Ciclo de 52 Semanas */}
+      {showIncomeFund && (
+        <MarketCycleSpreadSection
+          portfolioId={portfolioId}
+          positions={positions}
+          dividends={dividends}
+          macroRates={macroRates}
+          insights={activeMarketInsights}
+        />
+      )}
+
       {/* 💸 SEÇÃO 7: Eficiência Tributária */}
-      {showRiskMacro && (
+      {showIncomeFund && (
         <TaxEfficiencySection
           positions={positions}
           dividends={dividends}
