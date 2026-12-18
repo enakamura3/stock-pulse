@@ -44,6 +44,51 @@ func TestScrapeFundamentus(t *testing.T) {
 	}
 }
 
+func TestScrapeFundamentus_Sector(t *testing.T) {
+	serve := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(body))
+		}))
+	}
+
+	// Ação: Setor em ISO-8859-1 (byte 0xF3 = "ó")
+	stock := serve("<td class=\"label\"><span class=\"txt\">Setor</span></td>\n<td class=\"data\"><span class=\"txt\"><a href=\"resultado.php?setor=30\">Petr\xf3leo, G\xe1s</a></span></td>")
+	defer stock.Close()
+	s := NewScraper()
+	s.fundamentusBaseURL = stock.URL
+	fund, err := s.ScrapeFundamentus(context.Background(), "ABCD3")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fund.Sector != "Petróleo, Gás" {
+		t.Errorf("expected Petróleo, Gás, got %q", fund.Sector)
+	}
+
+	// FII: sem Setor, usa Segmento
+	fii := serve("<td class=\"label\"><span class=\"txt\">Segmento</span></td>\n<td class=\"data\"><span class=\"txt\"><a href=\"fii_resultado.php?segmento=11\">Log\xedstica</a></span></td>")
+	defer fii.Close()
+	s.fundamentusBaseURL = fii.URL
+	fund, err = s.ScrapeFundamentus(context.Background(), "ABCD11")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fund.Sector != "Logística" {
+		t.Errorf("expected Logística, got %q", fund.Sector)
+	}
+
+	// Finviz
+	fz := serve(`<a href="screener.ashx?v=111&f=sec_technology" class="tab-link">Technology</a>`)
+	defer fz.Close()
+	s.finvizBaseURL = fz.URL
+	fund, err = s.ScrapeFinviz(context.Background(), "AAPL")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fund.Sector != "Technology" {
+		t.Errorf("expected Technology, got %q", fund.Sector)
+	}
+}
+
 func TestScrapeFinviz(t *testing.T) {
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		html := `

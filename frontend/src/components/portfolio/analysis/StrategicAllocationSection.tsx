@@ -190,6 +190,25 @@ export default function StrategicAllocationSection({
     ].filter(d => d.value > 1e-6);
   }, [positions, fiPositions, treasuryPositions]);
 
+  // 1c. Exposição Setorial (apenas Renda Variável; ativos sem setor entram em "Não classificado")
+  const sectorBreakdown = useMemo(() => {
+    const map: Record<string, number> = {};
+    positions.forEach(p => {
+      const val = p.current_value || 0;
+      if (val <= 1e-6) return;
+      const name = p.sector && p.sector.trim() ? p.sector.trim() : 'Não classificado';
+      map[name] = (map[name] || 0) + val;
+    });
+    const total = Object.values(map).reduce((s, v) => s + v, 0);
+    if (total <= 1e-6) return [];
+    return Object.entries(map)
+      .map(([name, value]) => ({ name, value, pct: (value / total) * 100 }))
+      .sort((a, b) => b.value - a.value);
+  }, [positions]);
+
+  const topSector = sectorBreakdown.find(s => s.name !== 'Não classificado');
+  const sectorConcentrated = !!topSector && topSector.pct > 40 + 1e-6;
+
   const PieTooltip = ({ active, payload }: any) => {
     if (!active || !payload || payload.length === 0) return null;
     const d = payload[0].payload;
@@ -352,6 +371,37 @@ export default function StrategicAllocationSection({
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Exposição Setorial */}
+      {sectorBreakdown.length > 0 && (
+        <div data-testid="sector-exposure" style={{ marginTop: '1.25rem', padding: '1rem', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.04)' }}>
+          <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
+            Exposição Setorial (Renda Variável)
+          </p>
+          <p style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem 0' }}>
+            Mostra em quais setores da economia (ou segmentos, no caso de FIIs) está o seu dinheiro em ações, FIIs, BDRs e ETFs. Concentração acima de 40% em um único setor aumenta o risco.
+          </p>
+          {sectorBreakdown.map(sec => (
+            <div key={sec.name} style={{ marginBottom: '0.6rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>{sec.name}</span>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                  {sec.pct.toFixed(1)}% · {formatMoney(sec.value, kpiCurrency)}
+                </span>
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.06)', borderRadius: '4px', height: '6px', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${sec.pct}%`, background: sec.name === 'Não classificado' ? '#94a3b8' : '#00f2fe', borderRadius: '4px' }} />
+              </div>
+            </div>
+          ))}
+          {sectorConcentrated && topSector && (
+            <AlertBadge
+              type="warning"
+              message={`Concentração setorial: ${topSector.pct.toFixed(1)}% da Renda Variável está em "${topSector.name}". Considere diversificar entre setores.`}
+            />
+          )}
         </div>
       )}
 

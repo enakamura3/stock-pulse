@@ -278,6 +278,7 @@ func (s *Service) GetPortfolioDetails(ctx context.Context, portfolioID, userID s
 					pos.GrahamValue = f.GrahamValue
 					pos.BazinValue = f.BazinValue
 					pos.DividendYield = f.DividendYield
+					pos.Sector = f.Sector
 					pos.PVP, pos.PE = calculator.CalculateValuationRatios(pos.CurrentPrice, f.BookValue, f.EPS)
 				}
 

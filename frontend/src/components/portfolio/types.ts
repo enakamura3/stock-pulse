@@ -30,6 +30,7 @@ export interface Position {
   pvp?: number;
   pe?: number;
   dividend_yield?: number;
+  sector?: string;
 }
 
 export type TxModalType =

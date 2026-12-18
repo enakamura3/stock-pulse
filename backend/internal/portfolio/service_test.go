@@ -363,7 +363,7 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
 
 		ms.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Price: 170.0, Currency: "USD"}, nil)
-		ms.On("GetFundamentals", mock.Anything, "AAPL").Return(&market.Fundamentals{}, nil)
+		ms.On("GetFundamentals", mock.Anything, "AAPL").Return(&market.Fundamentals{Sector: "Technology"}, nil)
 		ms.On("GetQuote", mock.Anything, "INVALID").Return(nil, errors.New("err"))
 		ms.On("GetFundamentals", mock.Anything, "INVALID").Return(nil, errors.New("err"))
 		ms.On("GetQuote", mock.Anything, "BRL=X").Return(nil, errors.New("err"))
@@ -372,6 +372,11 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 		_, pos, err := s.GetPortfolioDetails(context.Background(), "p1", "u1")
 		assert.NoError(t, err)
 		assert.Len(t, pos, 2)
+		for _, p := range pos {
+			if p.Ticker == "AAPL" {
+				assert.Equal(t, "Technology", p.Sector)
+			}
+		}
 	})
 
 	t.Run("Sell more than holding", func(t *testing.T) {

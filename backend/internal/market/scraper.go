@@ -20,6 +20,9 @@ var (
 	fundamentusVpaRe    = regexp.MustCompile(`(?is)<span[^>]*>VPA</span>.*?<td[^>]*><span[^>]*>([^<]+)</span>`)
 	fundamentusVpCotaRe = regexp.MustCompile(`(?is)<span[^>]*>VP/Cota</span>.*?<td[^>]*><span[^>]*>([^<]+)</span>`)
 	fundamentusDivRe    = regexp.MustCompile(`(?is)<span[^>]*>Div\. Yield</span>.*?<td[^>]*><span[^>]*>([^<]+)</span>`)
+	fundamentusSetorRe  = regexp.MustCompile(`(?is)<span[^>]*>Setor</span>.*?<td[^>]*><span[^>]*><a[^>]*>([^<]+)</a>`)
+	fundamentusSegRe    = regexp.MustCompile(`(?is)<span[^>]*>Segmento</span>.*?<td[^>]*><span[^>]*><a[^>]*>([^<]+)</a>`)
+	finvizSectorRe      = regexp.MustCompile(`(?is)f=sec_[^"]*"[^>]*>([^<]+)</a>`)
 
 	finvizEpsRe = regexp.MustCompile(`(?is)EPS \(ttm\)</div></td>.*?<b>([^<]+)</b>`)
 	finvizBvRe  = regexp.MustCompile(`(?is)Book/sh</div></td>.*?<b>([^<]+)</b>`)
@@ -33,6 +36,7 @@ type Fundamentals struct {
 	DividendYield float64
 	GrahamValue   float64
 	BazinValue    float64
+	Sector        string
 }
 
 type FundamentalsScraper interface {
@@ -102,11 +106,29 @@ func (s *Scraper) ScrapeFundamentus(ctx context.Context, ticker string) (*Fundam
 	}
 	dy := parseBrFloat(extractRegex(fundamentusDivRe, html))
 
+	sector := latin1ToUTF8(extractRegex(fundamentusSetorRe, html))
+	if sector == "" {
+		sector = latin1ToUTF8(extractRegex(fundamentusSegRe, html))
+	}
+
 	return s.calculateFormulas(&Fundamentals{
 		EPS:           eps,
 		BookValue:     bv,
 		DividendYield: dy,
+		Sector:        sector,
 	}), nil
+}
+
+// latin1ToUTF8 converte texto ISO-8859-1 (encoding do Fundamentus) para UTF-8.
+func latin1ToUTF8(s string) string {
+	if s == "" {
+		return s
+	}
+	runes := make([]rune, len(s))
+	for i := 0; i < len(s); i++ {
+		runes[i] = rune(s[i])
+	}
+	return strings.TrimSpace(string(runes))
 }
 
 func (s *Scraper) ScrapeFinviz(ctx context.Context, ticker string) (*Fundamentals, error) {
@@ -138,6 +160,7 @@ func (s *Scraper) ScrapeFinviz(ctx context.Context, ticker string) (*Fundamental
 		EPS:           eps,
 		BookValue:     bv,
 		DividendYield: dy,
+		Sector:        extractRegex(finvizSectorRe, html),
 	}), nil
 }
 

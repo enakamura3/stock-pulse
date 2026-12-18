@@ -64,6 +64,7 @@ type Position struct {
 	PVP                float64 `json:"pvp,omitempty"`
 	PE                 float64 `json:"pe,omitempty"`
 	DividendYield      float64 `json:"dividend_yield,omitempty"`
+	Sector             string  `json:"sector,omitempty"`
 }
 
 // DailyPrice representa a cotação histórica diária de um ativo.

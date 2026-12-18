@@ -132,6 +132,51 @@ describe('StrategicAllocationSection', () => {
     },
   ];
 
+  it('renders sector exposure, groups unclassified assets and warns on concentration', () => {
+    const sectorPositions: Position[] = [
+      { ...mockPositions[0], sector: 'Petróleo' },
+      { ...mockPositions[1], sector: 'Petróleo' },
+      { ...mockPositions[2], sector: undefined },
+      { ...mockPositions[0], asset_id: '9', ticker: 'ZERO3', current_value: 0, sector: 'Vazio' },
+    ];
+    render(
+      <StrategicAllocationSection
+        positions={sectorPositions}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        kpiCurrency="BRL"
+      />
+    );
+    const panel = screen.getByTestId('sector-exposure');
+    expect(panel).toHaveTextContent('Petróleo');
+    expect(panel).toHaveTextContent('Não classificado');
+    expect(panel).not.toHaveTextContent('Vazio');
+    expect(panel).toHaveTextContent(/Concentração setorial: 80\.0%/);
+  });
+
+  it('does not warn when sectors are balanced and hides panel when no equity', () => {
+    const balanced: Position[] = [
+      { ...mockPositions[0], sector: 'A' },
+      { ...mockPositions[1], sector: 'B', current_value: 3000 },
+      { ...mockPositions[2], sector: 'C', current_value: 3000 },
+    ];
+    const { rerender } = render(
+      <StrategicAllocationSection positions={balanced} fiPositions={[]} treasuryPositions={[]} kpiCurrency="BRL" />
+    );
+    expect(screen.getByTestId('sector-exposure')).not.toHaveTextContent(/Concentração setorial/);
+
+    // Apenas "Não classificado": sem alerta mesmo com 100%
+    rerender(
+      <StrategicAllocationSection positions={[mockPositions[0]]} fiPositions={[]} treasuryPositions={[]} kpiCurrency="BRL" />
+    );
+    expect(screen.getByTestId('sector-exposure')).not.toHaveTextContent(/Concentração setorial/);
+
+    rerender(
+      <StrategicAllocationSection positions={[]} fiPositions={mockFIPositions} treasuryPositions={[]} kpiCurrency="BRL" />
+    );
+    expect(screen.queryByTestId('sector-exposure')).not.toBeInTheDocument();
+  });
+
   it('renders "Sem dados" when all positions and fixed incomes are empty', () => {
     render(
       <StrategicAllocationSection

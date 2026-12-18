@@ -28,6 +28,7 @@ type FundamentalsDTO struct {
 	PVP           float64 `json:"pvp"`
 	CurrentPrice  float64 `json:"current_price"`
 	Currency      string  `json:"currency"`
+	Sector        string  `json:"sector,omitempty"`
 }
 
 // Service gerencia cotações de ativos agregando cacheamento Redis de alta performance.
@@ -220,7 +221,7 @@ func (s *Service) GetFundamentals(ctx context.Context, ticker string) (*Fundamen
 		return nil, fmt.Errorf("símbolo do ativo inválido")
 	}
 
-	key := fmt.Sprintf("fundamentals:v2:%s", ticker)
+	key := fmt.Sprintf("fundamentals:v3:%s", ticker)
 
 	// Tenta buscar no Redis (Cache Hit)
 	val, err := s.rdb.Get(ctx, key).Result()
@@ -442,6 +443,7 @@ func (s *Service) GetTickerFundamentals(ctx context.Context, ticker string) (*Fu
 		PVP:           pvp,
 		CurrentPrice:  currentPrice,
 		Currency:      currency,
+		Sector:        fund.Sector,
 	}, nil
 }
 
