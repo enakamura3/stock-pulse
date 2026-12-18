@@ -174,25 +174,66 @@ describe('Phase 1 Analysis Sections', () => {
     expect(screen.queryByTestId('annual-wealth-flows')).not.toBeInTheDocument();
   });
 
-  it('renders MacroStressSection cards with recovery estimate and empty fallback', () => {
+  it('renders MacroStressSection cards, macro indexers, FI liquidity buckets, and empty fallback', () => {
     localStorage.setItem('stockpulse_monthly_contribution', '1000');
+
+    const richFi: FixedIncomePosition[] = [
+      ...fiPositions,
+      {
+        ...fiPositions[0],
+        asset: { ...fiPositions[0].asset, id: 'fi-daily' },
+        net_value: 1000,
+        days_to_maturity: 0,
+      },
+      {
+        ...fiPositions[0],
+        asset: { ...fiPositions[0].asset, id: 'fi-mid', indexer: 'IPCA' },
+        net_value: 1500,
+        days_to_maturity: 700,
+      },
+    ];
+    const richTd: TreasuryPosition[] = [
+      {
+        transaction_id: 'td-long',
+        asset_id: 'td-long',
+        ticker: 'Tesouro IPCA+ 2035',
+        treasury_type: 'IPCA+',
+        maturity_date: '2035-01-01',
+        has_coupons: false,
+        start_date: '2025-01-01',
+        quantity: 1,
+        unit_price: 2000,
+        contracted_rate: 6,
+        total_invested: 2000,
+        gross_value: 2100,
+        net_value: 2000,
+        is_matured: false,
+        days_to_maturity: 1500,
+        taxes_calculated: 100,
+        b3_fee: 10,
+        ir_tax: 90,
+        iof_tax: 0,
+      },
+    ];
 
     const { rerender } = render(
       <MacroStressSection
         positions={positions}
-        fiPositions={fiPositions}
-        treasuryPositions={treasuryPositions}
+        fiPositions={richFi}
+        treasuryPositions={richTd}
         macroRates={{ cdiAnnual: 11, selicAnnual: 11, ipcaAnnual: 4.5 }}
         forwardMonthlyIncome={250}
         kpiCurrency="BRL"
       />
     );
 
-    expect(screen.getByText(/Teste de Estresse & Sensibilidade Macro/i)).toBeInTheDocument();
+    expect(screen.getByText(/Teste de Estresse, Indexadores Macro & Liquidez RF/i)).toBeInTheDocument();
+    expect(screen.getByTestId('macro-indexer-exposure')).toHaveTextContent(/Exposição por Indexador Econômico/i);
     expect(screen.getByTestId('stress-card-rates')).toBeInTheDocument();
     expect(screen.getByTestId('stress-card-inflation')).toBeInTheDocument();
     expect(screen.getByTestId('stress-card-fx')).toBeInTheDocument();
     expect(screen.getByTestId('stress-card-equity')).toHaveTextContent(/Recuperação \(−20%\): ~1 meses/i);
+    expect(screen.getByTestId('fi-liquidity-panel')).toHaveTextContent(/Liquidez da Renda Fixa/i);
 
     rerender(
       <MacroStressSection
@@ -208,5 +249,7 @@ describe('Phase 1 Analysis Sections', () => {
     expect(screen.getByTestId('stress-card-equity')).toHaveTextContent(
       /Sem posição em RV ou fluxo mensal zero/i
     );
+    expect(screen.queryByTestId('macro-indexer-exposure')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fi-liquidity-panel')).not.toBeInTheDocument();
   });
 });

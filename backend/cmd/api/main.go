@@ -297,6 +297,7 @@ func main() {
 			r.Get("/portfolios/{id}/performance", portfolioHandler.GetPerformance)
 			r.Get("/portfolios/{id}/dividends", portfolioHandler.GetDividends)
 			r.Get("/portfolios/{id}/projection-assumptions", portfolioHandler.GetProjectionAssumptions)
+			r.Get("/portfolios/{id}/market-insights", portfolioHandler.GetMarketInsights)
 			r.Get("/portfolios/{id}/export", portfolioHandler.ExportPortfolio)
 
 			// Renda Fixa

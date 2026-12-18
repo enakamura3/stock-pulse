@@ -52,17 +52,7 @@ export default function FundamentalHealthSection({
       }
     }
 
-    // DY médio
-    const dyPositions = positions.filter(p => p.dividend_yield && p.dividend_yield > 0 && p.current_value && p.current_value > 0);
-    let avgDY: number | null = null;
-    if (dyPositions.length > 0) {
-      const totalWeight = dyPositions.reduce((s, p) => s + (p.current_value || 0), 0);
-      if (totalWeight > 1e-6) {
-        avgDY = dyPositions.reduce((s, p) => s + (p.dividend_yield! * (p.current_value || 0)), 0) / totalWeight;
-      }
-    }
-
-    return { avgPVP, avgPE, avgDY, fiiCount: fiiPositions.length, stockCount: stockPositions.length };
+    return { avgPVP, avgPE, fiiCount: fiiPositions.length, stockCount: stockPositions.length };
   }, [positions]);
 
   const safetyMarginSummary = useMemo(() => {
@@ -108,47 +98,7 @@ export default function FundamentalHealthSection({
     return { evaluatedCount, discountedCount, bestDiscount: bestDiscount as { ticker: string; discountPct: number; basis: string } | null };
   }, [positions]);
 
-  const fiLiquidity = useMemo(() => {
-    let daily = 0;
-    let upTo1Year = 0;
-    let upTo3Years = 0;
-    let longTerm = 0;
-
-    fiPositions.forEach(p => {
-      if (p.days_to_maturity <= 0) {
-        daily += p.net_value;
-      } else if (p.days_to_maturity <= 365) {
-        upTo1Year += p.net_value;
-      } else if (p.days_to_maturity <= 1095) {
-        upTo3Years += p.net_value;
-      } else {
-        longTerm += p.net_value;
-      }
-    });
-
-    treasuryPositions.forEach(p => {
-      if (p.days_to_maturity <= 0) {
-        daily += p.net_value;
-      } else if (p.days_to_maturity <= 365) {
-        upTo1Year += p.net_value;
-      } else if (p.days_to_maturity <= 1095) {
-        upTo3Years += p.net_value;
-      } else {
-        longTerm += p.net_value;
-      }
-    });
-
-    return [
-      { label: 'Liquidez Diária / Vencido', value: daily, color: 'var(--color-success)' },
-      { label: 'Até 1 ano', value: upTo1Year, color: 'var(--color-info)' },
-      { label: '1 a 3 anos', value: upTo3Years, color: 'var(--color-warning)' },
-      { label: 'Longo Prazo (> 3 anos)', value: longTerm, color: 'var(--color-danger)' },
-    ].filter(i => i.value > 0);
-  }, [fiPositions, treasuryPositions]);
-
   return (
-    <>
-      {/* SEÇÃO: Fundamentos da Carteira */}
       <AnalysisCard id="section-fundamentals">
         <SectionTitle
           emoji="🏛️"
@@ -240,29 +190,6 @@ export default function FundamentalHealthSection({
               )}
             </div>
           </div>
-
-          {/* DY Médio */}
-          {fundamentals.avgDY !== null && (
-            <div style={{
-              background: 'var(--color-success-bg)',
-              border: '1px solid rgba(var(--success-rgb), 0.15)',
-              borderRadius: '14px',
-              padding: '1.25rem',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.75rem' }}>
-                <span style={{ fontSize: '1.1rem' }}>💸</span>
-                <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)' }}>
-                  DY Médio
-                </span>
-              </div>
-              <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-success)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
-                {fundamentals.avgDY.toFixed(2)}%
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.4rem', lineHeight: 1.4 }}>
-                Dividend Yield médio ponderado dos ativos com pagamento de proventos
-              </div>
-            </div>
-          )}
 
           {/* Margem de Segurança (Resumo Graham / Bazin / VP) */}
           <div style={{
@@ -399,35 +326,5 @@ export default function FundamentalHealthSection({
           </div>
         )}
       </AnalysisCard>
-
-      {/* Liquidez e Renda Fixa */}
-      {(fiPositions.length > 0 || treasuryPositions.length > 0) && (
-        <AnalysisCard>
-          <SectionTitle emoji="💧" title="Liquidez da Renda Fixa" subtitle="Perfil de vencimento dos seus ativos" />
-
-          <div style={{ display: 'flex', height: '12px', borderRadius: '6px', overflow: 'hidden', marginBottom: '1rem' }}>
-            {fiLiquidity.map((item, i) => (
-              <div key={i} style={{ width: `${(item.value / fiLiquidity.reduce((s, x) => s + x.value, 0)) * 100}%`, background: item.color }} title={`${item.label}: ${formatMoney(item.value, kpiCurrency)}`} />
-            ))}
-          </div>
-
-          <div>
-            {fiLiquidity.map((item, i) => {
-               const totalLiquidity = fiLiquidity.reduce((s, x) => s + x.value, 0);
-               const pct = totalLiquidity > 0 ? (item.value / totalLiquidity) * 100 : 0;
-               return (
-                 <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                     <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color }} />
-                     <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{item.label}</span>
-                   </div>
-                   <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{pct.toFixed(1)}%</span>
-                 </div>
-               );
-            })}
-          </div>
-        </AnalysisCard>
-      )}
-    </>
   );
 }
