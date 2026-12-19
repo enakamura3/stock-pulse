@@ -14,7 +14,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const historyCacheTTL = 15 * time.Minute
+const (
+	historyCacheTTL    = 15 * time.Minute
+	sectorMissCacheTTL = 6 * time.Hour
+)
 
 // FundamentalsDTO representa os indicadores fundamentalistas enriquecidos com múltiplos atuais para exibição por ativo.
 type FundamentalsDTO struct {
@@ -460,6 +463,25 @@ func (s *Service) ResolveAssetSector(ctx context.Context, ticker, assetType stri
 	switch upperType {
 	case "ETF_BR", "ETF_US", "CRYPTO", "TREASURY", "FIXED_INCOME":
 		return "", nil
+	}
+
+	target := NormalizeB3Ticker(clean)
+	missKey := fmt.Sprintf("sector:miss:v1:%s", target)
+	if s.rdb != nil {
+		if val, err := s.rdb.Get(ctx, missKey).Result(); err == nil && val != "" {
+			return "", nil
+		}
+	}
+
+	sector, err := s.resolveAssetSectorUncached(ctx, clean, target, upperType)
+	if sector == "" && s.rdb != nil {
+		_ = s.rdb.Set(ctx, missKey, "1", sectorMissCacheTTL).Err()
+	}
+	return sector, err
+}
+
+func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, target, upperType string) (string, error) {
+	switch upperType {
 	case "FII", "FIAGRO":
 		if fs, ok := s.scraper.(FIISectorScraper); ok {
 			if sector, err := fs.FetchFIISector(ctx, clean); err == nil && sector != "" {
@@ -472,7 +494,6 @@ func (s *Service) ResolveAssetSector(ctx context.Context, ticker, assetType stri
 		return "", nil
 	}
 
-	target := NormalizeB3Ticker(clean)
 	canonicalTarget := CanonicalTickerKey(target)
 	if results, err := s.provider.SearchAssets(ctx, target); err == nil {
 		for _, r := range results {
