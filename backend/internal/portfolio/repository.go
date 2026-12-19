@@ -26,6 +26,7 @@ type Transaction struct {
 	Ticker       string    `json:"ticker,omitempty"`
 	AssetName    string    `json:"asset_name,omitempty"`
 	AssetType    string    `json:"asset_type,omitempty"`
+	AssetSector  string    `json:"asset_sector,omitempty"`
 	Currency     string    `json:"currency,omitempty"`
 	Type         string    `json:"type"` // "BUY" ou "SELL"
 	Quantity     float64   `json:"quantity"`
@@ -64,6 +65,7 @@ type Position struct {
 	PVP                float64 `json:"pvp,omitempty"`
 	PE                 float64 `json:"pe,omitempty"`
 	DividendYield      float64 `json:"dividend_yield,omitempty"`
+	Sector             string  `json:"sector,omitempty"`
 }
 
 // DailyPrice representa a cotação histórica diária de um ativo.
@@ -256,7 +258,7 @@ func (r *Repository) CreateTransaction(ctx context.Context, tx *Transaction) (*T
 func (r *Repository) GetTransactionsByPortfolioID(ctx context.Context, portfolioID, userID string) ([]Transaction, error) {
 	query := `
 		SELECT t.id, t.portfolio_id, t.asset_id, t.type, t.quantity, t.unit_price, t.total_cost, t.fee, t.exchange_rate, t.executed_at, t.created_at,
-		       a.ticker, a.name, a.asset_type, a.currency
+		       a.ticker, a.name, a.asset_type, a.sector, a.currency
 		FROM transaction t
 		INNER JOIN asset a ON t.asset_id = a.id
 		INNER JOIN portfolio p ON t.portfolio_id = p.id
@@ -287,6 +289,7 @@ func (r *Repository) GetTransactionsByPortfolioID(ctx context.Context, portfolio
 			&tx.Ticker,
 			&tx.AssetName,
 			&tx.AssetType,
+			&tx.AssetSector,
 			&tx.Currency,
 		)
 		if err != nil {
@@ -428,14 +431,15 @@ type AssetMetadata struct {
 	Ticker    string `json:"ticker"`
 	Name      string `json:"name"`
 	AssetType string `json:"asset_type"`
+	Sector    string `json:"sector"`
 	Currency  string `json:"currency"`
 }
 
 // GetAssetMetadataByTicker busca os metadados completos de um ativo pelo ticker.
 func (r *Repository) GetAssetMetadataByTicker(ctx context.Context, ticker string) (*AssetMetadata, error) {
 	var meta AssetMetadata
-	query := `SELECT id, ticker, name, asset_type, currency FROM asset WHERE ticker = UPPER($1)`
-	err := database.GetDB(ctx, r.db).QueryRow(ctx, query, ticker).Scan(&meta.ID, &meta.Ticker, &meta.Name, &meta.AssetType, &meta.Currency)
+	query := `SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE ticker = UPPER($1)`
+	err := database.GetDB(ctx, r.db).QueryRow(ctx, query, ticker).Scan(&meta.ID, &meta.Ticker, &meta.Name, &meta.AssetType, &meta.Sector, &meta.Currency)
 	if err != nil {
 		return nil, err
 	}
@@ -446,6 +450,13 @@ func (r *Repository) GetAssetMetadataByTicker(ctx context.Context, ticker string
 func (r *Repository) UpdateAssetType(ctx context.Context, assetID, assetType string) error {
 	query := `UPDATE asset SET asset_type = $1, updated_at = NOW() WHERE id = $2`
 	_, err := database.GetDB(ctx, r.db).Exec(ctx, query, assetType, assetID)
+	return err
+}
+
+// UpdateAssetSector atualiza o setor/segmento econômico de um ativo cadastrado.
+func (r *Repository) UpdateAssetSector(ctx context.Context, assetID, sector string) error {
+	query := `UPDATE asset SET sector = $1, updated_at = NOW() WHERE id = $2 AND sector <> $1`
+	_, err := database.GetDB(ctx, r.db).Exec(ctx, query, sector, assetID)
 	return err
 }
 
@@ -493,7 +504,7 @@ func (r *Repository) GetAllAssets(ctx context.Context) ([]AssetCompact, error) {
 
 // GetAllAssetsMetadata retorna todos os ativos cadastrados com seus metadados completos, ordenados por ticker.
 func (r *Repository) GetAllAssetsMetadata(ctx context.Context) ([]AssetMetadata, error) {
-	query := `SELECT id, ticker, name, asset_type, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`
+	query := `SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`
 	rows, err := database.GetDB(ctx, r.db).Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -503,7 +514,7 @@ func (r *Repository) GetAllAssetsMetadata(ctx context.Context) ([]AssetMetadata,
 	list := []AssetMetadata{}
 	for rows.Next() {
 		var a AssetMetadata
-		if err := rows.Scan(&a.ID, &a.Ticker, &a.Name, &a.AssetType, &a.Currency); err != nil {
+		if err := rows.Scan(&a.ID, &a.Ticker, &a.Name, &a.AssetType, &a.Sector, &a.Currency); err != nil {
 			return nil, err
 		}
 		list = append(list, a)

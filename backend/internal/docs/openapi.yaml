@@ -405,10 +405,13 @@ paths:
                       type: string
                     type:
                       type: string
+                    sector:
+                      type: string
+                      description: Setor econômico (quando retornado pelo provedor)
 
   /assets/{ticker}:
     get:
-      summary: Obter metadados cadastrados do ativo (categoria, moeda, nome)
+      summary: Obter metadados cadastrados do ativo (categoria, setor, moeda, nome)
       tags:
         - Dados de Mercado
       security:
@@ -1830,6 +1833,81 @@ paths:
           description: Worker disparado com sucesso
         '404':
           description: Worker não encontrado
+
+  /admin/assets:
+    get:
+      summary: Listar todos os ativos do catálogo global (admin)
+      tags:
+        - Administração
+      security:
+        - cookieAuth: []
+        - adminKeyAuth: []
+      responses:
+        '200':
+          description: Lista de ativos com categoria e setor
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    ticker:
+                      type: string
+                    name:
+                      type: string
+                    asset_type:
+                      type: string
+                    sector:
+                      type: string
+                    currency:
+                      type: string
+        '401':
+          description: Não autorizado
+        '403':
+          description: Permissão de administrador necessária
+
+  /admin/assets/{id}:
+    patch:
+      summary: Atualizar categoria e/ou setor econômico de um ativo (admin)
+      tags:
+        - Administração
+      security:
+        - cookieAuth: []
+        - adminKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                asset_type:
+                  type: string
+                  example: STOCK_BR
+                sector:
+                  type: string
+                  maxLength: 120
+                  example: Financeiro
+      responses:
+        '200':
+          description: Ativo atualizado com sucesso
+        '400':
+          description: Payload inválido ou nenhum campo informado
+        '401':
+          description: Não autorizado
+        '403':
+          description: Permissão de administrador necessária
 
 components:
   securitySchemes:

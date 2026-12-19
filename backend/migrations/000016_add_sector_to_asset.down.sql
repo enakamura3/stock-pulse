@@ -1,0 +1,1 @@
+ALTER TABLE asset DROP COLUMN IF EXISTS sector;

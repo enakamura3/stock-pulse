@@ -38,6 +38,7 @@ type PortfolioService interface {
 	GetPortfolioMarketInsights(ctx context.Context, userID, portfolioID string) (*PortfolioMarketInsightsResponse, error)
 	ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error)
 	UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error
+	UpdateAssetSectorAdmin(ctx context.Context, assetID, sector string) error
 
 	// Utilizado especificamente pelo Handler para recuperar transações puras
 	GetPortfolioTransactions(ctx context.Context, portfolioID, userID string) ([]Transaction, error)
@@ -718,7 +719,8 @@ func (h *Handler) GetDividends(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateAssetTypePayload struct {
-	AssetType string `json:"asset_type"`
+	AssetType string  `json:"asset_type"`
+	Sector    *string `json:"sector"`
 }
 
 // ListAssetsAdmin lista todos os ativos cadastrados no catálogo global para administração.
@@ -733,7 +735,7 @@ func (h *Handler) ListAssetsAdmin(w http.ResponseWriter, r *http.Request) {
 	httputils.RespondWithJSON(w, http.StatusOK, assets)
 }
 
-// UpdateAssetTypeAdmin altera a categoria de um ativo do catálogo global (requer chave admin).
+// UpdateAssetTypeAdmin altera a categoria e/ou setor de um ativo do catálogo global (requer permissão admin).
 func (h *Handler) UpdateAssetTypeAdmin(w http.ResponseWriter, r *http.Request) {
 	assetID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if assetID == "" {
@@ -752,21 +754,43 @@ func (h *Handler) UpdateAssetTypeAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	assetType := strings.ToUpper(strings.TrimSpace(payload.AssetType))
-	if !validAssetTypes[assetType] {
-		httputils.RespondWithError(w, http.StatusBadRequest, "Tipo de ativo inválido")
+	if assetType == "" && payload.Sector == nil {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Informe asset_type ou sector para atualizar")
 		return
 	}
 
-	if err := h.service.UpdateAssetTypeAdmin(ctxOrDefault(r), assetID, assetType); err != nil {
-		slog.Error("falha ao atualizar categoria do ativo via admin", "asset_id", assetID, "asset_type", assetType, "error", err)
-		httputils.RespondWithError(w, http.StatusInternalServerError, "Erro ao atualizar categoria do ativo")
-		return
+	resp := map[string]string{
+		"message":  "Ativo atualizado com sucesso",
+		"asset_id": assetID,
 	}
 
-	httputils.RespondWithJSON(w, http.StatusOK, map[string]string{
-		"message":    "Categoria do ativo atualizada com sucesso",
-		"asset_id":   assetID,
-		"asset_type": assetType,
-	})
+	if assetType != "" {
+		if !validAssetTypes[assetType] {
+			httputils.RespondWithError(w, http.StatusBadRequest, "Tipo de ativo inválido")
+			return
+		}
+		if err := h.service.UpdateAssetTypeAdmin(ctxOrDefault(r), assetID, assetType); err != nil {
+			slog.Error("falha ao atualizar categoria do ativo via admin", "asset_id", assetID, "asset_type", assetType, "error", err)
+			httputils.RespondWithError(w, http.StatusInternalServerError, "Erro ao atualizar categoria do ativo")
+			return
+		}
+		resp["asset_type"] = assetType
+	}
+
+	if payload.Sector != nil {
+		sector := strings.TrimSpace(*payload.Sector)
+		if len([]rune(sector)) > 120 {
+			httputils.RespondWithError(w, http.StatusBadRequest, "Setor excede o limite máximo de 120 caracteres")
+			return
+		}
+		if err := h.service.UpdateAssetSectorAdmin(ctxOrDefault(r), assetID, sector); err != nil {
+			slog.Error("falha ao atualizar setor do ativo via admin", "asset_id", assetID, "sector", sector, "error", err)
+			httputils.RespondWithError(w, http.StatusInternalServerError, "Erro ao atualizar setor do ativo")
+			return
+		}
+		resp["sector"] = sector
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, resp)
 }
 

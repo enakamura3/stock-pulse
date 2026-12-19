@@ -5,6 +5,19 @@ import { formatMoney, getAssetCategory } from '../helpers';
 import { ALLOCATION_COLORS, CATEGORY_COLORS, EXPOSURE_COLORS, isExposicaoGlobal } from './constants';
 import { SectionTitle, AnalysisCard, ProgressBar, AlertBadge, StatPill } from './sharedComponents';
 
+const SECTOR_COLORS = [
+  '#00f2fe',
+  '#4ade80',
+  '#fbbf24',
+  '#a78bfa',
+  '#f472b6',
+  '#38bdf8',
+  '#fb923c',
+  '#2dd4bf',
+  '#818cf8',
+  '#facc15',
+];
+
 interface StrategicAllocationSectionProps {
   positions: Position[];
   fiPositions: FixedIncomePosition[];
@@ -190,6 +203,36 @@ export default function StrategicAllocationSection({
     ].filter(d => d.value > 1e-6);
   }, [positions, fiPositions, treasuryPositions]);
 
+  // 1c. Exposição Setorial (apenas Renda Variável; ativos sem setor entram em "Não classificado")
+  const sectorBreakdown = useMemo(() => {
+    const map: Record<string, { value: number; tickers: string[] }> = {};
+    positions.forEach(p => {
+      const val = p.current_value || 0;
+      if (val <= 1e-6) return;
+      const name = p.sector && p.sector.trim() ? p.sector.trim() : 'Não classificado';
+      if (!map[name]) {
+        map[name] = { value: 0, tickers: [] };
+      }
+      map[name].value += val;
+      map[name].tickers.push(p.ticker);
+    });
+    const total = Object.values(map).reduce((s, item) => s + item.value, 0);
+    if (total <= 1e-6) return [];
+    return Object.entries(map)
+      .map(([name, item], idx) => ({
+        name,
+        value: item.value,
+        tickers: item.tickers,
+        pct: (item.value / total) * 100,
+        color: name === 'Não classificado' ? '#94a3b8' : SECTOR_COLORS[idx % SECTOR_COLORS.length],
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [positions]);
+
+  const topSector = sectorBreakdown.find(s => s.name !== 'Não classificado');
+  const sectorConcentrated = !!topSector && topSector.pct > 40 + 1e-6;
+  const unclassifiedSector = sectorBreakdown.find(s => s.name === 'Não classificado');
+
   const PieTooltip = ({ active, payload }: any) => {
     if (!active || !payload || payload.length === 0) return null;
     const d = payload[0].payload;
@@ -352,6 +395,48 @@ export default function StrategicAllocationSection({
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Exposição Setorial */}
+      {sectorBreakdown.length > 0 && (
+        <div data-testid="sector-exposure" style={{ marginTop: '1.25rem', padding: '1rem', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.04)' }}>
+          <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
+            Exposição Setorial (Renda Variável)
+          </p>
+          <p style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem 0' }}>
+            Mostra em quais setores da economia (ou segmentos, no caso de FIIs) está o seu dinheiro em ações, FIIs, BDRs e ETFs. Concentração acima de 40% em um único setor aumenta o risco.
+          </p>
+          {sectorBreakdown.map(sec => (
+            <div key={sec.name} style={{ marginBottom: '0.65rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.2rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: sec.color }} />
+                  <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>{sec.name}</span>
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                    {sec.tickers.join(' · ')}
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  {sec.pct.toFixed(1)}% · {formatMoney(sec.value, kpiCurrency)}
+                </span>
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.06)', borderRadius: '4px', height: '6px', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${sec.pct}%`, background: sec.color, borderRadius: '4px' }} />
+              </div>
+            </div>
+          ))}
+          {unclassifiedSector && unclassifiedSector.pct > 1e-6 && (
+            <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0 0' }}>
+              {unclassifiedSector.pct.toFixed(1)}% da Renda Variável ainda está sem setor (ex.: ETFs ou ativos pendentes de classificação manual em Configurações).
+            </p>
+          )}
+          {sectorConcentrated && topSector && (
+            <AlertBadge
+              type="warning"
+              message={`Concentração setorial: ${topSector.pct.toFixed(1)}% da Renda Variável está em "${topSector.name}". Considere diversificar entre setores.`}
+            />
+          )}
         </div>
       )}
 
