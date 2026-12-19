@@ -149,7 +149,9 @@ describe('StrategicAllocationSection', () => {
     );
     const panel = screen.getByTestId('sector-exposure');
     expect(panel).toHaveTextContent('Petróleo');
+    expect(panel).toHaveTextContent('PETR4 · HGLG11');
     expect(panel).toHaveTextContent('Não classificado');
+    expect(panel).toHaveTextContent('sem setor');
     expect(panel).not.toHaveTextContent('Vazio');
     expect(panel).toHaveTextContent(/Concentração setorial: 80\.0%/);
   });

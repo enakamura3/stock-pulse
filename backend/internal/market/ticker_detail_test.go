@@ -151,7 +151,7 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 			DividendYield: 12.0,
 			GrahamValue:   67.08,
 			BazinValue:    80.0,
-			Sector:        "Energia",
+			Sector:        "Energia Elétrica",
 		}
 		fb, _ := json.Marshal(cachedFund)
 		rmock.ExpectGet("fundamentals:v3:PETR4.SA").SetVal(string(fb))
@@ -169,7 +169,7 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 		assert.NotNil(t, dto)
 		assert.Equal(t, "PETR4.SA", dto.Ticker)
 		assert.Equal(t, "BRL", dto.Currency)
-		assert.Equal(t, "Energia", dto.Sector)
+		assert.Equal(t, "Utilidades Públicas", dto.Sector)
 		assert.InDelta(t, 40.0, dto.CurrentPrice, 1e-6)
 		assert.InDelta(t, 4.0, dto.PE, 1e-6)
 		assert.InDelta(t, 2.0, dto.PVP, 1e-6)

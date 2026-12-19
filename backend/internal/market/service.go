@@ -443,8 +443,50 @@ func (s *Service) GetTickerFundamentals(ctx context.Context, ticker string) (*Fu
 		PVP:           pvp,
 		CurrentPrice:  currentPrice,
 		Currency:      currency,
-		Sector:        fund.Sector,
+		Sector:        NormalizeSector(fund.Sector),
 	}, nil
+}
+
+// ResolveAssetSector identifica e normaliza o setor/segmento econômico real de um ativo.
+// Para FIIs usa o Investidor10 (Tijolo/Papel + segmento). Para ações BR/US e BDRs prioriza
+// o setor estruturado do Yahoo Finance com fallback para o scraper de fundamentos.
+func (s *Service) ResolveAssetSector(ctx context.Context, ticker, assetType string) (string, error) {
+	clean := strings.ToUpper(strings.TrimSpace(ticker))
+	if clean == "" {
+		return "", nil
+	}
+
+	upperType := strings.ToUpper(strings.TrimSpace(assetType))
+	switch upperType {
+	case "ETF_BR", "ETF_US", "CRYPTO", "TREASURY", "FIXED_INCOME":
+		return "", nil
+	case "FII", "FIAGRO":
+		if fs, ok := s.scraper.(FIISectorScraper); ok {
+			if sector, err := fs.FetchFIISector(ctx, clean); err == nil && sector != "" {
+				return sector, nil
+			}
+		}
+		if upperType == "FIAGRO" {
+			return "Fiagro", nil
+		}
+		return "", nil
+	}
+
+	target := NormalizeB3Ticker(clean)
+	canonicalTarget := CanonicalTickerKey(target)
+	if results, err := s.provider.SearchAssets(ctx, target); err == nil {
+		for _, r := range results {
+			if CanonicalTickerKey(r.Ticker) == canonicalTarget && strings.TrimSpace(r.Sector) != "" {
+				return NormalizeSector(r.Sector), nil
+			}
+		}
+	}
+
+	fund, err := s.GetFundamentals(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	return NormalizeSector(fund.Sector), nil
 }
 
 

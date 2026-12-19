@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -144,6 +145,10 @@ func (m *MockPortfolioService) ListAssetsAdmin(ctx context.Context) ([]AssetMeta
 
 func (m *MockPortfolioService) UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error {
 	return m.Called(ctx, assetID, assetType).Error(0)
+}
+
+func (m *MockPortfolioService) UpdateAssetSectorAdmin(ctx context.Context, assetID, sector string) error {
+	return m.Called(ctx, assetID, sector).Error(0)
 }
 
 func setupHandlerTest() (*Handler, *MockPortfolioService) {
@@ -1018,6 +1023,42 @@ func TestHandler_UpdateAssetTypeAdmin(t *testing.T) {
 		h.UpdateAssetTypeAdmin(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), "STOCK_BR")
+	})
+
+	t.Run("Empty Payload", func(t *testing.T) {
+		h, _ := setupHandlerTest()
+		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{}`)), "", map[string]string{"id": "a1"})
+		rec := httptest.NewRecorder()
+		h.UpdateAssetTypeAdmin(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("Sector Too Long", func(t *testing.T) {
+		h, _ := setupHandlerTest()
+		tooLong := strings.Repeat("a", 121)
+		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{"sector":"`+tooLong+`"}`)), "", map[string]string{"id": "a1"})
+		rec := httptest.NewRecorder()
+		h.UpdateAssetTypeAdmin(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("Sector Service Error", func(t *testing.T) {
+		h, s := setupHandlerTest()
+		s.On("UpdateAssetSectorAdmin", mock.Anything, "a1", "Financeiro").Return(errors.New("db error"))
+		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{"sector":" Financeiro "}`)), "", map[string]string{"id": "a1"})
+		rec := httptest.NewRecorder()
+		h.UpdateAssetTypeAdmin(rec, req)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+
+	t.Run("Sector Success", func(t *testing.T) {
+		h, s := setupHandlerTest()
+		s.On("UpdateAssetSectorAdmin", mock.Anything, "a1", "Financeiro").Return(nil)
+		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{"sector":" Financeiro "}`)), "", map[string]string{"id": "a1"})
+		rec := httptest.NewRecorder()
+		h.UpdateAssetTypeAdmin(rec, req)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), "Financeiro")
 	})
 }
 

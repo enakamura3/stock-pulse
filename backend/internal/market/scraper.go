@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
+	"golang.org/x/text/encoding/charmap"
 )
 
 var (
@@ -21,7 +22,6 @@ var (
 	fundamentusVpCotaRe = regexp.MustCompile(`(?is)<span[^>]*>VP/Cota</span>.*?<td[^>]*><span[^>]*>([^<]+)</span>`)
 	fundamentusDivRe    = regexp.MustCompile(`(?is)<span[^>]*>Div\. Yield</span>.*?<td[^>]*><span[^>]*>([^<]+)</span>`)
 	fundamentusSetorRe  = regexp.MustCompile(`(?is)<span[^>]*>Setor</span>.*?<td[^>]*><span[^>]*><a[^>]*>([^<]+)</a>`)
-	fundamentusSegRe    = regexp.MustCompile(`(?is)<span[^>]*>Segmento</span>.*?<td[^>]*><span[^>]*><a[^>]*>([^<]+)</a>`)
 	finvizSectorRe      = regexp.MustCompile(`(?is)f=sec_[^"]*"[^>]*>([^<]+)</a>`)
 
 	finvizEpsRe = regexp.MustCompile(`(?is)EPS \(ttm\)</div></td>.*?<b>([^<]+)</b>`)
@@ -44,9 +44,10 @@ type FundamentalsScraper interface {
 }
 
 type Scraper struct {
-	client             *http.Client
-	fundamentusBaseURL string
-	finvizBaseURL      string
+	client              *http.Client
+	fundamentusBaseURL  string
+	finvizBaseURL       string
+	investidor10BaseURL string
 }
 
 func NewScraper() *Scraper {
@@ -54,8 +55,9 @@ func NewScraper() *Scraper {
 		client: &http.Client{
 			Timeout: 15 * time.Second,
 		},
-		fundamentusBaseURL: "https://www.fundamentus.com.br",
-		finvizBaseURL:      "https://finviz.com",
+		fundamentusBaseURL:  "https://www.fundamentus.com.br",
+		finvizBaseURL:       "https://finviz.com",
+		investidor10BaseURL: "https://investidor10.com.br",
 	}
 }
 
@@ -93,7 +95,7 @@ func (s *Scraper) ScrapeFundamentus(ctx context.Context, ticker string) (*Fundam
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(charmap.ISO8859_1.NewDecoder().Reader(resp.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -105,11 +107,7 @@ func (s *Scraper) ScrapeFundamentus(ctx context.Context, ticker string) (*Fundam
 		bv = parseBrFloat(extractRegex(fundamentusVpCotaRe, html))
 	}
 	dy := parseBrFloat(extractRegex(fundamentusDivRe, html))
-
-	sector := latin1ToUTF8(extractRegex(fundamentusSetorRe, html))
-	if sector == "" {
-		sector = latin1ToUTF8(extractRegex(fundamentusSegRe, html))
-	}
+	sector := NormalizeSector(extractRegex(fundamentusSetorRe, html))
 
 	return s.calculateFormulas(&Fundamentals{
 		EPS:           eps,
@@ -119,22 +117,11 @@ func (s *Scraper) ScrapeFundamentus(ctx context.Context, ticker string) (*Fundam
 	}), nil
 }
 
-// latin1ToUTF8 converte texto ISO-8859-1 (encoding do Fundamentus) para UTF-8.
-func latin1ToUTF8(s string) string {
-	if s == "" {
-		return s
-	}
-	runes := make([]rune, len(s))
-	for i := 0; i < len(s); i++ {
-		runes[i] = rune(s[i])
-	}
-	return strings.TrimSpace(string(runes))
-}
-
 func (s *Scraper) ScrapeFinviz(ctx context.Context, ticker string) (*Fundamentals, error) {
 	url := fmt.Sprintf("%s/quote.ashx?t=%s", s.finvizBaseURL, url.QueryEscape(ticker))
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -160,7 +147,7 @@ func (s *Scraper) ScrapeFinviz(ctx context.Context, ticker string) (*Fundamental
 		EPS:           eps,
 		BookValue:     bv,
 		DividendYield: dy,
-		Sector:        extractRegex(finvizSectorRe, html),
+		Sector:        NormalizeSector(extractRegex(finvizSectorRe, html)),
 	}), nil
 }
 

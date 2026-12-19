@@ -44,6 +44,7 @@ type PortfolioRepository interface {
 	GetAssetAndCurrencyByTicker(ctx context.Context, ticker string) (string, string, error)
 	GetAssetMetadataByTicker(ctx context.Context, ticker string) (*AssetMetadata, error)
 	UpdateAssetType(ctx context.Context, assetID, assetType string) error
+	UpdateAssetSector(ctx context.Context, assetID, sector string) error
 	CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error)
 	GetAllAssets(ctx context.Context) ([]AssetCompact, error)
 	GetAllAssetsMetadata(ctx context.Context) ([]AssetMetadata, error)
@@ -63,6 +64,11 @@ type LinkedPortfolio struct {
 	UserID         string `json:"user_id"`
 	UserName       string `json:"user_name"`
 	TelegramChatID int64  `json:"telegram_chat_id"`
+}
+
+// SectorResolver define contrato opcional para resolução normalizada de setor/segmento econômico.
+type SectorResolver interface {
+	ResolveAssetSector(ctx context.Context, ticker, assetType string) (string, error)
 }
 
 // MarketService define as operações de mercado suportadas.
@@ -224,6 +230,7 @@ func (s *Service) GetPortfolioDetails(ctx context.Context, portfolioID, userID s
 				Ticker:   tx.Ticker,
 				Name:     tx.AssetName,
 				Type:     tx.AssetType,
+				Sector:   tx.AssetSector,
 				Currency: tx.Currency,
 			}
 			posMap[tx.AssetID] = pos
@@ -274,12 +281,32 @@ func (s *Service) GetPortfolioDetails(ctx context.Context, portfolioID, userID s
 				)
 
 				// Injeta fundamentos (Graham, Bazin, P/VP, P/L)
+				var fundSector string
 				if f, errF := s.marketService.GetFundamentals(ctx, pos.Ticker); errF == nil && f != nil {
 					pos.GrahamValue = f.GrahamValue
 					pos.BazinValue = f.BazinValue
 					pos.DividendYield = f.DividendYield
-					pos.Sector = f.Sector
 					pos.PVP, pos.PE = calculator.CalculateValuationRatios(pos.CurrentPrice, f.BookValue, f.EPS)
+					fundSector = market.NormalizeSector(f.Sector)
+				}
+
+				// Auto-enriquecimento persistente de setor apenas quando ainda vazio no banco
+				if pos.Sector == "" {
+					resolvedSector := ""
+					if sr, ok := s.marketService.(SectorResolver); ok {
+						if sec, errS := sr.ResolveAssetSector(ctx, pos.Ticker, pos.Type); errS == nil && sec != "" {
+							resolvedSector = sec
+						}
+					}
+					if resolvedSector == "" && fundSector != "" && pos.Type != "FII" && pos.Type != "FIAGRO" {
+						resolvedSector = fundSector
+					}
+					if resolvedSector != "" {
+						pos.Sector = resolvedSector
+						if errU := s.repo.UpdateAssetSector(ctx, pos.AssetID, resolvedSector); errU != nil {
+							slog.WarnContext(ctx, "erro ao persistir setor do ativo", slog.String("ticker", pos.Ticker), slog.Any("error", errU))
+						}
+					}
 				}
 
 				mu.Lock()
@@ -808,6 +835,11 @@ func (s *Service) ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error) 
 // UpdateAssetTypeAdmin atualiza a categoria global de um ativo pelo ID (uso administrativo).
 func (s *Service) UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error {
 	return s.repo.UpdateAssetType(ctx, assetID, assetType)
+}
+
+// UpdateAssetSectorAdmin atualiza o setor/segmento econômico global de um ativo pelo ID (uso administrativo).
+func (s *Service) UpdateAssetSectorAdmin(ctx context.Context, assetID, sector string) error {
+	return s.repo.UpdateAssetSector(ctx, assetID, strings.TrimSpace(sector))
 }
 
 // validateSellQuantity verifica se há saldo suficiente do ativo no portfólio para realizar a venda ou saída por conversão.

@@ -32,6 +32,7 @@ type SearchResult struct {
 	Name     string `json:"name"`
 	Exchange string `json:"exchange"`
 	Type     string `json:"type"`
+	Sector   string `json:"sector,omitempty"`
 }
 
 // HistoricalPrice representa uma cotação de fechamento diária histórica.
@@ -94,6 +95,7 @@ type searchResponse struct {
 		ShortName string `json:"shortname"`
 		Exchange  string `json:"exchange"`
 		QuoteType string `json:"quoteType"`
+		Sector    string `json:"sector"`
 	} `json:"quotes"`
 }
 
@@ -226,6 +228,7 @@ func (y *YahooFinanceProvider) SearchAssets(ctx context.Context, query string) (
 			Name:     name,
 			Exchange: q.Exchange,
 			Type:     q.QuoteType,
+			Sector:   q.Sector,
 		})
 	}
 
