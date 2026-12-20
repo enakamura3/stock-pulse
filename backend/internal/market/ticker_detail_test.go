@@ -151,9 +151,10 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 			DividendYield: 12.0,
 			GrahamValue:   67.08,
 			BazinValue:    80.0,
+			Sector:        "Energia Elétrica",
 		}
 		fb, _ := json.Marshal(cachedFund)
-		rmock.ExpectGet("fundamentals:v2:PETR4.SA").SetVal(string(fb))
+		rmock.ExpectGet("fundamentals:v3:PETR4.SA").SetVal(string(fb))
 
 		cachedQuote := Quote{
 			Ticker:   "PETR4.SA",
@@ -168,6 +169,7 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 		assert.NotNil(t, dto)
 		assert.Equal(t, "PETR4.SA", dto.Ticker)
 		assert.Equal(t, "BRL", dto.Currency)
+		assert.Equal(t, "Utilidades Públicas", dto.Sector)
 		assert.InDelta(t, 40.0, dto.CurrentPrice, 1e-6)
 		assert.InDelta(t, 4.0, dto.PE, 1e-6)
 		assert.InDelta(t, 2.0, dto.PVP, 1e-6)
@@ -181,7 +183,7 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 		mockScraper := new(MockFundamentalsScraper)
 		mockScraper.On("GetFundamentals", mock.Anything, "INVALID").Return((*Fundamentals)(nil), errors.New("scrape fail")).Once()
 		s.scraper = mockScraper
-		rmock.ExpectGet("fundamentals:v2:INVALID").RedisNil()
+		rmock.ExpectGet("fundamentals:v3:INVALID").RedisNil()
 
 		_, err := s.GetTickerFundamentals(context.Background(), "INVALID")
 		assert.Error(t, err)
@@ -195,7 +197,7 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 			BookValue: 10.0,
 		}
 		fb, _ := json.Marshal(cachedFund)
-		rmock.ExpectGet("fundamentals:v2:AAPL").SetVal(string(fb))
+		rmock.ExpectGet("fundamentals:v3:AAPL").SetVal(string(fb))
 		rmock.ExpectGet("quote:AAPL").RedisNil()
 		mp.On("GetQuote", mock.Anything, "AAPL").Return((*Quote)(nil), errors.New("no quote")).Once()
 

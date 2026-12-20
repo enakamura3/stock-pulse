@@ -229,7 +229,7 @@ A plataforma gerencia a persistência relacional através de **18 tabelas** vers
    - **Constraints:** `UNIQUE (user_id, name)` e índice único parcial `UNIQUE (user_id) WHERE is_default = true`.
 3. **`asset`**
    - **Propósito:** Cadastro global de ativos e instrumentos de mercado (ações, FIIs, ETFs, BDRs, criptomoedas, pares cambiais, títulos do Tesouro).
-   - **Colunas Principais:** `id` (UUID, PK), `ticker` (VARCHAR, UNIQUE), `name` (VARCHAR), `asset_type` (VARCHAR, ex: `'STOCK_BR'`, `'FII'`, `'CURRENCY'`), `currency` (VARCHAR), `is_active` (BOOLEAN), `created_at`, `updated_at`.
+   - **Colunas Principais:** `id` (UUID, PK), `ticker` (VARCHAR, UNIQUE), `name` (VARCHAR), `asset_type` (VARCHAR, ex: `'STOCK_BR'`, `'FII'`, `'CURRENCY'`), `sector` (VARCHAR(120), setor/segmento econômico normalizado), `currency` (VARCHAR), `is_active` (BOOLEAN), `created_at`, `updated_at`.
 4. **`asset_daily_price`**
    - **Propósito:** Série temporal histórica dos preços diários de fechamento dos ativos.
    - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `asset`), `price_date` (DATE), `close_price` (DECIMAL(15,6)), `created_at`.
@@ -943,7 +943,7 @@ sequenceDiagram
 │   │   ├── watchlist/           # Listas de monitoramento personalizadas
 │   │   ├── websocket/           # Hub e handler WebSocket de cotações em tempo real
 │   │   └── worker/              # Gerenciador centralizado de workers em memória e API admin
-│   ├── migrations/              # 15 pares de migrações SQL (.up.sql / .down.sql) via golang-migrate
+│   ├── migrations/              # 16 pares de migrações SQL (.up.sql / .down.sql) via golang-migrate
 │   ├── Dockerfile               # Imagem multi-stage estática e non-root para produção
 │   └── Dockerfile.dev           # Imagem de desenvolvimento com hot-reload (Air)
 │

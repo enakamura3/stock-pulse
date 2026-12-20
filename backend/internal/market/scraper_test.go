@@ -44,6 +44,44 @@ func TestScrapeFundamentus(t *testing.T) {
 	}
 }
 
+func TestScrapeFundamentus_Sector(t *testing.T) {
+	serve := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(body))
+		}))
+	}
+
+	// Ação: Setor em ISO-8859-1 (byte 0xF3 = "ó", 0xE1 = "á") normalizado para PT-BR
+	stock := serve("<td class=\"label\"><span class=\"txt\">Setor</span></td>\n<td class=\"data\"><span class=\"txt\"><a href=\"resultado.php?setor=30\">Petr\xf3leo, G\xe1s e Biocombust\xedveis</a></span></td>")
+	defer stock.Close()
+	s := NewScraper()
+	s.fundamentusBaseURL = stock.URL
+	fund, err := s.ScrapeFundamentus(context.Background(), "ABCD3")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fund.Sector != "Petróleo e Gás" {
+		t.Errorf("expected Petróleo e Gás, got %q", fund.Sector)
+	}
+
+	// Finviz: headers completos e setor normalizado para PT-BR
+	fz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") == "" {
+			t.Errorf("expected Accept header to be set")
+		}
+		w.Write([]byte(`<a href="screener.ashx?v=111&f=sec_technology" class="tab-link">Technology</a>`))
+	}))
+	defer fz.Close()
+	s.finvizBaseURL = fz.URL
+	fund, err = s.ScrapeFinviz(context.Background(), "AAPL")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fund.Sector != "Tecnologia" {
+		t.Errorf("expected Tecnologia, got %q", fund.Sector)
+	}
+}
+
 func TestScrapeFinviz(t *testing.T) {
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		html := `

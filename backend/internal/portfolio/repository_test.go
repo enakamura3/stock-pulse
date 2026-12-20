@@ -213,9 +213,9 @@ func TestRepository_GetTransactionsByPortfolioID(t *testing.T) {
 	now := time.Now()
 	rows := pgxmock.NewRows([]string{
 		"id", "portfolio_id", "asset_id", "type", "quantity", "unit_price", "total_cost", "fee", "exchange_rate", "executed_at", "created_at",
-		"ticker", "name", "asset_type", "currency",
+		"ticker", "name", "asset_type", "sector", "currency",
 	}).
-		AddRow("tx1", "p1", "a1", "BUY", 10.0, 150.0, 1500.0, 0.0, 1.0, now, now, "AAPL", "Apple", "STOCK_US", "USD")
+		AddRow("tx1", "p1", "a1", "BUY", 10.0, 150.0, 1500.0, 0.0, 1.0, now, now, "AAPL", "Apple", "STOCK_US", "Tecnologia", "USD")
 
 	mock.ExpectQuery(`SELECT t.id`).
 		WithArgs("p1", "u1").
@@ -647,9 +647,9 @@ func TestRepository_GetAssetMetadataByTicker(t *testing.T) {
 	defer mock.Close()
 
 	t.Run("Success", func(t *testing.T) {
-		rows := pgxmock.NewRows([]string{"id", "ticker", "name", "asset_type", "currency"}).
-			AddRow("a1", "PETR4.SA", "Petrobras", "STOCK_BR", "BRL")
-		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, currency FROM asset WHERE ticker = UPPER\(\$1\)`).
+		rows := pgxmock.NewRows([]string{"id", "ticker", "name", "asset_type", "sector", "currency"}).
+			AddRow("a1", "PETR4.SA", "Petrobras", "STOCK_BR", "Petróleo e Gás", "BRL")
+		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE ticker = UPPER\(\$1\)`).
 			WithArgs("PETR4.SA").
 			WillReturnRows(rows)
 
@@ -658,12 +658,13 @@ func TestRepository_GetAssetMetadataByTicker(t *testing.T) {
 		assert.NotNil(t, meta)
 		assert.Equal(t, "a1", meta.ID)
 		assert.Equal(t, "STOCK_BR", meta.AssetType)
+		assert.Equal(t, "Petróleo e Gás", meta.Sector)
 		assert.Equal(t, "BRL", meta.Currency)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("Error", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, currency FROM asset WHERE ticker = UPPER\(\$1\)`).
+		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE ticker = UPPER\(\$1\)`).
 			WithArgs("INVALID").
 			WillReturnError(pgx.ErrNoRows)
 
@@ -694,6 +695,31 @@ func TestRepository_UpdateAssetType(t *testing.T) {
 			WillReturnError(errors.New("db error"))
 
 		err := repo.UpdateAssetType(context.Background(), "a1", "FII")
+		assert.Error(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestRepository_UpdateAssetSector(t *testing.T) {
+	mock, repo := setupRepoTest(t)
+	defer mock.Close()
+
+	t.Run("Success", func(t *testing.T) {
+		mock.ExpectExec(`UPDATE asset SET sector = \$1, updated_at = NOW\(\) WHERE id = \$2 AND sector <> \$1`).
+			WithArgs("Financeiro", "a1").
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+		err := repo.UpdateAssetSector(context.Background(), "a1", "Financeiro")
+		assert.NoError(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Error", func(t *testing.T) {
+		mock.ExpectExec(`UPDATE asset SET sector = \$1, updated_at = NOW\(\) WHERE id = \$2 AND sector <> \$1`).
+			WithArgs("Financeiro", "a1").
+			WillReturnError(errors.New("db error"))
+
+		err := repo.UpdateAssetSector(context.Background(), "a1", "Financeiro")
 		assert.Error(t, err)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -974,8 +1000,8 @@ func TestRepository_RemainingErrors(t *testing.T) {
 	t.Run("GetTransactionsByPortfolioID - Scan Error", func(t *testing.T) {
 		rows := pgxmock.NewRows([]string{
 			"id", "portfolio_id", "asset_id", "type", "quantity", "unit_price", "total_cost", "fee", "exchange_rate", "executed_at", "created_at",
-			"ticker", "name", "asset_type", "currency",
-		}).AddRow("t1", "p1", "a1", "BUY", 10.0, 10.0, 100.0, 0.0, 1.0, now, now, "AAPL", "Apple", "STOCK_US", "USD").
+			"ticker", "name", "asset_type", "sector", "currency",
+		}).AddRow("t1", "p1", "a1", "BUY", 10.0, 10.0, 100.0, 0.0, 1.0, now, now, "AAPL", "Apple", "STOCK_US", "Tecnologia", "USD").
 			RowError(0, errors.New("scan error"))
 		mock.ExpectQuery(`SELECT t\.id`).WithArgs("p1", "u1").WillReturnRows(rows)
 
@@ -1091,10 +1117,10 @@ func TestRepository_GetAllAssetsMetadata(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("Success", func(t *testing.T) {
-		rows := pgxmock.NewRows([]string{"id", "ticker", "name", "asset_type", "currency"}).
-			AddRow("a1", "HGLG11.SA", "CSHG Logística", "FII", "BRL").
-			AddRow("a2", "PETR4.SA", "Petrobras PN", "STOCK_BR", "BRL")
-		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`).
+		rows := pgxmock.NewRows([]string{"id", "ticker", "name", "asset_type", "sector", "currency"}).
+			AddRow("a1", "HGLG11.SA", "CSHG Logística", "FII", "FII Tijolo — Logística", "BRL").
+			AddRow("a2", "PETR4.SA", "Petrobras PN", "STOCK_BR", "Petróleo e Gás", "BRL")
+		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`).
 			WillReturnRows(rows)
 
 		res, err := repo.GetAllAssetsMetadata(ctx)
@@ -1102,11 +1128,12 @@ func TestRepository_GetAllAssetsMetadata(t *testing.T) {
 		assert.Len(t, res, 2)
 		assert.Equal(t, "HGLG11.SA", res[0].Ticker)
 		assert.Equal(t, "FII", res[0].AssetType)
+		assert.Equal(t, "FII Tijolo — Logística", res[0].Sector)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("Query Error", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`).
+		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`).
 			WillReturnError(errors.New("query error"))
 
 		res, err := repo.GetAllAssetsMetadata(ctx)
@@ -1115,10 +1142,10 @@ func TestRepository_GetAllAssetsMetadata(t *testing.T) {
 	})
 
 	t.Run("Scan Error", func(t *testing.T) {
-		rows := pgxmock.NewRows([]string{"id", "ticker", "name", "asset_type", "currency"}).
-			AddRow("a1", "HGLG11.SA", "CSHG Logística", "FII", "BRL").
+		rows := pgxmock.NewRows([]string{"id", "ticker", "name", "asset_type", "sector", "currency"}).
+			AddRow("a1", "HGLG11.SA", "CSHG Logística", "FII", "FII Tijolo — Logística", "BRL").
 			RowError(0, errors.New("scan error"))
-		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`).
+		mock.ExpectQuery(`SELECT id, ticker, name, asset_type, sector, currency FROM asset WHERE is_active = true ORDER BY ticker ASC`).
 			WillReturnRows(rows)
 
 		res, err := repo.GetAllAssetsMetadata(ctx)

@@ -124,6 +124,11 @@ func (m *MockPortfolioRepo) UpdateAssetType(ctx context.Context, assetID, assetT
 	return args.Error(0)
 }
 
+func (m *MockPortfolioRepo) UpdateAssetSector(ctx context.Context, assetID, sector string) error {
+	args := m.Called(ctx, assetID, sector)
+	return args.Error(0)
+}
+
 func (m *MockPortfolioRepo) CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error) {
 	args := m.Called(ctx, ticker, name, assetType, currency)
 	return args.String(0), args.Error(1)
@@ -196,6 +201,15 @@ func (m *MockMarketService) SearchAssets(ctx context.Context, query string) ([]m
 func (m *MockMarketService) GetDividends(ctx context.Context, ticker string, assetType string) ([]dividend.Event, error) {
 	args := m.Called(ctx, ticker, assetType)
 	return args.Get(0).([]dividend.Event), args.Error(1)
+}
+
+type mockMarketServiceWithSector struct {
+	*MockMarketService
+}
+
+func (m *mockMarketServiceWithSector) ResolveAssetSector(ctx context.Context, ticker, assetType string) (string, error) {
+	args := m.Called(ctx, ticker, assetType)
+	return args.String(0), args.Error(1)
 }
 
 func (m *MockMarketService) GetHistoricalPrices(ctx context.Context, ticker string, rangePeriod string) ([]market.HistoricalPrice, error) {
@@ -363,7 +377,8 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
 
 		ms.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Price: 170.0, Currency: "USD"}, nil)
-		ms.On("GetFundamentals", mock.Anything, "AAPL").Return(&market.Fundamentals{}, nil)
+		ms.On("GetFundamentals", mock.Anything, "AAPL").Return(&market.Fundamentals{Sector: "Technology"}, nil)
+		repo.On("UpdateAssetSector", mock.Anything, "a1", "Tecnologia").Return(errors.New("persist warn")).Once()
 		ms.On("GetQuote", mock.Anything, "INVALID").Return(nil, errors.New("err"))
 		ms.On("GetFundamentals", mock.Anything, "INVALID").Return(nil, errors.New("err"))
 		ms.On("GetQuote", mock.Anything, "BRL=X").Return(nil, errors.New("err"))
@@ -372,6 +387,44 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 		_, pos, err := s.GetPortfolioDetails(context.Background(), "p1", "u1")
 		assert.NoError(t, err)
 		assert.Len(t, pos, 2)
+		for _, p := range pos {
+			if p.Ticker == "AAPL" {
+				assert.Equal(t, "Tecnologia", p.Sector)
+			}
+		}
+	})
+
+	t.Run("Uses SectorResolver when available and preserves existing DB sector", func(t *testing.T) {
+		s, repo, ms, _ := setupServiceTest()
+		sm := &mockMarketServiceWithSector{MockMarketService: ms}
+		s.marketService = sm
+
+		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
+		now := time.Now()
+		txs := []Transaction{
+			{AssetID: "a1", Ticker: "ABCD11.SA", AssetType: "FII", AssetSector: "", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 100, ExchangeRate: 1.0, ExecutedAt: now},
+			{AssetID: "a2", Ticker: "ITUB4.SA", AssetType: "STOCK_BR", AssetSector: "Setor Manual", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 30, ExchangeRate: 1.0, ExecutedAt: now},
+		}
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
+		ms.On("GetQuote", mock.Anything, "ABCD11.SA").Return(&market.Quote{Price: 100.0, Currency: "BRL"}, nil)
+		ms.On("GetQuote", mock.Anything, "ITUB4.SA").Return(&market.Quote{Price: 30.0, Currency: "BRL"}, nil)
+		ms.On("GetFundamentals", mock.Anything, "ABCD11.SA").Return(&market.Fundamentals{Sector: "Logística"}, nil)
+		ms.On("GetFundamentals", mock.Anything, "ITUB4.SA").Return(&market.Fundamentals{Sector: "Financeiro"}, nil)
+		sm.On("ResolveAssetSector", mock.Anything, "ABCD11.SA", "FII").Return("FII Papel — Recebíveis", nil).Once()
+		repo.On("UpdateAssetSector", mock.Anything, "a1", "FII Papel — Recebíveis").Return(nil).Once()
+
+		_, pos, err := s.GetPortfolioDetails(context.Background(), "p1", "u1")
+		assert.NoError(t, err)
+		assert.Len(t, pos, 2)
+		for _, p := range pos {
+			if p.Ticker == "ABCD11.SA" {
+				assert.Equal(t, "FII Papel — Recebíveis", p.Sector)
+			}
+			if p.Ticker == "ITUB4.SA" {
+				assert.Equal(t, "Setor Manual", p.Sector)
+			}
+		}
+		repo.AssertNotCalled(t, "UpdateAssetSector", mock.Anything, "a2", mock.Anything)
 	})
 
 	t.Run("Sell more than holding", func(t *testing.T) {
@@ -801,6 +854,14 @@ func TestService_AdminAssets(t *testing.T) {
 		repo.On("UpdateAssetType", mock.Anything, "a1", "STOCK_BR").Return(nil)
 
 		err := s.UpdateAssetTypeAdmin(context.Background(), "a1", "STOCK_BR")
+		assert.NoError(t, err)
+	})
+
+	t.Run("UpdateAssetSectorAdmin Success", func(t *testing.T) {
+		s, repo, _, _ := setupServiceTest()
+		repo.On("UpdateAssetSector", mock.Anything, "a1", "Tecnologia").Return(nil)
+
+		err := s.UpdateAssetSectorAdmin(context.Background(), "a1", "  Tecnologia  ")
 		assert.NoError(t, err)
 	})
 }

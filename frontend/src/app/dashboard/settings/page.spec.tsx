@@ -1114,6 +1114,65 @@ describe('SettingsPage', () => {
     });
     expect(screen.getByText('Erro de rede ao atualizar o ativo "TAEE11.SA".')).toBeInTheDocument();
 
+    // Update sector: success, clear to empty, server error, JSON fallback error, network error
+    const sectorInput = screen.getByLabelText('Setor TAEE11.SA') as HTMLInputElement;
+    const saveSectorBtn = screen.getByLabelText('Salvar setor TAEE11.SA');
+
+    (apiFetch as any).mockImplementation((url: string, opts?: any) => {
+      if (url === '/admin/assets/a1' && opts?.method === 'PATCH') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ message: 'ok', asset_id: 'a1', sector: 'Utilidades Públicas' }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+
+    fireEvent.change(sectorInput, { target: { value: '  Utilidades Públicas  ' } });
+    await act(async () => {
+      fireEvent.click(saveSectorBtn);
+    });
+    expect(screen.getByText('Setor de "TAEE11.SA" atualizado para "Utilidades Públicas"!')).toBeInTheDocument();
+
+    fireEvent.change(sectorInput, { target: { value: '   ' } });
+    await act(async () => {
+      fireEvent.click(saveSectorBtn);
+    });
+    expect(screen.getByText('Setor de "TAEE11.SA" atualizado para "Não classificado"!')).toBeInTheDocument();
+
+    (apiFetch as any).mockImplementation((url: string, opts?: any) => {
+      if (url === '/admin/assets/a1' && opts?.method === 'PATCH') {
+        return Promise.resolve({ ok: false, json: async () => ({ error: 'Setor inválido' }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+    await act(async () => {
+      fireEvent.click(saveSectorBtn);
+    });
+    expect(screen.getByText('Setor inválido')).toBeInTheDocument();
+
+    (apiFetch as any).mockImplementation((url: string, opts?: any) => {
+      if (url === '/admin/assets/a1' && opts?.method === 'PATCH') {
+        return Promise.resolve({ ok: false, json: async () => { throw new Error('bad json'); } });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+    await act(async () => {
+      fireEvent.click(saveSectorBtn);
+    });
+    expect(screen.getByText('Não foi possível atualizar o setor de "TAEE11.SA".')).toBeInTheDocument();
+
+    (apiFetch as any).mockImplementation((url: string, opts?: any) => {
+      if (url === '/admin/assets/a1' && opts?.method === 'PATCH') {
+        return Promise.reject(new Error('network fail'));
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+    await act(async () => {
+      fireEvent.click(saveSectorBtn);
+    });
+    expect(screen.getByText('Erro de rede ao atualizar o setor de "TAEE11.SA".')).toBeInTheDocument();
+
     consoleError.mockRestore();
   });
 

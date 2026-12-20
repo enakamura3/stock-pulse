@@ -18,6 +18,7 @@ interface AdminAssetInfo {
   ticker: string;
   name: string;
   asset_type: string;
+  sector?: string;
   currency: string;
 }
 
@@ -76,6 +77,7 @@ export default function SettingsPage() {
   const [assetsSuccess, setAssetsSuccess] = useState<string | null>(null);
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [assetSearchFilter, setAssetSearchFilter] = useState('');
+  const [sectorDrafts, setSectorDrafts] = useState<Record<string, string>>({});
 
   // Estados de Gerenciamento de Usuários (Admin)
   const [adminUsers, setAdminUsers] = useState<AdminUserInfo[]>([]);
@@ -235,6 +237,33 @@ export default function SettingsPage() {
     } catch (err) {
       console.error(err);
       setAssetsError(`Erro de rede ao atualizar o ativo "${ticker}".`);
+    } finally {
+      setSavingAssetId(null);
+    }
+  };
+
+  const handleUpdateAssetSector = async (assetId: string, ticker: string, newSector: string) => {
+    setSavingAssetId(assetId);
+    setAssetsError(null);
+    setAssetsSuccess(null);
+    try {
+      const cleaned = newSector.trim();
+      const res = await apiFetch(`/admin/assets/${assetId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ sector: cleaned }),
+      });
+      if (res.ok) {
+        setAdminAssets((prev) =>
+          prev.map((a) => (a.id === assetId ? { ...a, sector: cleaned } : a))
+        );
+        setAssetsSuccess(`Setor de "${ticker}" atualizado para "${cleaned || 'Não classificado'}"!`);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setAssetsError(data.error || data.message || `Não foi possível atualizar o setor de "${ticker}".`);
+      }
+    } catch (err) {
+      console.error(err);
+      setAssetsError(`Erro de rede ao atualizar o setor de "${ticker}".`);
     } finally {
       setSavingAssetId(null);
     }
@@ -975,6 +1004,7 @@ export default function SettingsPage() {
                         <th style={{ padding: '0.75rem 0.5rem' }}>Nome</th>
                         <th style={{ padding: '0.75rem 0.5rem' }}>Moeda</th>
                         <th style={{ padding: '0.75rem 0.5rem' }}>Categoria Oficial</th>
+                        <th style={{ padding: '0.75rem 0.5rem' }}>Setor / Segmento</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1009,11 +1039,44 @@ export default function SettingsPage() {
                                 ))}
                               </select>
                             </td>
+                            <td style={{ padding: '0.75rem 0.5rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <input
+                                  aria-label={`Setor ${asset.ticker}`}
+                                  type="text"
+                                  className="form-input font-mono"
+                                  placeholder="Ex.: Financeiro"
+                                  maxLength={120}
+                                  value={sectorDrafts[asset.id] ?? asset.sector ?? ''}
+                                  disabled={savingAssetId === asset.id}
+                                  onChange={(e) =>
+                                    setSectorDrafts((prev) => ({ ...prev, [asset.id]: e.target.value }))
+                                  }
+                                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.5rem', minWidth: '170px' }}
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Salvar setor ${asset.ticker}`}
+                                  className="btn btn-secondary btn-sm font-mono"
+                                  disabled={savingAssetId === asset.id}
+                                  onClick={() =>
+                                    handleUpdateAssetSector(
+                                      asset.id,
+                                      asset.ticker,
+                                      sectorDrafts[asset.id] ?? asset.sector ?? ''
+                                    )
+                                  }
+                                  style={{ padding: '0.35rem 0.55rem', fontSize: '0.72rem' }}
+                                >
+                                  Salvar
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       {adminAssets.length === 0 && (
                         <tr>
-                          <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem', fontFamily: 'var(--font-mono)' }}>
+                          <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem', fontFamily: 'var(--font-mono)' }}>
                             Nenhum ativo encontrado no catálogo.
                           </td>
                         </tr>
