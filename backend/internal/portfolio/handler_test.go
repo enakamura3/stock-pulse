@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -1033,13 +1032,21 @@ func TestHandler_UpdateAssetTypeAdmin(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
-	t.Run("Sector Too Long", func(t *testing.T) {
+	t.Run("Invalid Sector", func(t *testing.T) {
 		h, _ := setupHandlerTest()
-		tooLong := strings.Repeat("a", 121)
-		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{"sector":"`+tooLong+`"}`)), "", map[string]string{"id": "a1"})
+		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{"sector":"Setor Inventado"}`)), "", map[string]string{"id": "a1"})
 		rec := httptest.NewRecorder()
 		h.UpdateAssetTypeAdmin(rec, req)
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("Sector Clear Success", func(t *testing.T) {
+		h, s := setupHandlerTest()
+		s.On("UpdateAssetSectorAdmin", mock.Anything, "a1", "").Return(nil)
+		req := reqWithUserAndParams(httptest.NewRequest("PATCH", "/admin/assets/a1", bytes.NewBufferString(`{"sector":"  "}`)), "", map[string]string{"id": "a1"})
+		rec := httptest.NewRecorder()
+		h.UpdateAssetTypeAdmin(rec, req)
+		assert.Equal(t, http.StatusOK, rec.Code)
 	})
 
 	t.Run("Sector Service Error", func(t *testing.T) {

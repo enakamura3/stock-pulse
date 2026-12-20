@@ -11,6 +11,59 @@ export const ASSET_TYPE_OPTIONS = [
   { value: 'CRYPTO', label: 'Criptoativo — ex: BTC-USD, ETH-BRL' },
 ] as const;
 
+export const ASSET_SECTOR_GROUPS = [
+  {
+    label: 'Ações & BDRs',
+    options: [
+      'Tecnologia',
+      'Financeiro',
+      'Petróleo e Gás',
+      'Utilidades Públicas',
+      'Materiais Básicos',
+      'Saúde',
+      'Consumo Básico',
+      'Consumo Discricionário',
+      'Comunicação',
+      'Indústria',
+      'Imobiliário',
+    ],
+  },
+  {
+    label: 'FIIs, Fiagro & FI-Infra',
+    options: [
+      'FII Tijolo — Logística',
+      'FII Tijolo — Shoppings',
+      'FII Tijolo — Lajes',
+      'FII Tijolo — Híbrido',
+      'FII Tijolo — Educacional',
+      'FII Tijolo — Varejo',
+      'FII Tijolo — Residencial',
+      'FII Tijolo — Agências',
+      'FII Papel — Recebíveis',
+      'FII Papel — Híbrido',
+      'FII de Fundos',
+      'FII Híbrido',
+      'FII Desenvolvimento',
+      'Fiagro',
+      'FI-Infra',
+    ],
+  },
+  {
+    label: 'ETFs & Cripto',
+    options: [
+      'ETF — Índice Amplo',
+      'ETF — Internacional',
+      'ETF — Renda Fixa',
+      'ETF — Cripto',
+      'Cripto',
+    ],
+  },
+] as const;
+
+export const CANONICAL_SECTOR_SET = new Set<string>(
+  ASSET_SECTOR_GROUPS.flatMap((group) => group.options)
+);
+
 export function determineAssetTypeLocal(ticker: string, name: string, currency: string): string {
   const upperTicker = (ticker || '').toUpperCase().trim();
   const upperCurrency = (currency || '').toUpperCase().trim();

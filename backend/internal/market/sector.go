@@ -11,7 +11,47 @@ import (
 )
 
 var (
-	investidor10FIIRe = regexp.MustCompile(`(?i)tipo\s+(?:de\s+)?(Fundo\s+de\s+[^.,]+?)\s+e\s+do\s+segmento\s+([^.,]+)`)
+	investidor10FIIRe = regexp.MustCompile(`(?i)tipo\s+(?:de\s+)?(Fundo\s+[^.,]+?)\s+e\s+do\s+segmento\s+([^.,]+)`)
+
+	// CanonicalSectors define a lista oficial de setores/segmentos permitidos para cadastro manual no admin.
+	CanonicalSectors = []string{
+		// Ações & BDRs
+		"Tecnologia",
+		"Financeiro",
+		"Petróleo e Gás",
+		"Utilidades Públicas",
+		"Materiais Básicos",
+		"Saúde",
+		"Consumo Básico",
+		"Consumo Discricionário",
+		"Comunicação",
+		"Indústria",
+		"Imobiliário",
+		// FIIs, Fiagro & FI-Infra
+		"FII Tijolo — Logística",
+		"FII Tijolo — Shoppings",
+		"FII Tijolo — Lajes",
+		"FII Tijolo — Híbrido",
+		"FII Tijolo — Educacional",
+		"FII Tijolo — Varejo",
+		"FII Tijolo — Residencial",
+		"FII Tijolo — Agências",
+		"FII Papel — Recebíveis",
+		"FII Papel — Híbrido",
+		"FII de Fundos",
+		"FII Híbrido",
+		"FII Desenvolvimento",
+		"Fiagro",
+		"FI-Infra",
+		// ETFs & Cripto
+		"ETF — Índice Amplo",
+		"ETF — Internacional",
+		"ETF — Renda Fixa",
+		"ETF — Cripto",
+		"Cripto",
+	}
+
+	canonicalSectorSet = buildCanonicalSectorSet()
 
 	// sectorAliasMap normaliza setores em inglês (Yahoo/Finviz) e português (Fundamentus/B3)
 	// para uma taxonomia única em PT-BR, evitando duplicidade na agregação setorial.
@@ -90,7 +130,23 @@ func NormalizeSector(raw string) string {
 	return trimmed
 }
 
-// NormalizeFIISector formata tipo (Papel/Tijolo/FoF) e segmento de um FII em um rótulo conciso.
+func buildCanonicalSectorSet() map[string]bool {
+	set := make(map[string]bool, len(CanonicalSectors))
+	for _, s := range CanonicalSectors {
+		set[s] = true
+	}
+	return set
+}
+
+// IsValidSector valida se o setor informado está na lista canônica (ou vazio para limpar classificação).
+func IsValidSector(sector string) bool {
+	if sector == "" {
+		return true
+	}
+	return canonicalSectorSet[sector]
+}
+
+// NormalizeFIISector formata tipo (Papel/Tijolo/FoF/Híbrido/Desenvolvimento) e segmento de um FII em um rótulo conciso.
 func NormalizeFIISector(fundType, segment string) string {
 	lowerType := strings.ToLower(strings.TrimSpace(fundType))
 	var label string
@@ -101,7 +157,9 @@ func NormalizeFIISector(fundType, segment string) string {
 		label = "FII Papel"
 	case strings.Contains(lowerType, "fundos") || strings.Contains(lowerType, "fof"):
 		return "FII de Fundos"
-	case strings.Contains(lowerType, "híbrido") || strings.Contains(lowerType, "hibrido"):
+	case strings.Contains(lowerType, "desenvol"):
+		return "FII Desenvolvimento"
+	case strings.Contains(lowerType, "híbrido") || strings.Contains(lowerType, "hibrido") || strings.Contains(lowerType, "misto"):
 		label = "FII Híbrido"
 	default:
 		label = "FII"
@@ -118,7 +176,10 @@ func NormalizeFIISector(fundType, segment string) string {
 		return label + " — Lajes"
 	case strings.Contains(lowerSeg, "títulos") || strings.Contains(lowerSeg, "titulos") || strings.Contains(lowerSeg, "receb"):
 		return label + " — Recebíveis"
-	case strings.Contains(lowerSeg, "híbrido") || strings.Contains(lowerSeg, "hibrido"):
+	case strings.Contains(lowerSeg, "híbrido") || strings.Contains(lowerSeg, "hibrido") || strings.Contains(lowerSeg, "misto"):
+		if label == "FII Híbrido" {
+			return label
+		}
 		return label + " — Híbrido"
 	case seg != "":
 		return label + " — " + seg
@@ -127,13 +188,21 @@ func NormalizeFIISector(fundType, segment string) string {
 	}
 }
 
-// ExtractInvestidor10FIISector extrai tipo (Papel/Tijolo/FoF) e segmento da página HTML do Investidor10.
+// ExtractInvestidor10FIISector extrai tipo (Papel/Tijolo/FoF/Híbrido/FI-Infra/Fiagro) e segmento da página HTML do Investidor10.
 func ExtractInvestidor10FIISector(html string) string {
 	matches := investidor10FIIRe.FindStringSubmatch(html)
-	if len(matches) < 3 {
+	if len(matches) >= 3 {
+		return NormalizeFIISector(matches[1], matches[2])
+	}
+	lower := strings.ToLower(html)
+	switch {
+	case strings.Contains(lower, "fi-infra"):
+		return "FI-Infra"
+	case strings.Contains(lower, "fiagro") || strings.Contains(lower, "cad prod agro"):
+		return "Fiagro"
+	default:
 		return ""
 	}
-	return NormalizeFIISector(matches[1], matches[2])
 }
 
 // FetchFIISector consulta o Investidor10 para obter tipo (Tijolo/Papel) e segmento real do FII.

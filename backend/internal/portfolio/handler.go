@@ -14,6 +14,7 @@ import (
 	"github.com/onigiri/stock-pulse/backend/internal/auth"
 	"github.com/onigiri/stock-pulse/backend/internal/fixedincome"
 	"github.com/onigiri/stock-pulse/backend/internal/httputils"
+	"github.com/onigiri/stock-pulse/backend/internal/market"
 	"github.com/onigiri/stock-pulse/backend/internal/middleware"
 )
 
@@ -779,8 +780,8 @@ func (h *Handler) UpdateAssetTypeAdmin(w http.ResponseWriter, r *http.Request) {
 
 	if payload.Sector != nil {
 		sector := strings.TrimSpace(*payload.Sector)
-		if len([]rune(sector)) > 120 {
-			httputils.RespondWithError(w, http.StatusBadRequest, "Setor excede o limite máximo de 120 caracteres")
+		if !market.IsValidSector(sector) {
+			httputils.RespondWithError(w, http.StatusBadRequest, "Setor inválido")
 			return
 		}
 		if err := h.service.UpdateAssetSectorAdmin(ctxOrDefault(r), assetID, sector); err != nil {
