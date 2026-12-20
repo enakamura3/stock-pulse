@@ -124,23 +124,26 @@ type EquitySectorScraper interface {
 	FetchEquitySector(ctx context.Context, ticker, assetType string) (string, error)
 }
 
-// ClassifyETFSector classifica ETFs em categorias canônicas temáticas com base no nome do ativo.
+// ClassifyETFSector classifica ETFs em categorias canônicas temáticas com base apenas na descrição/índice do nome do ativo.
 func ClassifyETFSector(name string) string {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	switch {
-	case strings.Contains(lower, "hash") || strings.Contains(lower, "crypto") || strings.Contains(lower, "cripto") ||
-		strings.Contains(lower, "bitcoin") || strings.Contains(lower, "btc") || strings.Contains(lower, "ether") || strings.Contains(lower, "eth "):
+	case strings.Contains(lower, "crypto") || strings.Contains(lower, "cripto") ||
+		strings.Contains(lower, "bitcoin") || strings.Contains(lower, "ethereum"):
 		return "ETF — Cripto"
-	case strings.Contains(lower, "ima-b") || strings.Contains(lower, "imab") || strings.Contains(lower, "renda fixa") ||
+	case strings.Contains(lower, "ima-b") || strings.Contains(lower, "imab") || strings.Contains(lower, "irf-m") ||
+		strings.Contains(lower, "renda fixa") || strings.Contains(lower, "fixed income") ||
 		strings.Contains(lower, "tesouro") || strings.Contains(lower, "selic") || strings.Contains(lower, "cdi") ||
-		strings.Contains(lower, "bond") || strings.Contains(lower, "treasury") || strings.Contains(lower, "b5p2") ||
-		strings.Contains(lower, "irfm") || strings.Contains(lower, "debent"):
+		strings.Contains(lower, "bond") || strings.Contains(lower, "treasury") ||
+		strings.Contains(lower, "debênt") || strings.Contains(lower, "debent"):
 		return "ETF — Renda Fixa"
 	case strings.Contains(lower, "s&p") || strings.Contains(lower, "sp500") || strings.Contains(lower, "nasdaq") ||
-		strings.Contains(lower, "ivvb") || strings.Contains(lower, "global") || strings.Contains(lower, "world") ||
-		strings.Contains(lower, "china") || strings.Contains(lower, "europa") || strings.Contains(lower, "eua") ||
-		strings.Contains(lower, "vti") || strings.Contains(lower, "voo") || strings.Contains(lower, "qqq") ||
-		strings.Contains(lower, "spy") || strings.Contains(lower, "wrl"):
+		strings.Contains(lower, "dow jones") || strings.Contains(lower, "russell") || strings.Contains(lower, "msci") ||
+		strings.Contains(lower, "global") || strings.Contains(lower, "world") ||
+		strings.Contains(lower, "internacional") || strings.Contains(lower, "international") ||
+		strings.Contains(lower, "china") || strings.Contains(lower, "europa") || strings.Contains(lower, "europe") ||
+		strings.Contains(lower, "eua") || strings.Contains(lower, "total stock market") ||
+		strings.Contains(lower, "developed") || strings.Contains(lower, "emerging"):
 		return "ETF — Internacional"
 	default:
 		return "ETF — Índice Amplo"

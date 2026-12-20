@@ -141,10 +141,12 @@ func (m *mockFIIScraper) GetFundamentals(ctx context.Context, ticker string) (*F
 }
 
 func TestClassifyETFSector(t *testing.T) {
-	assert.Equal(t, "ETF — Cripto", ClassifyETFSector("Hashdex Nasdaq Crypto Index"))
+	assert.Equal(t, "ETF — Cripto", ClassifyETFSector("Nasdaq Crypto Index ETF"))
 	assert.Equal(t, "ETF — Renda Fixa", ClassifyETFSector("It Now IMA-B Fundo de Índice"))
 	assert.Equal(t, "ETF — Internacional", ClassifyETFSector("iShares S&P 500 FIC"))
 	assert.Equal(t, "ETF — Índice Amplo", ClassifyETFSector("iShares Ibovespa Fundo de Índice"))
+	// Não deve classificar por fragmentos de ticker (ex.: sem termos descritivos cai no padrão)
+	assert.Equal(t, "ETF — Índice Amplo", ClassifyETFSector("Fundo IVVB Genérico"))
 }
 
 func TestScraper_FetchEquitySector(t *testing.T) {
