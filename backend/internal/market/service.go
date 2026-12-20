@@ -450,10 +450,19 @@ func (s *Service) GetTickerFundamentals(ctx context.Context, ticker string) (*Fu
 	}, nil
 }
 
-// ResolveAssetSector identifica e normaliza o setor/segmento econômico real de um ativo.
-// Para FIIs usa o Investidor10 (Tijolo/Papel + segmento). Para ações BR/US e BDRs prioriza
-// o setor estruturado do Yahoo Finance com fallback para o scraper de fundamentos.
+// ResolveAssetSector identifica e normaliza o setor/segmento econômico real de um ativo,
+// respeitando o cache negativo Redis para evitar consultas externas repetidas.
 func (s *Service) ResolveAssetSector(ctx context.Context, ticker, assetType string) (string, error) {
+	return s.resolveAssetSector(ctx, ticker, "", assetType, false)
+}
+
+// RefreshAssetSector reavalia o setor/segmento de um ativo ignorando o cache negativo Redis,
+// ideal para execução periódica no DailyWorker (incluindo classificação de ETFs e criptoativos).
+func (s *Service) RefreshAssetSector(ctx context.Context, ticker, name, assetType string) (string, error) {
+	return s.resolveAssetSector(ctx, ticker, name, assetType, true)
+}
+
+func (s *Service) resolveAssetSector(ctx context.Context, ticker, name, assetType string, bypassMissCache bool) (string, error) {
 	clean := strings.ToUpper(strings.TrimSpace(ticker))
 	if clean == "" {
 		return "", nil
@@ -461,21 +470,29 @@ func (s *Service) ResolveAssetSector(ctx context.Context, ticker, assetType stri
 
 	upperType := strings.ToUpper(strings.TrimSpace(assetType))
 	switch upperType {
-	case "ETF_BR", "ETF_US", "CRYPTO", "TREASURY", "FIXED_INCOME":
+	case "TREASURY", "FIXED_INCOME", "CURRENCY":
 		return "", nil
+	case "CRYPTO":
+		return "Cripto", nil
+	case "ETF_BR", "ETF_US":
+		return ClassifyETFSector(name), nil
 	}
 
 	target := NormalizeB3Ticker(clean)
 	missKey := fmt.Sprintf("sector:miss:v1:%s", target)
-	if s.rdb != nil {
+	if !bypassMissCache && s.rdb != nil {
 		if val, err := s.rdb.Get(ctx, missKey).Result(); err == nil && val != "" {
 			return "", nil
 		}
 	}
 
 	sector, err := s.resolveAssetSectorUncached(ctx, clean, target, upperType)
-	if sector == "" && s.rdb != nil {
-		_ = s.rdb.Set(ctx, missKey, "1", sectorMissCacheTTL).Err()
+	if s.rdb != nil {
+		if sector == "" {
+			_ = s.rdb.Set(ctx, missKey, "1", sectorMissCacheTTL).Err()
+		} else if bypassMissCache {
+			_ = s.rdb.Del(ctx, missKey).Err()
+		}
 	}
 	return sector, err
 }
@@ -503,11 +520,24 @@ func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, target,
 		}
 	}
 
-	fund, err := s.GetFundamentals(ctx, target)
-	if err != nil {
-		return "", err
+	var lastErr error
+	if fund, err := s.GetFundamentals(ctx, target); err == nil {
+		if sec := NormalizeSector(fund.Sector); sec != "" {
+			return sec, nil
+		}
+	} else {
+		lastErr = err
 	}
-	return NormalizeSector(fund.Sector), nil
+
+	if (upperType == "BDR" || upperType == "STOCK_BR") && s.scraper != nil {
+		if es, ok := s.scraper.(EquitySectorScraper); ok {
+			if sec, err := es.FetchEquitySector(ctx, target, upperType); err == nil && sec != "" {
+				return sec, nil
+			}
+		}
+	}
+
+	return "", lastErr
 }
 
 

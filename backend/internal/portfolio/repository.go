@@ -446,9 +446,9 @@ func (r *Repository) GetAssetMetadataByTicker(ctx context.Context, ticker string
 	return &meta, nil
 }
 
-// UpdateAssetType atualiza a categoria (asset_type) de um ativo cadastrado.
+// UpdateAssetType atualiza a categoria (asset_type) de um ativo cadastrado (somente se diferente).
 func (r *Repository) UpdateAssetType(ctx context.Context, assetID, assetType string) error {
-	query := `UPDATE asset SET asset_type = $1, updated_at = NOW() WHERE id = $2`
+	query := `UPDATE asset SET asset_type = $1, updated_at = NOW() WHERE id = $2 AND asset_type <> $1`
 	_, err := database.GetDB(ctx, r.db).Exec(ctx, query, assetType, assetID)
 	return err
 }
