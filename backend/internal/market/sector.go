@@ -11,7 +11,8 @@ import (
 )
 
 var (
-	investidor10FIIRe = regexp.MustCompile(`(?i)tipo\s+(?:de\s+)?(Fundo\s+[^.,]+?)\s+e\s+do\s+segmento\s+([^.,]+)`)
+	investidor10FIIRe   = regexp.MustCompile(`(?i)tipo\s+(?:de\s+)?(Fundo\s+[^.,]+?)\s+e\s+do\s+segmento\s+([^.,]+)`)
+	investidor10SetorRe = regexp.MustCompile(`(?is)<span[^>]*class="title"[^>]*>\s*Setor\s*</span>.*?<span[^>]*class="value"[^>]*>\s*([^<]+?)\s*</span>`)
 
 	// CanonicalSectors define a lista oficial de setores/segmentos permitidos para cadastro manual no admin.
 	CanonicalSectors = []string{
@@ -118,6 +119,37 @@ type FIISectorScraper interface {
 	FetchFIISector(ctx context.Context, ticker string) (string, error)
 }
 
+// EquitySectorScraper define contrato opcional para fallback de setor de ações BR e BDRs no Investidor10.
+type EquitySectorScraper interface {
+	FetchEquitySector(ctx context.Context, ticker, assetType string) (string, error)
+}
+
+// ClassifyETFSector classifica ETFs em categorias canônicas temáticas com base apenas na descrição/índice do nome do ativo.
+func ClassifyETFSector(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case strings.Contains(lower, "crypto") || strings.Contains(lower, "cripto") ||
+		strings.Contains(lower, "bitcoin") || strings.Contains(lower, "ethereum"):
+		return "ETF — Cripto"
+	case strings.Contains(lower, "ima-b") || strings.Contains(lower, "imab") || strings.Contains(lower, "irf-m") ||
+		strings.Contains(lower, "renda fixa") || strings.Contains(lower, "fixed income") ||
+		strings.Contains(lower, "tesouro") || strings.Contains(lower, "selic") || strings.Contains(lower, "cdi") ||
+		strings.Contains(lower, "bond") || strings.Contains(lower, "treasury") ||
+		strings.Contains(lower, "debênt") || strings.Contains(lower, "debent"):
+		return "ETF — Renda Fixa"
+	case strings.Contains(lower, "s&p") || strings.Contains(lower, "sp500") || strings.Contains(lower, "nasdaq") ||
+		strings.Contains(lower, "dow jones") || strings.Contains(lower, "russell") || strings.Contains(lower, "msci") ||
+		strings.Contains(lower, "global") || strings.Contains(lower, "world") ||
+		strings.Contains(lower, "internacional") || strings.Contains(lower, "international") ||
+		strings.Contains(lower, "china") || strings.Contains(lower, "europa") || strings.Contains(lower, "europe") ||
+		strings.Contains(lower, "eua") || strings.Contains(lower, "total stock market") ||
+		strings.Contains(lower, "developed") || strings.Contains(lower, "emerging"):
+		return "ETF — Internacional"
+	default:
+		return "ETF — Índice Amplo"
+	}
+}
+
 // NormalizeSector converte nomes brutos de setor (PT ou EN) para rótulos padronizados em PT-BR.
 func NormalizeSector(raw string) string {
 	trimmed := strings.TrimSpace(raw)
@@ -207,14 +239,35 @@ func ExtractInvestidor10FIISector(html string) string {
 
 // FetchFIISector consulta o Investidor10 para obter tipo (Tijolo/Papel) e segmento real do FII.
 func (s *Scraper) FetchFIISector(ctx context.Context, ticker string) (string, error) {
+	body, err := s.fetchInvestidor10Page(ctx, "fiis", ticker)
+	if err != nil {
+		return "", err
+	}
+	return ExtractInvestidor10FIISector(body), nil
+}
+
+// FetchEquitySector consulta o Investidor10 (/bdrs/ ou /acoes/) como fallback para setor de BDRs e ações BR.
+func (s *Scraper) FetchEquitySector(ctx context.Context, ticker, assetType string) (string, error) {
+	path := "acoes"
+	if strings.ToUpper(strings.TrimSpace(assetType)) == "BDR" {
+		path = "bdrs"
+	}
+	body, err := s.fetchInvestidor10Page(ctx, path, ticker)
+	if err != nil {
+		return "", err
+	}
+	return NormalizeSector(extractRegex(investidor10SetorRe, body)), nil
+}
+
+func (s *Scraper) fetchInvestidor10Page(ctx context.Context, category, ticker string) (string, error) {
 	clean := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(ticker), ".SA"))
 	clean = strings.TrimSuffix(clean, ".sa")
 	clean = strings.TrimSpace(clean)
 	if clean == "" {
-		return "", fmt.Errorf("ticker inválido para setor de FII")
+		return "", fmt.Errorf("ticker inválido para consulta no investidor10")
 	}
 
-	reqURL := fmt.Sprintf("%s/fiis/%s/", strings.TrimSuffix(s.investidor10BaseURL, "/"), url.PathEscape(clean))
+	reqURL := fmt.Sprintf("%s/%s/%s/", strings.TrimSuffix(s.investidor10BaseURL, "/"), category, url.PathEscape(clean))
 	req, err := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
 	if err != nil {
 		return "", err
@@ -237,5 +290,5 @@ func (s *Scraper) FetchFIISector(ctx context.Context, ticker string) (string, er
 	if err != nil {
 		return "", err
 	}
-	return ExtractInvestidor10FIISector(string(body)), nil
+	return string(body), nil
 }

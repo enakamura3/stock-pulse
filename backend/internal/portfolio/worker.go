@@ -3,15 +3,23 @@ package portfolio
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
-// DailyWorker gerencia Goroutines em segundo plano para capturar snapshots de fechamento de mercado.
+// SectorRefresher define o contrato opcional para reavaliação periódica de setor/segmento econômico.
+type SectorRefresher interface {
+	RefreshAssetSector(ctx context.Context, ticker, name, assetType string) (string, error)
+}
+
+// DailyWorker gerencia Goroutines em segundo plano para capturar snapshots de fechamento de mercado
+// e manter categoria e setor dos ativos sempre atualizados.
 type DailyWorker struct {
-	repo           PortfolioRepository
-	marketProvider market.QuoteProvider
+	repo            PortfolioRepository
+	marketProvider  market.QuoteProvider
+	sectorRefresher SectorRefresher
 }
 
 var loadLocation = time.LoadLocation
@@ -24,11 +32,58 @@ func NewDailyWorker(repo PortfolioRepository, marketProvider market.QuoteProvide
 	}
 }
 
+// WithSectorRefresher injeta o resolvedor de setor para reavaliação periódica dos ativos.
+func (w *DailyWorker) WithSectorRefresher(sr SectorRefresher) *DailyWorker {
+	w.sectorRefresher = sr
+	return w
+}
+
+func (w *DailyWorker) syncAssetClassification(ctx context.Context, asset AssetMetadata, quoteName string) {
+	upperType := strings.ToUpper(strings.TrimSpace(asset.AssetType))
+	upperTicker := strings.ToUpper(strings.TrimSpace(asset.Ticker))
+	if upperType == "CURRENCY" || upperType == "TREASURY" || upperType == "FIXED_INCOME" || strings.HasSuffix(upperTicker, "=X") {
+		return
+	}
+
+	effectiveName := strings.TrimSpace(asset.Name)
+	if qn := strings.TrimSpace(quoteName); qn != "" && (effectiveName == "" || len(qn) > len(effectiveName)) {
+		effectiveName = qn
+	}
+
+	effectiveType := upperType
+	newType := determineAssetType(upperTicker, effectiveName, asset.Currency)
+	if newType != effectiveType {
+		if err := w.repo.UpdateAssetType(ctx, asset.ID, newType); err != nil {
+			slog.Warn("Erro ao atualizar categoria do ativo no DailyWorker", "ticker", asset.Ticker, "new_type", newType, "error", err)
+		} else {
+			slog.Info("Categoria do ativo atualizada pelo DailyWorker", "ticker", asset.Ticker, "old_type", effectiveType, "new_type", newType)
+			effectiveType = newType
+		}
+	}
+
+	if w.sectorRefresher == nil {
+		return
+	}
+
+	newSector, err := w.sectorRefresher.RefreshAssetSector(ctx, upperTicker, effectiveName, effectiveType)
+	if err != nil {
+		slog.Warn("Erro ao reavaliar setor do ativo no DailyWorker", "ticker", asset.Ticker, "error", err)
+		return
+	}
+	if newSector != "" && newSector != asset.Sector {
+		if err := w.repo.UpdateAssetSector(ctx, asset.ID, newSector); err != nil {
+			slog.Warn("Erro ao atualizar setor do ativo no DailyWorker", "ticker", asset.Ticker, "new_sector", newSector, "error", err)
+		} else {
+			slog.Info("Setor do ativo atualizado pelo DailyWorker", "ticker", asset.Ticker, "old_sector", asset.Sector, "new_sector", newSector)
+		}
+	}
+}
+
 func (w *DailyWorker) Run(ctx context.Context) {
 	slog.Info("Executando varredura agendada de cotações de fechamento...")
 
-	// Recupera todos os ativos cadastrados
-	assets, err := w.repo.GetAllAssets(ctx)
+	// Recupera todos os ativos cadastrados com metadados completos (categoria e setor)
+	assets, err := w.repo.GetAllAssetsMetadata(ctx)
 	if err != nil {
 		slog.Error("Erro ao recuperar ativos no banco para atualização diária", "error", err)
 		return
@@ -82,6 +137,8 @@ func (w *DailyWorker) Run(ctx context.Context) {
 		} else {
 			slog.Info("SUCESSO: Ativo diário atualizado", "ticker", asset.Ticker, "price", quote.Price, "currency", asset.Currency)
 		}
+
+		w.syncAssetClassification(ctx, asset, quote.Name)
 	}
 
 	slog.Info("Varredura diária concluída.")

@@ -680,7 +680,7 @@ func TestRepository_UpdateAssetType(t *testing.T) {
 	defer mock.Close()
 
 	t.Run("Success", func(t *testing.T) {
-		mock.ExpectExec(`UPDATE asset SET asset_type = \$1, updated_at = NOW\(\) WHERE id = \$2`).
+		mock.ExpectExec(`UPDATE asset SET asset_type = \$1, updated_at = NOW\(\) WHERE id = \$2 AND asset_type <> \$1`).
 			WithArgs("FII", "a1").
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
@@ -690,7 +690,7 @@ func TestRepository_UpdateAssetType(t *testing.T) {
 	})
 
 	t.Run("Error", func(t *testing.T) {
-		mock.ExpectExec(`UPDATE asset SET asset_type = \$1, updated_at = NOW\(\) WHERE id = \$2`).
+		mock.ExpectExec(`UPDATE asset SET asset_type = \$1, updated_at = NOW\(\) WHERE id = \$2 AND asset_type <> \$1`).
 			WithArgs("FII", "a1").
 			WillReturnError(errors.New("db error"))
 

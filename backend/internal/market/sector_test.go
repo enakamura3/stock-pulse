@@ -140,23 +140,79 @@ func (m *mockFIIScraper) GetFundamentals(ctx context.Context, ticker string) (*F
 	return args.Get(0).(*Fundamentals), args.Error(1)
 }
 
+func TestClassifyETFSector(t *testing.T) {
+	assert.Equal(t, "ETF — Cripto", ClassifyETFSector("Nasdaq Crypto Index ETF"))
+	assert.Equal(t, "ETF — Renda Fixa", ClassifyETFSector("It Now IMA-B Fundo de Índice"))
+	assert.Equal(t, "ETF — Internacional", ClassifyETFSector("iShares S&P 500 FIC"))
+	assert.Equal(t, "ETF — Índice Amplo", ClassifyETFSector("iShares Ibovespa Fundo de Índice"))
+	// Não deve classificar por fragmentos de ticker (ex.: sem termos descritivos cai no padrão)
+	assert.Equal(t, "ETF — Índice Amplo", ClassifyETFSector("Fundo IVVB Genérico"))
+}
+
+func TestScraper_FetchEquitySector(t *testing.T) {
+	s := NewScraper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bdrs/aapl34/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<span class="title">Setor</span><span class="value">Tecnologia</span>`))
+		case "/acoes/itub4/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<span class="title">Setor</span><span class="value">Financeiro</span>`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	s.investidor10BaseURL = srv.URL
+
+	sec, err := s.FetchEquitySector(context.Background(), "AAPL34.SA", "BDR")
+	assert.NoError(t, err)
+	assert.Equal(t, "Tecnologia", sec)
+
+	sec, err = s.FetchEquitySector(context.Background(), "ITUB4.SA", "STOCK_BR")
+	assert.NoError(t, err)
+	assert.Equal(t, "Financeiro", sec)
+
+	_, err = s.FetchEquitySector(context.Background(), "MISS3.SA", "STOCK_BR")
+	assert.Error(t, err)
+}
+
 func (m *mockFIIScraper) FetchFIISector(ctx context.Context, ticker string) (string, error) {
 	args := m.Called(ctx, ticker)
 	return args.String(0), args.Error(1)
 }
 
+func (m *mockFIIScraper) FetchEquitySector(ctx context.Context, ticker, assetType string) (string, error) {
+	args := m.Called(ctx, ticker, assetType)
+	return args.String(0), args.Error(1)
+}
+
 func TestService_ResolveAssetSector(t *testing.T) {
-	t.Run("Empty ticker and ignored asset types", func(t *testing.T) {
+	t.Run("Empty ticker, ignored types, crypto and ETF classification", func(t *testing.T) {
 		s, _, _, _ := setupServiceTest()
 		sec, err := s.ResolveAssetSector(context.Background(), "  ", "STOCK_BR")
 		assert.NoError(t, err)
 		assert.Equal(t, "", sec)
 
-		for _, at := range []string{"ETF_BR", "ETF_US", "CRYPTO", "TREASURY", "FIXED_INCOME"} {
-			sec, err = s.ResolveAssetSector(context.Background(), "TEST11.SA", at)
+		for _, at := range []string{"TREASURY", "FIXED_INCOME", "CURRENCY"} {
+			sec, err = s.ResolveAssetSector(context.Background(), "TEST.SA", at)
 			assert.NoError(t, err)
 			assert.Equal(t, "", sec)
 		}
+
+		sec, err = s.RefreshAssetSector(context.Background(), "BTC-USD", "Bitcoin USD", "CRYPTO")
+		assert.NoError(t, err)
+		assert.Equal(t, "Cripto", sec)
+
+		sec, err = s.ResolveAssetSector(context.Background(), "ABCD11.SA", "ETF_BR")
+		assert.NoError(t, err)
+		assert.Equal(t, "", sec)
+
+		sec, err = s.RefreshAssetSector(context.Background(), "ABCD11.SA", "iShares S&P 500", "ETF_BR")
+		assert.NoError(t, err)
+		assert.Equal(t, "ETF — Internacional", sec)
 	})
 
 	t.Run("FII uses Investidor10 scraper and FIAGRO falls back", func(t *testing.T) {
@@ -221,10 +277,11 @@ func TestService_ResolveAssetSector(t *testing.T) {
 		assert.NoError(t, rmock.ExpectationsWereMet())
 	})
 
-	t.Run("Returns error when Yahoo and fundamentals both fail", func(t *testing.T) {
+	t.Run("Returns error when Yahoo and fundamentals both fail and falls back to Investidor10 for BDR", func(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
 		ms := new(mockFIIScraper)
 		ms.On("GetFundamentals", mock.Anything, "FAIL.SA").Return((*Fundamentals)(nil), errors.New("scrape fail")).Once()
+		ms.On("FetchEquitySector", mock.Anything, "FAIL.SA", "STOCK_BR").Return("", errors.New("i10 fail")).Once()
 		s.scraper = ms
 		rmock.ExpectGet("sector:miss:v1:FAIL.SA").RedisNil()
 		mp.On("SearchAssets", mock.Anything, "FAIL.SA").Return(([]SearchResult)(nil), errors.New("yahoo fail")).Once()
@@ -234,6 +291,17 @@ func TestService_ResolveAssetSector(t *testing.T) {
 		sec, err := s.ResolveAssetSector(context.Background(), "FAIL.SA", "STOCK_BR")
 		assert.Error(t, err)
 		assert.Equal(t, "", sec)
+
+		// RefreshAssetSector bypasses miss cache, uses Investidor10 fallback for BDR and deletes miss key
+		ms.On("FetchEquitySector", mock.Anything, "ABCD34.SA", "BDR").Return("Tecnologia", nil).Once()
+		mp.On("SearchAssets", mock.Anything, "ABCD34.SA").Return([]SearchResult{}, nil).Once()
+		emptyFund, _ := json.Marshal(Fundamentals{Ticker: "ABCD34.SA", Sector: ""})
+		rmock.ExpectGet("fundamentals:v3:ABCD34.SA").SetVal(string(emptyFund))
+		rmock.ExpectDel("sector:miss:v1:ABCD34.SA").SetVal(1)
+
+		sec, err = s.RefreshAssetSector(context.Background(), "ABCD34.SA", "ABCD BDR", "BDR")
+		assert.NoError(t, err)
+		assert.Equal(t, "Tecnologia", sec)
 		assert.NoError(t, rmock.ExpectationsWereMet())
 	})
 }
