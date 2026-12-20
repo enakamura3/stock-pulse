@@ -56,7 +56,7 @@ func (s *Service) GetBenchmarks(ctx context.Context) (*MarketBenchmarks, error) 
 		{"IBOV", "^BVSP", "Ibovespa"},
 		{"SP500", "^GSPC", "S&P 500"},
 		{"USDBRL", "BRL=X", "Dólar Comercial"},
-		{"IFIX", "IFIX.SA", "IFIX"},
+		{"IFIX", "IFIX", "IFIX"},
 	}
 
 	for _, t := range targets {

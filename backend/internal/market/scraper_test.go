@@ -176,20 +176,20 @@ func TestGetFundamentals(t *testing.T) {
 	s.fundamentusBaseURL = mockServer.URL
 	s.finvizBaseURL = mockServer.URL
 
-	// 1. Success with .SA
-	fundSA, err := s.GetFundamentals(context.Background(), "PETR4.SA")
+	// 1. Success B3 ticker (with or without .SA)
+	fundSA, err := s.GetFundamentals(context.Background(), "PETR4")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fundSA.Ticker != "PETR4.SA" {
-		t.Errorf("expected PETR4.SA, got %s", fundSA.Ticker)
+	if fundSA.Ticker != "PETR4" {
+		t.Errorf("expected PETR4, got %s", fundSA.Ticker)
 	}
 	if math.Abs(fundSA.GrahamValue-0) < 1e-6 {
 		t.Errorf("expected GrahamValue > 0, got %f", fundSA.GrahamValue)
 	}
 
-	// 2. Error with .SA
-	_, err = s.GetFundamentals(context.Background(), "FAIL.SA")
+	// 2. Error B3 ticker
+	_, err = s.GetFundamentals(context.Background(), "XXXX9")
 	if err == nil {
 		t.Errorf("expected error, got nil")
 	}

@@ -227,16 +227,14 @@ func TestHandlers_Phase3_QuickWatchlistAdd(t *testing.T) {
 		err := h.handleQuickWatchlistAdd(mCtxErr, "INVALID")
 		assert.NoError(t, err)
 
-		// Success path with B3 .SA fallback via HandleDynamicCallback
+		// Success path via HandleDynamicCallback using canonical ticker
 		mCtxOk := new(MockTelebotContext)
 		mCtxOk.On("Chat").Return(&telebot.Chat{ID: 123})
 		mCtxOk.On("Respond", mock.Anything).Return(nil).Once()
 		mCtxOk.On("Callback").Return(&telebot.Callback{Data: "\fbtn_wl_add_PETR4"})
 
 		wlSvc.On("GetWatchlists", mock.Anything, "00000000-0000-0000-0000-000000000000").Return(wlLists, nil).Once()
-		// First fails on "PETR4", second succeeds on "PETR4.SA"
-		wlSvc.On("AddAssetToWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000", "PETR4").Return(nil, errors.New("not found")).Once()
-		wlSvc.On("AddAssetToWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000", "PETR4.SA").Return(&watchlist.Item{Ticker: "PETR4.SA"}, nil).Once()
+		wlSvc.On("AddAssetToWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000", "PETR4").Return(&watchlist.Item{Ticker: "PETR4"}, nil).Once()
 		mCtxOk.On("Send", mock.MatchedBy(func(msg string) bool {
 			return strings.Contains(msg, "PETR4") && !strings.Contains(msg, "PETR4.SA") && strings.Contains(msg, "adicionado aos seus Favoritos")
 		}), mock.Anything).Return(nil).Once()

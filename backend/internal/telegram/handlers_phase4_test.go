@@ -433,13 +433,13 @@ func TestHandlers_Phase5_UXAndFunctionalImprovements(t *testing.T) {
 		// 1. BELOW condition with quote and custody PM
 		mCtxBelow := new(MockTelebotContext)
 		mCtxBelow.On("Chat").Return(&telebot.Chat{ID: 123})
-		svc.On("GetConversationState", mock.Anything, int64(123)).Return(&ConversationState{Step: "ALERT_EXPECT_COND", Ticker: "PETR4.SA"}, nil).Once()
+		svc.On("GetConversationState", mock.Anything, int64(123)).Return(&ConversationState{Step: "ALERT_EXPECT_COND", Ticker: "PETR4"}, nil).Once()
 		svc.On("SetConversationState", mock.Anything, int64(123), mock.Anything).Return(nil).Once()
-		mSvc.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{Ticker: "PETR4.SA", Price: 40.0, Currency: "BRL"}, nil).Once()
+		mSvc.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Ticker: "PETR4", Price: 40.0, Currency: "BRL"}, nil).Once()
 		pSvc.On("GetPortfolios", mock.Anything, mock.Anything).Return([]portfolio.Portfolio{{ID: "p1", Name: "P1"}}, nil).Once()
 		svc.On("GetActivePortfolio", mock.Anything, int64(123)).Return("p1", nil).Once()
 		pSvc.On("GetPortfolioDetails", mock.Anything, "p1", mock.Anything).Return(&portfolio.Portfolio{ID: "p1"}, []portfolio.Position{
-			{Ticker: "PETR4.SA", Quantity: 100, AveragePrice: 32.0},
+			{Ticker: "PETR4", Quantity: 100, AveragePrice: 32.0},
 		}, nil).Once()
 		mCtxBelow.On("Edit", mock.MatchedBy(func(msg string) bool {
 			return strings.Contains(msg, "Preço Atual:") && strings.Contains(msg, "Seu PM:")
@@ -449,9 +449,9 @@ func TestHandlers_Phase5_UXAndFunctionalImprovements(t *testing.T) {
 		// 2. ABOVE condition with quote
 		mCtxAbove := new(MockTelebotContext)
 		mCtxAbove.On("Chat").Return(&telebot.Chat{ID: 123})
-		svc.On("GetConversationState", mock.Anything, int64(123)).Return(&ConversationState{Step: "ALERT_EXPECT_COND", Ticker: "PETR4.SA"}, nil).Once()
+		svc.On("GetConversationState", mock.Anything, int64(123)).Return(&ConversationState{Step: "ALERT_EXPECT_COND", Ticker: "PETR4"}, nil).Once()
 		svc.On("SetConversationState", mock.Anything, int64(123), mock.Anything).Return(nil).Once()
-		mSvc.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{Ticker: "PETR4.SA", Price: 40.0, Currency: "BRL"}, nil).Once()
+		mSvc.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Ticker: "PETR4", Price: 40.0, Currency: "BRL"}, nil).Once()
 		mCtxAbove.On("Edit", mock.MatchedBy(func(msg string) bool {
 			return strings.Contains(msg, "ACIMA DE") && strings.Contains(msg, "Preço Atual:")
 		}), mock.Anything).Return(nil).Once()

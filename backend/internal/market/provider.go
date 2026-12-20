@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 )
 
@@ -101,7 +100,8 @@ type searchResponse struct {
 
 // GetQuote obtém a cotação intradiária em tempo real usando o endpoint de Chart.
 func (y *YahooFinanceProvider) GetQuote(ctx context.Context, ticker string) (*Quote, error) {
-	apiURL := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=1d", url.PathEscape(ticker))
+	yahooSymbol := ToYahooSymbol(ticker)
+	apiURL := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=1d", url.PathEscape(yahooSymbol))
 
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
@@ -162,7 +162,7 @@ func (y *YahooFinanceProvider) GetQuote(ctx context.Context, ticker string) (*Qu
 	}
 
 	quote := &Quote{
-		Ticker:        meta.Symbol,
+		Ticker:        CleanTicker(meta.Symbol),
 		Name:          name,
 		Price:         meta.RegularMarketPrice,
 		Change:        change,
@@ -224,7 +224,7 @@ func (y *YahooFinanceProvider) SearchAssets(ctx context.Context, query string) (
 		}
 
 		results = append(results, SearchResult{
-			Ticker:   q.Symbol,
+			Ticker:   CleanTicker(q.Symbol),
 			Name:     name,
 			Exchange: q.Exchange,
 			Type:     q.QuoteType,
@@ -237,18 +237,18 @@ func (y *YahooFinanceProvider) SearchAssets(ctx context.Context, query string) (
 
 // GetHistoricalPrices busca série histórica diária baseada em um range (ex: "10y", "5y", "1y").
 func (y *YahooFinanceProvider) GetHistoricalPrices(ctx context.Context, ticker string, rangePeriod string) ([]HistoricalPrice, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	yahooSymbol := ToYahooSymbol(ticker)
 	if rangePeriod == "" {
 		rangePeriod = "10y"
 	}
-	apiURL := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=%s", url.PathEscape(ticker), url.QueryEscape(rangePeriod))
+	apiURL := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=%s", url.PathEscape(yahooSymbol), url.QueryEscape(rangePeriod))
 	return y.fetchHistoricalPricesFromURL(ctx, apiURL)
 }
 
 // GetHistoricalPricesBetween busca série histórica diária entre dois timestamps Unix.
 func (y *YahooFinanceProvider) GetHistoricalPricesBetween(ctx context.Context, ticker string, period1, period2 int64) ([]HistoricalPrice, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
-	apiURL := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&period1=%d&period2=%d", url.PathEscape(ticker), period1, period2)
+	yahooSymbol := ToYahooSymbol(ticker)
+	apiURL := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&period1=%d&period2=%d", url.PathEscape(yahooSymbol), period1, period2)
 	return y.fetchHistoricalPricesFromURL(ctx, apiURL)
 }
 

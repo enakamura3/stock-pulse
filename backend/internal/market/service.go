@@ -58,7 +58,7 @@ func NewService(provider QuoteProvider, rdb *redis.Client) *Service {
 
 // GetQuoteWithCacheStatus retorna os dados de cotação atual e um boolean indicando se o resultado veio do cache (Redis).
 func (s *Service) GetQuoteWithCacheStatus(ctx context.Context, ticker string) (*Quote, bool, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = CleanTicker(ticker)
 	if ticker == "" {
 		return nil, false, fmt.Errorf("símbolo do ativo inválido")
 	}
@@ -219,7 +219,7 @@ func (s *Service) SearchAssets(ctx context.Context, query string) ([]SearchResul
 
 // GetFundamentals busca os fundamentos de uma ação com cache vitalício (24h)
 func (s *Service) GetFundamentals(ctx context.Context, ticker string) (*Fundamentals, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = CleanTicker(ticker)
 	if ticker == "" {
 		return nil, fmt.Errorf("símbolo do ativo inválido")
 	}
@@ -300,7 +300,7 @@ func (s *Service) InvalidateQuoteCache(ctx context.Context, tickers []string) (i
 
 	var keys []string
 	for _, t := range tickers {
-		cleaned := strings.ToUpper(strings.TrimSpace(t))
+		cleaned := CleanTicker(t)
 		if cleaned != "" {
 			keys = append(keys, fmt.Sprintf("quote:%s", cleaned))
 		}
@@ -343,43 +343,29 @@ func mapPeriodToYahooRange(period string) string {
 	}
 }
 
-// GetTickerHistory retorna a série histórica diária de um ticker com cache Redis de 15 minutos e fallback .SA para B3.
+// GetTickerHistory retorna a série histórica diária de um ticker com cache Redis de 15 minutos.
 func (s *Service) GetTickerHistory(ctx context.Context, ticker, period string) ([]HistoricalPrice, error) {
-	cleanTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	cleanTicker := CleanTicker(ticker)
 	if cleanTicker == "" {
 		return nil, fmt.Errorf("símbolo do ativo inválido")
 	}
 
 	yahooRange := mapPeriodToYahooRange(period)
-	normalized := NormalizeB3Ticker(cleanTicker)
+	cacheKey := fmt.Sprintf("history:v1:%s:%s", cleanTicker, yahooRange)
 
 	if s.rdb != nil {
-		keysToCheck := []string{fmt.Sprintf("history:v1:%s:%s", cleanTicker, yahooRange)}
-		if normalized != cleanTicker {
-			keysToCheck = append(keysToCheck, fmt.Sprintf("history:v1:%s:%s", normalized, yahooRange))
-		}
-		for _, cacheKey := range keysToCheck {
-			if val, err := s.rdb.Get(ctx, cacheKey).Result(); err == nil && val != "" {
-				var cached []HistoricalPrice
-				if err := json.Unmarshal([]byte(val), &cached); err == nil {
-					if cached == nil {
-						return []HistoricalPrice{}, nil
-					}
-					return cached, nil
+		if val, err := s.rdb.Get(ctx, cacheKey).Result(); err == nil && val != "" {
+			var cached []HistoricalPrice
+			if err := json.Unmarshal([]byte(val), &cached); err == nil {
+				if cached == nil {
+					return []HistoricalPrice{}, nil
 				}
+				return cached, nil
 			}
 		}
 	}
 
-	resolvedTicker := cleanTicker
 	prices, err := s.provider.GetHistoricalPrices(ctx, cleanTicker, yahooRange)
-	if err != nil && normalized != cleanTicker {
-		if pricesSA, errSA := s.provider.GetHistoricalPrices(ctx, normalized, yahooRange); errSA == nil {
-			prices = pricesSA
-			err = nil
-			resolvedTicker = normalized
-		}
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -389,9 +375,8 @@ func (s *Service) GetTickerHistory(ctx context.Context, ticker, period string) (
 
 	if s.rdb != nil && len(prices) > 0 {
 		if data, errMarshal := json.Marshal(prices); errMarshal == nil {
-			cacheKey := fmt.Sprintf("history:v1:%s:%s", resolvedTicker, yahooRange)
 			if errSet := s.rdb.Set(ctx, cacheKey, data, historyCacheTTL).Err(); errSet != nil {
-				slog.WarnContext(ctx, "erro ao salvar cache de histórico", slog.String("ticker", resolvedTicker), slog.Any("error", errSet))
+				slog.WarnContext(ctx, "erro ao salvar cache de histórico", slog.String("ticker", cleanTicker), slog.Any("error", errSet))
 			}
 		}
 	}
@@ -401,29 +386,28 @@ func (s *Service) GetTickerHistory(ctx context.Context, ticker, period string) (
 
 // GetTickerFundamentals retorna os fundamentos (LPA, VPA, DY, Graham, Bazin) enriquecidos com P/L e P/VP atuais.
 func (s *Service) GetTickerFundamentals(ctx context.Context, ticker string) (*FundamentalsDTO, error) {
-	cleanTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	cleanTicker := CleanTicker(ticker)
 	if cleanTicker == "" {
 		return nil, fmt.Errorf("símbolo do ativo inválido")
 	}
 
-	target := NormalizeB3Ticker(cleanTicker)
-	fund, err := s.GetFundamentals(ctx, target)
+	fund, err := s.GetFundamentals(ctx, cleanTicker)
 	if err != nil {
 		return nil, err
 	}
 
-	resolvedTicker := fund.Ticker
+	resolvedTicker := CleanTicker(fund.Ticker)
 	if resolvedTicker == "" {
-		resolvedTicker = target
+		resolvedTicker = cleanTicker
 	}
 
 	currency := "USD"
-	if strings.HasSuffix(resolvedTicker, ".SA") {
+	if IsB3Ticker(resolvedTicker) {
 		currency = "BRL"
 	}
 
 	var currentPrice float64
-	if quote, errQ := s.GetQuote(ctx, target); errQ == nil && quote != nil {
+	if quote, errQ := s.GetQuote(ctx, cleanTicker); errQ == nil && quote != nil {
 		currentPrice = quote.Price
 		if quote.Currency != "" {
 			currency = quote.Currency
@@ -463,7 +447,7 @@ func (s *Service) RefreshAssetSector(ctx context.Context, ticker, name, assetTyp
 }
 
 func (s *Service) resolveAssetSector(ctx context.Context, ticker, name, assetType string, bypassMissCache bool) (string, error) {
-	clean := strings.ToUpper(strings.TrimSpace(ticker))
+	clean := CleanTicker(ticker)
 	if clean == "" {
 		return "", nil
 	}
@@ -481,15 +465,14 @@ func (s *Service) resolveAssetSector(ctx context.Context, ticker, name, assetTyp
 		return ClassifyETFSector(name), nil
 	}
 
-	target := NormalizeB3Ticker(clean)
-	missKey := fmt.Sprintf("sector:miss:v1:%s", target)
+	missKey := fmt.Sprintf("sector:miss:v1:%s", clean)
 	if !bypassMissCache && s.rdb != nil {
 		if val, err := s.rdb.Get(ctx, missKey).Result(); err == nil && val != "" {
 			return "", nil
 		}
 	}
 
-	sector, err := s.resolveAssetSectorUncached(ctx, clean, target, upperType)
+	sector, err := s.resolveAssetSectorUncached(ctx, clean, upperType)
 	if s.rdb != nil {
 		if sector == "" {
 			_ = s.rdb.Set(ctx, missKey, "1", sectorMissCacheTTL).Err()
@@ -500,7 +483,7 @@ func (s *Service) resolveAssetSector(ctx context.Context, ticker, name, assetTyp
 	return sector, err
 }
 
-func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, target, upperType string) (string, error) {
+func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, upperType string) (string, error) {
 	switch upperType {
 	case "FII", "FIAGRO":
 		if fs, ok := s.scraper.(FIISectorScraper); ok {
@@ -514,8 +497,8 @@ func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, target,
 		return "", nil
 	}
 
-	canonicalTarget := CanonicalTickerKey(target)
-	if results, err := s.provider.SearchAssets(ctx, target); err == nil {
+	canonicalTarget := CanonicalTickerKey(clean)
+	if results, err := s.provider.SearchAssets(ctx, clean); err == nil {
 		for _, r := range results {
 			if CanonicalTickerKey(r.Ticker) == canonicalTarget && strings.TrimSpace(r.Sector) != "" {
 				return NormalizeSector(r.Sector), nil
@@ -524,7 +507,7 @@ func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, target,
 	}
 
 	var lastErr error
-	if fund, err := s.GetFundamentals(ctx, target); err == nil {
+	if fund, err := s.GetFundamentals(ctx, clean); err == nil {
 		if sec := NormalizeSector(fund.Sector); sec != "" {
 			return sec, nil
 		}
@@ -534,7 +517,7 @@ func (s *Service) resolveAssetSectorUncached(ctx context.Context, clean, target,
 
 	if (upperType == "BDR" || upperType == "STOCK_BR") && s.scraper != nil {
 		if es, ok := s.scraper.(EquitySectorScraper); ok {
-			if sec, err := es.FetchEquitySector(ctx, target, upperType); err == nil && sec != "" {
+			if sec, err := es.FetchEquitySector(ctx, clean, upperType); err == nil && sec != "" {
 				return sec, nil
 			}
 		}

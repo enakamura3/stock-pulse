@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/onigiri/stock-pulse/backend/internal/market"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 	"gopkg.in/telebot.v3"
@@ -39,8 +40,8 @@ func (h *Handlers) sendOrEdit(c telebot.Context, msg string, opts ...interface{}
 
 // getTickerDefaultCurrency infere o símbolo da moeda do ativo com base nas convenções de ticker.
 func getTickerDefaultCurrency(ticker string) string {
-	t := strings.ToUpper(strings.TrimSpace(ticker))
-	if strings.HasSuffix(t, ".SA") {
+	t := cleanTickerForDisplay(ticker)
+	if isB3Ticker(t) {
 		return "R$"
 	}
 	if strings.Contains(t, "-USD") {
@@ -48,13 +49,6 @@ func getTickerDefaultCurrency(ticker string) string {
 	}
 	if strings.Contains(t, "-EUR") {
 		return "€"
-	}
-	// Ticker padrão B3 (ex: PETR4, VALE3, HGLG11)
-	if len(t) >= 5 && len(t) <= 6 {
-		lastChar := t[len(t)-1]
-		if lastChar >= '0' && lastChar <= '9' {
-			return "R$"
-		}
 	}
 	// Ticker de ações/ETFs americanos (ex: AAPL, MSFT, VOO)
 	if len(t) >= 1 && len(t) <= 5 && !strings.Contains(t, ".") {
@@ -75,41 +69,7 @@ func getTickerDefaultCurrency(ticker string) string {
 // isB3Ticker verifica se uma string possui o formato característico de ticker da B3.
 // Exemplos aceitos: PETR4, VALE3, HGLG11, MXRF11, AAPL34, PETR4F, etc.
 func isB3Ticker(ticker string) bool {
-	t := strings.ToUpper(strings.TrimSpace(ticker))
-	if strings.HasSuffix(t, ".SA") {
-		t = strings.TrimSuffix(t, ".SA")
-	}
-	// Padrão B3: 4 letras seguidas de 1 ou 2 dígitos (opcionalmente com F no fracionário)
-	if len(t) < 5 || len(t) > 7 {
-		return false
-	}
-	for i := 0; i < 4; i++ {
-		if t[i] < 'A' || t[i] > 'Z' {
-			return false
-		}
-	}
-	digits := t[4:]
-	if strings.HasSuffix(digits, "F") && len(digits) > 1 {
-		digits = digits[:len(digits)-1]
-	}
-	if len(digits) < 1 || len(digits) > 2 {
-		return false
-	}
-	for _, r := range digits {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-// normalizeB3Ticker retorna o ticker com o sufixo .SA se for padrão B3 e não possuir o sufixo ainda.
-func normalizeB3Ticker(ticker string) string {
-	t := strings.ToUpper(strings.TrimSpace(ticker))
-	if isB3Ticker(t) && !strings.HasSuffix(t, ".SA") && !strings.Contains(t, ".") {
-		return t + ".SA"
-	}
-	return t
+	return market.IsB3Ticker(ticker)
 }
 
 // formatFinancialPrice formata um valor monetário respeitando a precisão necessária para ativos padrão e fracionários/criptoativos.

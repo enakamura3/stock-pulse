@@ -936,8 +936,8 @@ func TestHandler_GetAssetMetadata(t *testing.T) {
 
 	t.Run("Success", func(t *testing.T) {
 		h, s := setupHandlerTest()
-		s.On("GetAssetMetadata", mock.Anything, "PETR4.SA").Return(&AssetMetadata{
-			ID: "a1", Ticker: "PETR4.SA", Name: "Petrobras", AssetType: "STOCK_BR", Currency: "BRL",
+		s.On("GetAssetMetadata", mock.Anything, "PETR4").Return(&AssetMetadata{
+			ID: "a1", Ticker: "PETR4", Name: "Petrobras", AssetType: "STOCK_BR", Currency: "BRL",
 		}, nil)
 		req := reqWithUserAndParams(httptest.NewRequest("GET", "/assets/PETR4.SA", nil), "u1", map[string]string{"ticker": "PETR4.SA"})
 		rec := httptest.NewRecorder()
@@ -1138,7 +1138,7 @@ func TestHandler_ConvertAsset_And_ConversionTxTypes(t *testing.T) {
 	t.Run("Success 201", func(t *testing.T) {
 		h, s := setupHandlerTest()
 		s.On("ConvertAsset", mock.Anything, "u1", "p1", mock.MatchedBy(func(req ConversionRequest) bool {
-			return req.SourceTicker == "ORIG11.SA" && req.TargetTicker == "DEST11.SA" && req.TargetAssetType == "FII" && req.TargetQuantity > 159.9 && req.TargetQuantity < 160.1
+			return req.SourceTicker == "ORIG11" && req.TargetTicker == "DEST11" && req.TargetAssetType == "FII" && req.TargetQuantity > 159.9 && req.TargetQuantity < 160.1
 		})).Return(&ConversionResult{
 			ConversionOut: &Transaction{ID: "tx-out", Type: "CONVERSION_OUT"},
 			ConversionIn:  &Transaction{ID: "tx-in", Type: "CONVERSION_IN"},

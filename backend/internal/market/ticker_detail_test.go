@@ -32,12 +32,25 @@ func TestTickerUtils(t *testing.T) {
 		assert.False(t, IsB3Ticker(""))
 	})
 
-	t.Run("NormalizeB3Ticker", func(t *testing.T) {
-		assert.Equal(t, "PETR4.SA", NormalizeB3Ticker("petr4"))
-		assert.Equal(t, "PETR4.SA", NormalizeB3Ticker("PETR4.SA"))
-		assert.Equal(t, "ABCD11.SA", NormalizeB3Ticker("abcd11"))
-		assert.Equal(t, "AAPL", NormalizeB3Ticker("aapl"))
-		assert.Equal(t, "BTC-USD", NormalizeB3Ticker("btc-usd"))
+	t.Run("CleanTicker", func(t *testing.T) {
+		assert.Equal(t, "PETR4", CleanTicker("petr4"))
+		assert.Equal(t, "PETR4", CleanTicker("PETR4.SA"))
+		assert.Equal(t, "ABCD11", CleanTicker("abcd11.sa"))
+		assert.Equal(t, "AAPL", CleanTicker("aapl"))
+		assert.Equal(t, "BTC-USD", CleanTicker("btc-usd"))
+		assert.Equal(t, "IFIX", CleanTicker("ifix.sa"))
+	})
+
+	t.Run("ToYahooSymbol", func(t *testing.T) {
+		assert.Equal(t, "PETR4.SA", ToYahooSymbol("petr4"))
+		assert.Equal(t, "PETR4.SA", ToYahooSymbol("PETR4.SA"))
+		assert.Equal(t, "ABCD11.SA", ToYahooSymbol("abcd11"))
+		assert.Equal(t, "IFIX.SA", ToYahooSymbol("IFIX"))
+		assert.Equal(t, "IFIX.SA", ToYahooSymbol("ifix.sa"))
+		assert.Equal(t, "AAPL", ToYahooSymbol("aapl"))
+		assert.Equal(t, "BTC-USD", ToYahooSymbol("btc-usd"))
+		assert.Equal(t, "^BVSP", ToYahooSymbol("^BVSP"))
+		assert.Equal(t, "BRL=X", ToYahooSymbol("BRL=X"))
 	})
 
 	t.Run("CanonicalTickerKey", func(t *testing.T) {
@@ -68,21 +81,19 @@ func TestService_GetTickerHistory(t *testing.T) {
 		assert.NoError(t, rmock.ExpectationsWereMet())
 	})
 
-	t.Run("Cache miss with B3 fallback to .SA", func(t *testing.T) {
+	t.Run("Cache miss cleans .SA suffix and caches under canonical key", func(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
 		rmock.ExpectGet("history:v1:PETR4:3mo").RedisNil()
-		rmock.ExpectGet("history:v1:PETR4.SA:3mo").RedisNil()
 
 		expected := []HistoricalPrice{
 			{Timestamp: 1700000000, Date: time.Unix(1700000000, 0).UTC(), Close: 40.0},
 		}
-		mp.On("GetHistoricalPrices", mock.Anything, "PETR4", "3mo").Return(([]HistoricalPrice)(nil), errors.New("404")).Once()
-		mp.On("GetHistoricalPrices", mock.Anything, "PETR4.SA", "3mo").Return(expected, nil).Once()
+		mp.On("GetHistoricalPrices", mock.Anything, "PETR4", "3mo").Return(expected, nil).Once()
 
 		b, _ := json.Marshal(expected)
-		rmock.ExpectSet("history:v1:PETR4.SA:3mo", b, 15*time.Minute).SetVal("OK")
+		rmock.ExpectSet("history:v1:PETR4:3mo", b, 15*time.Minute).SetVal("OK")
 
-		res, err := s.GetTickerHistory(context.Background(), "PETR4", "3M")
+		res, err := s.GetTickerHistory(context.Background(), "PETR4.SA", "3M")
 		assert.NoError(t, err)
 		assert.Len(t, res, 1)
 		assert.InDelta(t, 40.0, res[0].Close, 1e-6)
@@ -145,7 +156,7 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
 
 		cachedFund := Fundamentals{
-			Ticker:        "PETR4.SA",
+			Ticker:        "PETR4",
 			EPS:           10.0,
 			BookValue:     20.0,
 			DividendYield: 12.0,
@@ -154,20 +165,20 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 			Sector:        "Energia Elétrica",
 		}
 		fb, _ := json.Marshal(cachedFund)
-		rmock.ExpectGet("fundamentals:v3:PETR4.SA").SetVal(string(fb))
+		rmock.ExpectGet("fundamentals:v3:PETR4").SetVal(string(fb))
 
 		cachedQuote := Quote{
-			Ticker:   "PETR4.SA",
+			Ticker:   "PETR4",
 			Price:    40.0,
 			Currency: "BRL",
 		}
 		qb, _ := json.Marshal(cachedQuote)
-		rmock.ExpectGet("quote:PETR4.SA").SetVal(string(qb))
+		rmock.ExpectGet("quote:PETR4").SetVal(string(qb))
 
-		dto, err := s.GetTickerFundamentals(context.Background(), "petr4")
+		dto, err := s.GetTickerFundamentals(context.Background(), "petr4.sa")
 		assert.NoError(t, err)
 		assert.NotNil(t, dto)
-		assert.Equal(t, "PETR4.SA", dto.Ticker)
+		assert.Equal(t, "PETR4", dto.Ticker)
 		assert.Equal(t, "BRL", dto.Currency)
 		assert.Equal(t, "Utilidades Públicas", dto.Sector)
 		assert.InDelta(t, 40.0, dto.CurrentPrice, 1e-6)
@@ -214,17 +225,16 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 }
 
 func TestHandler_TickerDetailEndpoints(t *testing.T) {
-	t.Run("GetQuote falls back to .SA for B3 ticker", func(t *testing.T) {
+	t.Run("GetQuote returns quote with cache status header", func(t *testing.T) {
 		h, s := setupHandlerTest()
-		s.On("GetQuoteWithCacheStatus", mock.Anything, "PETR4").Return((*Quote)(nil), false, errors.New("not found")).Once()
-		s.On("GetQuoteWithCacheStatus", mock.Anything, "PETR4.SA").Return(&Quote{Ticker: "PETR4.SA", Price: 38.0, Currency: "BRL"}, true, nil).Once()
+		s.On("GetQuoteWithCacheStatus", mock.Anything, "PETR4").Return(&Quote{Ticker: "PETR4", Price: 38.0, Currency: "BRL"}, true, nil).Once()
 
 		req := reqWithParams(httptest.NewRequest("GET", "/quotes/PETR4", nil), map[string]string{"ticker": "PETR4"})
 		rec := httptest.NewRecorder()
 		h.GetQuote(rec, req)
 
 		assert.Equal(t, http.StatusOK, rec.Code)
-		assert.Contains(t, rec.Body.String(), "PETR4.SA")
+		assert.Contains(t, rec.Body.String(), "PETR4")
 		assert.Equal(t, "HIT", rec.Header().Get("X-Cache"))
 	})
 
@@ -270,14 +280,14 @@ func TestHandler_TickerDetailEndpoints(t *testing.T) {
 		h.GetQuoteFundamentals(recBad, reqBad)
 		assert.Equal(t, http.StatusBadRequest, recBad.Code)
 
-		s.On("GetTickerFundamentals", mock.Anything, "PETR4").Return(&FundamentalsDTO{Ticker: "PETR4.SA", PE: 4.5, PVP: 1.1}, nil).Once()
+		s.On("GetTickerFundamentals", mock.Anything, "PETR4").Return(&FundamentalsDTO{Ticker: "PETR4", PE: 4.5, PVP: 1.1}, nil).Once()
 		s.On("GetTickerFundamentals", mock.Anything, "INVALID").Return((*FundamentalsDTO)(nil), errors.New("not found")).Once()
 
 		reqOk := reqWithParams(httptest.NewRequest("GET", "/quotes/PETR4/fundamentals", nil), map[string]string{"ticker": "PETR4"})
 		recOk := httptest.NewRecorder()
 		h.GetQuoteFundamentals(recOk, reqOk)
 		assert.Equal(t, http.StatusOK, recOk.Code)
-		assert.Contains(t, recOk.Body.String(), "PETR4.SA")
+		assert.Contains(t, recOk.Body.String(), "PETR4")
 
 		reqErr := reqWithParams(httptest.NewRequest("GET", "/quotes/INVALID/fundamentals", nil), map[string]string{"ticker": "INVALID"})
 		recErr := httptest.NewRecorder()

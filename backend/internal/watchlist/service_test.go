@@ -285,9 +285,9 @@ func TestService_AddAssetToWatchlist(t *testing.T) {
 	t.Run("New Default Asset - Success", func(t *testing.T) {
 		s, repo, _, mp := setupServiceTest()
 		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "PETR4.SA").Return("", errors.New("not found"))
-		mp.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{Name: "Petrobras", Currency: "BRL"}, nil)
-		repo.On("CreateAsset", mock.Anything, "PETR4.SA", "Petrobras", "STOCK_BR", "BRL").Return("a3", nil)
+		repo.On("GetAssetByTicker", mock.Anything, "PETR4").Return("", errors.New("not found"))
+		mp.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Name: "Petrobras", Currency: "BRL"}, nil)
+		repo.On("CreateAsset", mock.Anything, "PETR4", "Petrobras", "STOCK_BR", "BRL").Return("a3", nil)
 		repo.On("AddWatchlistItem", mock.Anything, "w1", "a3").Return(&Item{ID: "i3"}, nil)
 
 		item, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "PETR4.SA")

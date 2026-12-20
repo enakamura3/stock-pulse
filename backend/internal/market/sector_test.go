@@ -218,30 +218,30 @@ func TestService_ResolveAssetSector(t *testing.T) {
 	t.Run("FII uses Investidor10 scraper and FIAGRO falls back", func(t *testing.T) {
 		s, _, _, rmock := setupServiceTest()
 		ms := new(mockFIIScraper)
-		ms.On("FetchFIISector", mock.Anything, "ABCD11.SA").Return("FII Papel — Recebíveis", nil).Once()
-		ms.On("FetchFIISector", mock.Anything, "AGRO11.SA").Return("", errors.New("not found")).Once()
-		ms.On("FetchFIISector", mock.Anything, "NONE11.SA").Return("", nil).Once()
+		ms.On("FetchFIISector", mock.Anything, "ABCD11").Return("FII Papel — Recebíveis", nil).Once()
+		ms.On("FetchFIISector", mock.Anything, "AGRO11").Return("", errors.New("not found")).Once()
+		ms.On("FetchFIISector", mock.Anything, "NONE11").Return("", nil).Once()
 		s.scraper = ms
 
-		rmock.ExpectGet("sector:miss:v1:ABCD11.SA").RedisNil()
+		rmock.ExpectGet("sector:miss:v1:ABCD11").RedisNil()
 		sec, err := s.ResolveAssetSector(context.Background(), "ABCD11.SA", "FII")
 		assert.NoError(t, err)
 		assert.Equal(t, "FII Papel — Recebíveis", sec)
 
-		rmock.ExpectGet("sector:miss:v1:AGRO11.SA").RedisNil()
-		sec, err = s.ResolveAssetSector(context.Background(), "AGRO11.SA", "FIAGRO")
+		rmock.ExpectGet("sector:miss:v1:AGRO11").RedisNil()
+		sec, err = s.ResolveAssetSector(context.Background(), "AGRO11", "FIAGRO")
 		assert.NoError(t, err)
 		assert.Equal(t, "Fiagro", sec)
 
-		rmock.ExpectGet("sector:miss:v1:NONE11.SA").RedisNil()
-		rmock.ExpectSet("sector:miss:v1:NONE11.SA", "1", sectorMissCacheTTL).SetVal("OK")
-		sec, err = s.ResolveAssetSector(context.Background(), "NONE11.SA", "FII")
+		rmock.ExpectGet("sector:miss:v1:NONE11").RedisNil()
+		rmock.ExpectSet("sector:miss:v1:NONE11", "1", sectorMissCacheTTL).SetVal("OK")
+		sec, err = s.ResolveAssetSector(context.Background(), "NONE11", "FII")
 		assert.NoError(t, err)
 		assert.Equal(t, "", sec)
 
 		// Cache hit de ausência evita nova consulta externa
-		rmock.ExpectGet("sector:miss:v1:NONE11.SA").SetVal("1")
-		sec, err = s.ResolveAssetSector(context.Background(), "NONE11.SA", "FII")
+		rmock.ExpectGet("sector:miss:v1:NONE11").SetVal("1")
+		sec, err = s.ResolveAssetSector(context.Background(), "NONE11", "FII")
 		assert.NoError(t, err)
 		assert.Equal(t, "", sec)
 		ms.AssertExpectations(t)
@@ -250,10 +250,10 @@ func TestService_ResolveAssetSector(t *testing.T) {
 
 	t.Run("Stock/BDR resolves via Yahoo Finance search first", func(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
-		rmock.ExpectGet("sector:miss:v1:AAPL34.SA").RedisNil()
-		mp.On("SearchAssets", mock.Anything, "AAPL34.SA").Return([]SearchResult{
-			{Ticker: "OTHER.SA", Sector: "Energy"},
-			{Ticker: "AAPL34.SA", Sector: "Technology"},
+		rmock.ExpectGet("sector:miss:v1:AAPL34").RedisNil()
+		mp.On("SearchAssets", mock.Anything, "AAPL34").Return([]SearchResult{
+			{Ticker: "OTHER", Sector: "Energy"},
+			{Ticker: "AAPL34", Sector: "Technology"},
 		}, nil).Once()
 
 		sec, err := s.ResolveAssetSector(context.Background(), "AAPL34", "BDR")
@@ -265,13 +265,13 @@ func TestService_ResolveAssetSector(t *testing.T) {
 
 	t.Run("Stock falls back to fundamentals scraper when Yahoo misses", func(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
-		rmock.ExpectGet("sector:miss:v1:PETR4.SA").RedisNil()
-		mp.On("SearchAssets", mock.Anything, "PETR4.SA").Return([]SearchResult{}, nil).Once()
-		cached := Fundamentals{Ticker: "PETR4.SA", Sector: "Petróleo, Gás e Biocombustíveis"}
+		rmock.ExpectGet("sector:miss:v1:PETR4").RedisNil()
+		mp.On("SearchAssets", mock.Anything, "PETR4").Return([]SearchResult{}, nil).Once()
+		cached := Fundamentals{Ticker: "PETR4", Sector: "Petróleo, Gás e Biocombustíveis"}
 		b, _ := json.Marshal(cached)
-		rmock.ExpectGet("fundamentals:v3:PETR4.SA").SetVal(string(b))
+		rmock.ExpectGet("fundamentals:v3:PETR4").SetVal(string(b))
 
-		sec, err := s.ResolveAssetSector(context.Background(), "PETR4.SA", "STOCK_BR")
+		sec, err := s.ResolveAssetSector(context.Background(), "PETR4", "STOCK_BR")
 		assert.NoError(t, err)
 		assert.Equal(t, "Petróleo e Gás", sec)
 		assert.NoError(t, rmock.ExpectationsWereMet())
@@ -280,26 +280,26 @@ func TestService_ResolveAssetSector(t *testing.T) {
 	t.Run("Returns error when Yahoo and fundamentals both fail and falls back to Investidor10 for BDR", func(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
 		ms := new(mockFIIScraper)
-		ms.On("GetFundamentals", mock.Anything, "FAIL.SA").Return((*Fundamentals)(nil), errors.New("scrape fail")).Once()
-		ms.On("FetchEquitySector", mock.Anything, "FAIL.SA", "STOCK_BR").Return("", errors.New("i10 fail")).Once()
+		ms.On("GetFundamentals", mock.Anything, "FAIL").Return((*Fundamentals)(nil), errors.New("scrape fail")).Once()
+		ms.On("FetchEquitySector", mock.Anything, "FAIL", "STOCK_BR").Return("", errors.New("i10 fail")).Once()
 		s.scraper = ms
-		rmock.ExpectGet("sector:miss:v1:FAIL.SA").RedisNil()
-		mp.On("SearchAssets", mock.Anything, "FAIL.SA").Return(([]SearchResult)(nil), errors.New("yahoo fail")).Once()
-		rmock.ExpectGet("fundamentals:v3:FAIL.SA").SetErr(errors.New("miss"))
-		rmock.ExpectSet("sector:miss:v1:FAIL.SA", "1", sectorMissCacheTTL).SetVal("OK")
+		rmock.ExpectGet("sector:miss:v1:FAIL").RedisNil()
+		mp.On("SearchAssets", mock.Anything, "FAIL").Return(([]SearchResult)(nil), errors.New("yahoo fail")).Once()
+		rmock.ExpectGet("fundamentals:v3:FAIL").SetErr(errors.New("miss"))
+		rmock.ExpectSet("sector:miss:v1:FAIL", "1", sectorMissCacheTTL).SetVal("OK")
 
-		sec, err := s.ResolveAssetSector(context.Background(), "FAIL.SA", "STOCK_BR")
+		sec, err := s.ResolveAssetSector(context.Background(), "FAIL", "STOCK_BR")
 		assert.Error(t, err)
 		assert.Equal(t, "", sec)
 
 		// RefreshAssetSector bypasses miss cache, uses Investidor10 fallback for BDR and deletes miss key
-		ms.On("FetchEquitySector", mock.Anything, "ABCD34.SA", "BDR").Return("Tecnologia", nil).Once()
-		mp.On("SearchAssets", mock.Anything, "ABCD34.SA").Return([]SearchResult{}, nil).Once()
-		emptyFund, _ := json.Marshal(Fundamentals{Ticker: "ABCD34.SA", Sector: ""})
-		rmock.ExpectGet("fundamentals:v3:ABCD34.SA").SetVal(string(emptyFund))
-		rmock.ExpectDel("sector:miss:v1:ABCD34.SA").SetVal(1)
+		ms.On("FetchEquitySector", mock.Anything, "ABCD34", "BDR").Return("Tecnologia", nil).Once()
+		mp.On("SearchAssets", mock.Anything, "ABCD34").Return([]SearchResult{}, nil).Once()
+		emptyFund, _ := json.Marshal(Fundamentals{Ticker: "ABCD34", Sector: ""})
+		rmock.ExpectGet("fundamentals:v3:ABCD34").SetVal(string(emptyFund))
+		rmock.ExpectDel("sector:miss:v1:ABCD34").SetVal(1)
 
-		sec, err = s.RefreshAssetSector(context.Background(), "ABCD34.SA", "ABCD BDR", "BDR")
+		sec, err = s.RefreshAssetSector(context.Background(), "ABCD34", "ABCD BDR", "BDR")
 		assert.NoError(t, err)
 		assert.Equal(t, "Tecnologia", sec)
 		assert.NoError(t, rmock.ExpectationsWereMet())

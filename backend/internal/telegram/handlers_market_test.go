@@ -17,8 +17,8 @@ func TestHandlers_Market(t *testing.T) {
 	t.Run("HandleQuote - with args success and all fields formatted", func(t *testing.T) {
 		mCtx := new(MockTelebotContext)
 		mCtx.On("Args").Return([]string{"vale3.sa"}).Once()
-		mSvc.On("GetQuote", mock.Anything, "VALE3.SA").Return(&market.Quote{
-			Ticker:        "VALE3.SA",
+		mSvc.On("GetQuote", mock.Anything, "VALE3").Return(&market.Quote{
+			Ticker:        "VALE3",
 			Name:          "Vale S.A.",
 			Price:         62.50,
 			Change:        1.25,

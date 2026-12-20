@@ -374,15 +374,14 @@ func TestPhase2_SmartWatchlistToggle(t *testing.T) {
 		})).Return(nil).Once()
 		assert.NoError(t, h.handleQuickWatchlistToggle(mCtxRmErr, "q", "PETR4"))
 
-		// 6. Add success with B3 .SA fallback via DynamicCallback (btn_wl_tog_q_PETR4) -> re-renders Quote with Remover Favorito
+		// 6. Add success via DynamicCallback (btn_wl_tog_q_PETR4) -> re-renders Quote with Remover Favorito
 		mCtxAddOk := new(MockTelebotContext)
 		mCtxAddOk.On("Chat").Return(&telebot.Chat{ID: 123})
 		mCtxAddOk.On("Callback").Return(&telebot.Callback{Data: "\fbtn_wl_tog_q_PETR4"})
 		// First check (toggle): not in watchlist
 		wlSvc.On("GetWatchlists", mock.Anything, "00000000-0000-0000-0000-000000000000").Return([]watchlist.Watchlist{{ID: "wl-1"}}, nil).Once()
 		wlSvc.On("GetWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000").Return(&watchlist.Watchlist{ID: "wl-1"}, nil).Once()
-		wlSvc.On("AddAssetToWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000", "PETR4").Return(nil, errors.New("try sa")).Once()
-		wlSvc.On("AddAssetToWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000", "PETR4.SA").Return(&watchlist.Item{Ticker: "PETR4.SA"}, nil).Once()
+		wlSvc.On("AddAssetToWatchlist", mock.Anything, "wl-1", "00000000-0000-0000-0000-000000000000", "PETR4").Return(&watchlist.Item{Ticker: "PETR4"}, nil).Once()
 		mCtxAddOk.On("Respond", mock.MatchedBy(func(resps []*telebot.CallbackResponse) bool {
 			return len(resps) > 0 && strings.Contains(resps[0].Text, "Adicionado aos Favoritos")
 		})).Return(nil).Once()

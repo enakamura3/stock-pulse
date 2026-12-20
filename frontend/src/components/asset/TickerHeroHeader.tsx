@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import AssetSearch from '@/components/dashboard/AssetSearch';
 import { Quote, SearchResult, Watchlist } from '@/components/dashboard/types';
-import { formatMoney, formatPercentage, getAssetCategory } from '@/components/portfolio/helpers';
+import { formatMoney, formatPercentage, getAssetCategory, isB3TickerLocal } from '@/components/portfolio/helpers';
 import { apiFetch } from '@/lib/api';
 
 interface TickerHeroHeaderProps {
@@ -77,7 +77,7 @@ export default function TickerHeroHeader({
   }, [searchQuery]);
 
   const displayTicker = quote?.ticker || tickerParam;
-  const currency = quote?.currency || (displayTicker.endsWith('.SA') ? 'BRL' : 'USD');
+  const currency = quote?.currency || (isB3TickerLocal(displayTicker) ? 'BRL' : 'USD');
   const categoryLabel = assetType ? getAssetCategory(assetType) : null;
   const flashDir = quote ? priceFlashing[quote.ticker] : undefined;
   const isPositive = quote ? quote.change >= -1e-6 : true;

@@ -577,7 +577,7 @@ func getMacroCategoryKey(assetType, ticker string) string {
 	if strings.Contains(typeUpper, "STOCK") {
 		return "STOCK"
 	}
-	if strings.HasSuffix(tUpper, "11.SA") || strings.HasSuffix(tUpper, "11") {
+	if strings.HasSuffix(cleanTickerForDisplay(tUpper), "11") {
 		return "FII"
 	}
 	return "STOCK"

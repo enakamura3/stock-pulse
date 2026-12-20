@@ -130,8 +130,8 @@ func TestService_GetFundamentals(t *testing.T) {
 	t.Run("Cache Miss Scrape Fundamentus and Bazin", func(t *testing.T) {
 		s, mp, _, rmock := setupServiceTest()
 		mockScraper := new(MockFundamentalsScraper)
-		mockScraper.On("GetFundamentals", mock.Anything, "PETR4.SA").Return(&Fundamentals{
-			Ticker:        "PETR4.SA",
+		mockScraper.On("GetFundamentals", mock.Anything, "PETR4").Return(&Fundamentals{
+			Ticker:        "PETR4",
 			DividendYield: 10.0,
 			EPS:           5.0,
 			BookValue:     30.0,
@@ -139,16 +139,16 @@ func TestService_GetFundamentals(t *testing.T) {
 		}, nil)
 		s.scraper = mockScraper
 
-		rmock.ExpectGet("fundamentals:v3:PETR4.SA").RedisNil()
+		rmock.ExpectGet("fundamentals:v3:PETR4").RedisNil()
 
-		rmock.ExpectGet("quote:PETR4.SA").RedisNil()
-		expectedQuote := &Quote{Ticker: "PETR4.SA", Price: 35.0}
-		mp.On("GetQuote", mock.Anything, "PETR4.SA").Return(expectedQuote, nil)
+		rmock.ExpectGet("quote:PETR4").RedisNil()
+		expectedQuote := &Quote{Ticker: "PETR4", Price: 35.0}
+		mp.On("GetQuote", mock.Anything, "PETR4").Return(expectedQuote, nil)
 		qb, _ := json.Marshal(expectedQuote)
-		rmock.ExpectSet("quote:PETR4.SA", qb, 60*time.Second).SetVal("OK")
+		rmock.ExpectSet("quote:PETR4", qb, 60*time.Second).SetVal("OK")
 
 		expectedFund := &Fundamentals{
-			Ticker:        "PETR4.SA",
+			Ticker:        "PETR4",
 			DividendYield: 10.0,
 			EPS:           5.0,
 			BookValue:     30.0,
@@ -156,7 +156,7 @@ func TestService_GetFundamentals(t *testing.T) {
 			BazinValue:    (35.0 * (10.0 / 100.0)) / 0.06,
 		}
 		fb, _ := json.Marshal(expectedFund)
-		rmock.ExpectSet("fundamentals:v3:PETR4.SA", fb, 12*time.Hour).SetVal("OK")
+		rmock.ExpectSet("fundamentals:v3:PETR4", fb, 12*time.Hour).SetVal("OK")
 
 		res, err := s.GetFundamentals(context.Background(), "PETR4.SA")
 		assert.NoError(t, err)

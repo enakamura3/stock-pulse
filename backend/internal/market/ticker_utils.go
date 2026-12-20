@@ -2,13 +2,16 @@ package market
 
 import "strings"
 
+// CleanTicker normaliza um ticker para o formato canônico interno (maiúsculo, sem espaços e sem sufixo .SA).
+func CleanTicker(ticker string) string {
+	t := strings.ToUpper(strings.TrimSpace(ticker))
+	return strings.TrimSuffix(t, ".SA")
+}
+
 // IsB3Ticker verifica se uma string possui o formato característico de ticker da B3.
 // Exemplos aceitos: PETR4, VALE3, HGLG11, ABCD11, AAPL34, PETR4F, PETR4.SA.
 func IsB3Ticker(ticker string) bool {
-	t := strings.ToUpper(strings.TrimSpace(ticker))
-	if strings.HasSuffix(t, ".SA") {
-		t = strings.TrimSuffix(t, ".SA")
-	}
+	t := CleanTicker(ticker)
 	// Padrão B3: 4 letras seguidas de 1 ou 2 dígitos (opcionalmente com F no fracionário)
 	if len(t) < 5 || len(t) > 7 {
 		return false
@@ -33,10 +36,14 @@ func IsB3Ticker(ticker string) bool {
 	return true
 }
 
-// NormalizeB3Ticker retorna o ticker com o sufixo .SA quando segue o padrão B3 e ainda não possui sufixo de bolsa.
-func NormalizeB3Ticker(ticker string) string {
-	t := strings.ToUpper(strings.TrimSpace(ticker))
-	if IsB3Ticker(t) && !strings.HasSuffix(t, ".SA") && !strings.Contains(t, ".") {
+// ToYahooSymbol converte o ticker canônico interno para o símbolo esperado pelo Yahoo Finance
+// (adicionando .SA para ativos B3 e para o índice IFIX).
+func ToYahooSymbol(ticker string) string {
+	t := CleanTicker(ticker)
+	if t == "IFIX" {
+		return "IFIX.SA"
+	}
+	if IsB3Ticker(t) && !strings.Contains(t, ".") {
 		return t + ".SA"
 	}
 	return t
@@ -44,5 +51,5 @@ func NormalizeB3Ticker(ticker string) string {
 
 // CanonicalTickerKey retorna a chave canônica de comparação entre tickers (equivalendo PETR4 e PETR4.SA).
 func CanonicalTickerKey(ticker string) string {
-	return NormalizeB3Ticker(ticker)
+	return CleanTicker(ticker)
 }

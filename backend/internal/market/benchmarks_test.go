@@ -84,8 +84,8 @@ func TestService_GetBenchmarks(t *testing.T) {
 			ChangePercent: -0.37,
 			PreviousClose: 5.47,
 		}, nil)
-		mockProv.On("GetQuote", mock.Anything, "IFIX.SA").Return(&Quote{
-			Ticker:        "IFIX.SA",
+		mockProv.On("GetQuote", mock.Anything, "IFIX").Return(&Quote{
+			Ticker:        "IFIX",
 			Name:          "IFIX",
 			Price:         3350.0,
 			Change:        5.0,
@@ -156,8 +156,8 @@ func TestService_GetBenchmarks(t *testing.T) {
 			ChangePercent: 0.45,
 		}, nil)
 		mockProv.On("GetQuote", mock.Anything, "BRL=X").Return(nil, errors.New("rate limit"))
-		mockProv.On("GetQuote", mock.Anything, "IFIX.SA").Return(&Quote{
-			Ticker:        "IFIX.SA",
+		mockProv.On("GetQuote", mock.Anything, "IFIX").Return(&Quote{
+			Ticker:        "IFIX",
 			Name:          "IFIX",
 			Price:         3350.0,
 			Change:        5.0,

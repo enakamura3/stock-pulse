@@ -164,9 +164,9 @@ func TestService_SearchAssets(t *testing.T) {
 func TestService_InvalidateQuoteCache(t *testing.T) {
 	t.Run("Specific Tickers Success", func(t *testing.T) {
 		s, _, _, rmock := setupServiceTest()
-		rmock.ExpectDel("quote:PETR4.SA", "quote:VALE3.SA", "benchmarks:summary:v1").SetVal(2)
+		rmock.ExpectDel("quote:PETR4", "quote:VALE3", "benchmarks:summary:v1").SetVal(2)
 
-		removed, err := s.InvalidateQuoteCache(context.Background(), []string{"PETR4.SA", "VALE3.SA"})
+		removed, err := s.InvalidateQuoteCache(context.Background(), []string{"PETR4.SA", "VALE3"})
 		assert.NoError(t, err)
 		assert.Equal(t, int64(2), removed)
 		assert.NoError(t, rmock.ExpectationsWereMet())
@@ -174,7 +174,7 @@ func TestService_InvalidateQuoteCache(t *testing.T) {
 
 	t.Run("Specific Tickers Redis Error", func(t *testing.T) {
 		s, _, _, rmock := setupServiceTest()
-		rmock.ExpectDel("quote:PETR4.SA", "benchmarks:summary:v1").SetErr(errors.New("redis failure"))
+		rmock.ExpectDel("quote:PETR4", "benchmarks:summary:v1").SetErr(errors.New("redis failure"))
 
 		removed, err := s.InvalidateQuoteCache(context.Background(), []string{"PETR4.SA"})
 		assert.Error(t, err)

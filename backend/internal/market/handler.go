@@ -42,16 +42,6 @@ func (h *Handler) GetQuote(w http.ResponseWriter, r *http.Request) {
 
 	quote, hit, err := h.service.GetQuoteWithCacheStatus(r.Context(), ticker)
 	if err != nil {
-		normalized := NormalizeB3Ticker(ticker)
-		if normalized != strings.ToUpper(strings.TrimSpace(ticker)) {
-			if quoteSA, hitSA, errSA := h.service.GetQuoteWithCacheStatus(r.Context(), normalized); errSA == nil && quoteSA != nil {
-				quote = quoteSA
-				hit = hitSA
-				err = nil
-			}
-		}
-	}
-	if err != nil {
 		httputils.RespondWithError(w, http.StatusNotFound, err.Error())
 		return
 	}
