@@ -1016,7 +1016,7 @@ describe('SettingsPage', () => {
         return Promise.resolve({
           ok: true,
           json: async () => [
-            { id: 'a1', ticker: 'TAEE11.SA', name: 'Transmissora Aliança', asset_type: 'FII', currency: 'BRL' },
+            { id: 'a1', ticker: 'TAEE11.SA', name: 'Transmissora Aliança', asset_type: 'FII', sector: 'Setor Legado', currency: 'BRL' },
             { id: 'a2', ticker: 'PETR4.SA', name: 'Petrobras PN', asset_type: 'STOCK_BR', currency: 'BRL' },
           ],
         });
@@ -1114,9 +1114,10 @@ describe('SettingsPage', () => {
     });
     expect(screen.getByText('Erro de rede ao atualizar o ativo "TAEE11.SA".')).toBeInTheDocument();
 
-    // Update sector: success, clear to empty, server error, JSON fallback error, network error
-    const sectorInput = screen.getByLabelText('Setor TAEE11.SA') as HTMLInputElement;
-    const saveSectorBtn = screen.getByLabelText('Salvar setor TAEE11.SA');
+    // Update sector via dropdown: legacy preserved, valid selection, clear to empty, errors
+    const sectorSelect = screen.getByLabelText('Setor TAEE11.SA') as HTMLSelectElement;
+    expect(sectorSelect.value).toBe('Setor Legado');
+    expect(screen.getByText('Setor Legado (legado)')).toBeInTheDocument();
 
     (apiFetch as any).mockImplementation((url: string, opts?: any) => {
       if (url === '/admin/assets/a1' && opts?.method === 'PATCH') {
@@ -1128,15 +1129,13 @@ describe('SettingsPage', () => {
       return Promise.resolve({ ok: true, json: async () => [] });
     });
 
-    fireEvent.change(sectorInput, { target: { value: '  Utilidades Públicas  ' } });
     await act(async () => {
-      fireEvent.click(saveSectorBtn);
+      fireEvent.change(sectorSelect, { target: { value: 'Utilidades Públicas' } });
     });
     expect(screen.getByText('Setor de "TAEE11.SA" atualizado para "Utilidades Públicas"!')).toBeInTheDocument();
 
-    fireEvent.change(sectorInput, { target: { value: '   ' } });
     await act(async () => {
-      fireEvent.click(saveSectorBtn);
+      fireEvent.change(sectorSelect, { target: { value: '' } });
     });
     expect(screen.getByText('Setor de "TAEE11.SA" atualizado para "Não classificado"!')).toBeInTheDocument();
 
@@ -1147,7 +1146,7 @@ describe('SettingsPage', () => {
       return Promise.resolve({ ok: true, json: async () => [] });
     });
     await act(async () => {
-      fireEvent.click(saveSectorBtn);
+      fireEvent.change(sectorSelect, { target: { value: 'Financeiro' } });
     });
     expect(screen.getByText('Setor inválido')).toBeInTheDocument();
 
@@ -1158,7 +1157,7 @@ describe('SettingsPage', () => {
       return Promise.resolve({ ok: true, json: async () => [] });
     });
     await act(async () => {
-      fireEvent.click(saveSectorBtn);
+      fireEvent.change(sectorSelect, { target: { value: 'Tecnologia' } });
     });
     expect(screen.getByText('Não foi possível atualizar o setor de "TAEE11.SA".')).toBeInTheDocument();
 
@@ -1169,7 +1168,7 @@ describe('SettingsPage', () => {
       return Promise.resolve({ ok: true, json: async () => [] });
     });
     await act(async () => {
-      fireEvent.click(saveSectorBtn);
+      fireEvent.change(sectorSelect, { target: { value: 'Saúde' } });
     });
     expect(screen.getByText('Erro de rede ao atualizar o setor de "TAEE11.SA".')).toBeInTheDocument();
 

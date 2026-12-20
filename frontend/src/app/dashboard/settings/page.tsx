@@ -5,7 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import AppSidebar from '@/components/AppSidebar';
 import { apiFetch } from '@/lib/api';
 import { SettingsIcon } from '@/components/ui/icons';
-import { ASSET_TYPE_OPTIONS } from '@/components/portfolio/helpers';
+import { ASSET_TYPE_OPTIONS, ASSET_SECTOR_GROUPS, CANONICAL_SECTOR_SET } from '@/components/portfolio/helpers';
 
 interface TelegramStatus {
   linked: boolean;
@@ -77,7 +77,6 @@ export default function SettingsPage() {
   const [assetsSuccess, setAssetsSuccess] = useState<string | null>(null);
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [assetSearchFilter, setAssetSearchFilter] = useState('');
-  const [sectorDrafts, setSectorDrafts] = useState<Record<string, string>>({});
 
   // Estados de Gerenciamento de Usuários (Admin)
   const [adminUsers, setAdminUsers] = useState<AdminUserInfo[]>([]);
@@ -1040,37 +1039,32 @@ export default function SettingsPage() {
                               </select>
                             </td>
                             <td style={{ padding: '0.75rem 0.5rem' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                <input
-                                  aria-label={`Setor ${asset.ticker}`}
-                                  type="text"
-                                  className="form-input font-mono"
-                                  placeholder="Ex.: Financeiro"
-                                  maxLength={120}
-                                  value={sectorDrafts[asset.id] ?? asset.sector ?? ''}
-                                  disabled={savingAssetId === asset.id}
-                                  onChange={(e) =>
-                                    setSectorDrafts((prev) => ({ ...prev, [asset.id]: e.target.value }))
-                                  }
-                                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.5rem', minWidth: '170px' }}
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={`Salvar setor ${asset.ticker}`}
-                                  className="btn btn-secondary btn-sm font-mono"
-                                  disabled={savingAssetId === asset.id}
-                                  onClick={() =>
-                                    handleUpdateAssetSector(
-                                      asset.id,
-                                      asset.ticker,
-                                      sectorDrafts[asset.id] ?? asset.sector ?? ''
-                                    )
-                                  }
-                                  style={{ padding: '0.35rem 0.55rem', fontSize: '0.72rem' }}
-                                >
-                                  Salvar
-                                </button>
-                              </div>
+                              <select
+                                aria-label={`Setor ${asset.ticker}`}
+                                className="form-input font-mono"
+                                value={asset.sector ?? ''}
+                                disabled={savingAssetId === asset.id}
+                                onChange={(e) => handleUpdateAssetSector(asset.id, asset.ticker, e.target.value)}
+                                style={{ fontSize: '0.78rem', padding: '0.35rem 0.6rem', minWidth: '210px' }}
+                              >
+                                <option value="" style={{ background: '#1c1f24' }}>
+                                  Não classificado
+                                </option>
+                                {asset.sector && !CANONICAL_SECTOR_SET.has(asset.sector) && (
+                                  <option value={asset.sector} disabled style={{ background: '#1c1f24' }}>
+                                    {asset.sector} (legado)
+                                  </option>
+                                )}
+                                {ASSET_SECTOR_GROUPS.map((group) => (
+                                  <optgroup key={group.label} label={group.label} style={{ background: '#1c1f24' }}>
+                                    {group.options.map((opt) => (
+                                      <option key={opt} value={opt} style={{ background: '#1c1f24' }}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                ))}
+                              </select>
                             </td>
                           </tr>
                         ))}

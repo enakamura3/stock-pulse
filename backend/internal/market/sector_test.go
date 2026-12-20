@@ -33,6 +33,17 @@ func TestNormalizeSector(t *testing.T) {
 	assert.Equal(t, "Setor Customizado", NormalizeSector("  Setor Customizado  "))
 }
 
+func TestIsValidSector(t *testing.T) {
+	assert.True(t, IsValidSector(""))
+	assert.True(t, IsValidSector("Financeiro"))
+	assert.True(t, IsValidSector("FII Tijolo — Logística"))
+	assert.True(t, IsValidSector("FII Híbrido"))
+	assert.True(t, IsValidSector("FI-Infra"))
+	assert.True(t, IsValidSector("ETF — Índice Amplo"))
+	assert.False(t, IsValidSector("Setor Inventado"))
+	assert.False(t, IsValidSector("financeiro"))
+}
+
 func TestNormalizeFIISector(t *testing.T) {
 	assert.Equal(t, "FII Tijolo — Logística", NormalizeFIISector("Fundo de Tijolo", "Logístico / Indústria / Galpões"))
 	assert.Equal(t, "FII Tijolo — Shoppings", NormalizeFIISector("Fundo de Tijolo", "Shoppings / Varejo"))
@@ -40,6 +51,8 @@ func TestNormalizeFIISector(t *testing.T) {
 	assert.Equal(t, "FII Papel — Recebíveis", NormalizeFIISector("Fundo de Papel", "Títulos e Valores Mobiliários"))
 	assert.Equal(t, "FII Papel — Híbrido", NormalizeFIISector("Fundo de Papel", "Híbrido"))
 	assert.Equal(t, "FII de Fundos", NormalizeFIISector("Fundo de Fundos", "Títulos e Valores Mobiliários"))
+	assert.Equal(t, "FII Desenvolvimento", NormalizeFIISector("Fundo de Desenvolvimento", "Residencial"))
+	assert.Equal(t, "FII Híbrido", NormalizeFIISector("Fundo Misto", "Híbrido"))
 	assert.Equal(t, "FII Híbrido — Educacional", NormalizeFIISector("Fundo Híbrido", "Educacional"))
 	assert.Equal(t, "FII", NormalizeFIISector("Outro", ""))
 }
@@ -47,6 +60,9 @@ func TestNormalizeFIISector(t *testing.T) {
 func TestExtractInvestidor10FIISector(t *testing.T) {
 	html := `O ABCD11 é um fundo imobiliário do tipo Fundo de Papel e do segmento Títulos e Valores Mobiliários.`
 	assert.Equal(t, "FII Papel — Recebíveis", ExtractInvestidor10FIISector(html))
+	assert.Equal(t, "FII Híbrido", ExtractInvestidor10FIISector(`tipo Fundo Misto e do segmento Híbrido.`))
+	assert.Equal(t, "FI-Infra", ExtractInvestidor10FIISector(`Fundo Incentivado FIC FI-Infra - FII.`))
+	assert.Equal(t, "Fiagro", ExtractInvestidor10FIISector(`Fdo Inv Nas Cad Prod Agro - FII.`))
 	assert.Equal(t, "", ExtractInvestidor10FIISector("<html>sem match</html>"))
 }
 
