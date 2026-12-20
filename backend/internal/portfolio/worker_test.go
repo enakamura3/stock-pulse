@@ -125,7 +125,8 @@ func TestDailyWorker_Run(t *testing.T) {
 
 		mp.On("GetQuote", mock.Anything, "USDBRL=X").Return(&market.Quote{Price: 5.5}, nil)
 		mp.On("GetQuote", mock.Anything, "ABCD11.SA").Return(&market.Quote{Price: 100.0, Name: "ABCD FII Logística"}, nil)
-		mp.On("GetQuote", mock.Anything, "WXYZ11.SA").Return(&market.Quote{Price: 90.0}, nil)
+		// Short abbreviated quote.Name must not overwrite a longer descriptive asset.Name
+		mp.On("GetQuote", mock.Anything, "WXYZ11.SA").Return(&market.Quote{Price: 90.0, Name: "WXYZ"}, nil)
 		mp.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Price: 180.0}, nil)
 		mp.On("GetQuote", mock.Anything, "MSFT").Return(&market.Quote{Price: 400.0}, nil)
 

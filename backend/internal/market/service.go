@@ -475,6 +475,9 @@ func (s *Service) resolveAssetSector(ctx context.Context, ticker, name, assetTyp
 	case "CRYPTO":
 		return "Cripto", nil
 	case "ETF_BR", "ETF_US":
+		if strings.TrimSpace(name) == "" {
+			return "", nil
+		}
 		return ClassifyETFSector(name), nil
 	}
 

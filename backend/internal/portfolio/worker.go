@@ -46,8 +46,8 @@ func (w *DailyWorker) syncAssetClassification(ctx context.Context, asset AssetMe
 	}
 
 	effectiveName := strings.TrimSpace(asset.Name)
-	if strings.TrimSpace(quoteName) != "" {
-		effectiveName = strings.TrimSpace(quoteName)
+	if qn := strings.TrimSpace(quoteName); qn != "" && (effectiveName == "" || len(qn) > len(effectiveName)) {
+		effectiveName = qn
 	}
 
 	effectiveType := upperType

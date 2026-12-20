@@ -206,6 +206,10 @@ func TestService_ResolveAssetSector(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "Cripto", sec)
 
+		sec, err = s.ResolveAssetSector(context.Background(), "ABCD11.SA", "ETF_BR")
+		assert.NoError(t, err)
+		assert.Equal(t, "", sec)
+
 		sec, err = s.RefreshAssetSector(context.Background(), "ABCD11.SA", "iShares S&P 500", "ETF_BR")
 		assert.NoError(t, err)
 		assert.Equal(t, "ETF — Internacional", sec)
