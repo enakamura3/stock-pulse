@@ -37,15 +37,15 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 ## 🚀 Funcionalidades Core (Core Features)
 
 - **Streaming de Dados em Tempo Real:** Conexões via WebSockets (`internal/websocket`) garantem atualizações instantâneas dos preços dos ativos no painel do usuário sem a necessidade de recarregar a página.
-- **Gestão de Carteiras Modular:** Acompanhe rentabilidade, histórico de transações e preço médio de ativos nacionais (B3) e internacionais em múltiplas carteiras, com suporte à definição de carteira padrão (`is_default`). A interface é organizada em **7 abas especializadas** com atalhos de teclado (`[1-7]`): **Ativos** (Renda Variável), **Renda Fixa**, **Tesouro Direto**, **Operações**, **Proventos**, **Análise** e **Diário de Bordo**. Suporta edição nativa de transações, taxas operacionais (`fee`), desdobramentos (`SPLIT`), grupamentos (`REVERSE_SPLIT`), bonificações (`BONUS`), conversões societárias atômicas (`CONVERSION_OUT` / `CONVERSION_IN` via `UnitOfWork`), importação em lote via CSV e exportação completa em `.zip`.
+- **Gestão de Carteiras Modular:** Acompanhe rentabilidade, histórico de transações e preço médio de ativos nacionais (B3) e internacionais em múltiplas carteiras, com suporte à definição de carteira padrão (`is_default`) e página dedicada de detalhe do ativo (`/dashboard/assets/[ticker]`). A interface é organizada em **7 abas especializadas** com atalhos de teclado (`[1-7]`): **Ativos** (Renda Variável), **Renda Fixa**, **Tesouro Direto**, **Operações**, **Proventos**, **Análise** (dividida nas sub-abas exclusivas *Patrimônio & Projeções*, *Alocação, Risco & Macro* e *Renda, Valuation & Impostos*, cobrindo projeções/backtest 5a/10a, origem do patrimônio/XIRR, estresse macro, correlação real, ciclo 52 semanas/prêmio de risco, radar de preço-teto, payback/YoC e exposição setorial) e **Diário de Bordo**. Suporta edição nativa de transações, taxas operacionais (`fee`), desdobramentos (`SPLIT`), grupamentos (`REVERSE_SPLIT`), bonificações (`BONUS`), conversões societárias atômicas (`CONVERSION_OUT` / `CONVERSION_IN` via `UnitOfWork`), importação em lote via CSV e exportação completa em `.zip`.
 - **Mecanismo de Renda Fixa & Tesouro Direto:** Módulo isolado (`internal/fixedincome`) para acompanhamento de renda fixa (CDBs, LCI, LCA, Tesouro Direto) com evolução de juros compostos, `IndexRegistry` multi-provedor (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`) e calendário oficial de feriados da ANBIMA (`DU/252`). O `treasury_service.go` gerencia exclusivamente as aplicações e resgates do Tesouro Direto com controle de lotes FIFO (`treasury_depletions`), cálculo de IOF, IR regressivo e taxa B3, além de endpoints dedicados de exportação e importação em `.csv`.
 - **Motor Financeiro e Precisão Matemática (`calculator`):** Domínio isolado (`internal/calculator`) que executa cálculos de preço médio, ajustes retroativos por splits/grupamentos/bonificações/conversões, TWRR, múltiplos fundamentalistas e comparações financeiras com tolerância a ponto flutuante (`FinancialEpsilon = 1e-6`).
 - **Pipeline Centralizado de Proventos (`internal/dividend`):** Toda coleta, normalização, deduplicação, validação e resolução de proventos é centralizada no pacote `internal/dividend`. O `dividend.Gateway` orquestra rotas sequenciais de fallback entre **Investidor10** (fonte primária universal), **Fundamentus**, **B3** e **StockAnalysis**, aplicando o pipeline `Normalize -> Deduplicate -> Validate -> Resolve` com *fuzzy matching* de R$ 0,10 e *Skip Pattern* (`< 1e-6`) para evitar duplicatas e escritas desnecessárias no banco.
 - **Filtros Inteligentes no Histórico de Operações (Smart Fallback):** O histórico de transações utiliza inicialização dinâmica de filtros: prioriza mês/ano atuais quando há movimentações e faz fallback gracioso para o ano corrente ou para a visão global ("Todos"), impedindo a exibição acidental de tabelas vazias.
 - **Arquitetura Frontend Desacoplada:** Gerenciamento de estado global no frontend via `PortfolioContext` para eliminar *prop-drilling* em views e modais, aliado ao cliente HTTP `apiFetch` centralizado para controle padronizado de requisições e renovação transparente de sessão.
 - **Múltiplas Watchlists:** Permite criar listas personalizadas para acompanhar diferentes estratégias de investimento (`internal/watchlist`).
-- **Bot do Telegram Integrado:** Bot interativo bidirecional sob *Leader Election* no Redis (`StartWithLeaderElection`), com **14 comandos nativos**, lançamento rápido em linha única (`/operacao`) e assistente conversacional FSM de 5 etapas mantido no Redis. Também envia notificações automáticas de proventos pagos no dia (`"Caiu na conta!"`), alertas de preço e resumo diário de fechamento (`DailyDigestWorker` às 19:00 BRT em dias úteis).
-- **Scraping e Motores de Valuation (P/L, P/VP, Yield):** Cálculo dinâmico dos preços teto intrínsecos de Benjamin Graham e Décio Bazin. Os indicadores fundamentais de mercado são obtidos via web scraping (Fundamentus para ativos `.SA` da B3 e Finviz para o mercado global).
+- **Bot do Telegram Integrado:** Bot interativo bidirecional sob *Leader Election* no Redis (`StartWithLeaderElection`), com **14 comandos nativos** (além do `/start` usado no pareamento), lançamento rápido em linha única (`/operacao`) e assistente conversacional FSM de 5 etapas mantido no Redis. Também envia notificações automáticas de proventos pagos no dia (`"Caiu na conta!"`), alertas de preço e resumo diário de fechamento da **carteira padrão** (`DailyDigestWorker` às 19:00 BRT em dias úteis).
+- **Scraping, Setores e Motores de Valuation (P/L, P/VP, Yield):** Cálculo dinâmico dos preços teto intrínsecos de Benjamin Graham e Décio Bazin. Indicadores fundamentais são obtidos via web scraping (Fundamentus para ativos `.SA` da B3 e Finviz para o mercado global), enquanto a classificação setorial/segmento é resolvida em PT-BR (Investidor10 para FIIs — Tijolo/Papel/FoF — e Yahoo Finance Search para ações BR/US e BDRs, com fallback nos scrapers) e persistida em `asset.sector` com edição manual no painel admin.
 - **Livro de Registro de Transações Unificado (Ledger):** O módulo `internal/history` consolida operações de Renda Variável, Renda Fixa e Tesouro Direto em uma visão unificada, combinada no painel de Diário de Bordo com métricas de impacto diário de cada ativo.
 - **Alertas de Preços Assíncronos:** Trabalhadores em segundo plano monitoram os preços dos ativos configurados pelos usuários a cada 1 minuto, disparando notificações imediatas via bot do Telegram quando os limites configurados são atingidos.
 - **Segurança Robusta, RBAC e Hardening:** Autenticação baseada em cookies `HttpOnly` e `Secure` (`SameSite=Lax`) contendo JWTs de curta duração combinada com **Refresh Token Rotation (RTR)** atômico via Lua Script no Redis com *Grace Period* de 30s e detecção de *Replay Attack*. Inclui hashing Argon2id com semáforo de concorrência e mitigação contra *timing attacks*, invalidação imediata de credenciais pós-troca de senha/exclusão de conta, controle de acesso baseado em papéis (`USER` / `ADMIN` + `ADMIN_API_KEY`), *Rate Limiting* distribuído via Redis, `RequestSizeLimit` (1 MB JSON / 15 MB Multipart), `SecurityHeaders` e políticas estritas de CORS.
@@ -87,15 +87,16 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 
 O sistema consulta APIs externas e realiza raspagem estruturada de dados (Web Scraping) para compor cotações, proventos, fundamentos e indexadores:
 
-### 1. Yahoo Finance API (Cotações, Histórico e Câmbio)
-- **Busca de Ativos:** `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}`
+### 1. Yahoo Finance API (Cotações, Histórico, Setores e Câmbio)
+- **Busca de Ativos e Setores:** `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}` (autocomplete e fonte primária de `sector` para ações BR, ações US e BDRs).
 - **Cotações e Histórico:** `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}` (cotações intradiárias, série histórica de até `10y` para *backfill*, par cambial `BRL=X` para conversão histórica USD/BRL e índices `^GSPC` e fallback para `^BVSP`/`IFIX.SA`).
 
-### 2. Investidor10 (Fonte Primária Universal de Proventos)
+### 2. Investidor10 (Proventos e Segmento de FIIs)
 - **Histórico de Proventos (`internal/dividend`):** Fonte primária universal configurada no `dividend.Gateway` para ativos brasileiros (`STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR`) e internacionais (`STOCK_US`, `ETF_US`), extraindo Data Com, Data de Pagamento, Valor Bruto e Tipo via `goquery`.
+- **Tipo e Segmento de FIIs (`internal/market`):** Consulta `/fiis/{ticker}/` para extrair tipo real (**Tijolo / Papel / FII de Fundos / Híbrido**) e segmento (Logística, Shoppings, Lajes, Recebíveis, etc.).
 
 ### 3. Fundamentus e B3 (Fundamentos B3 & Fallbacks de Proventos)
-- **Fundamentos (`internal/market`):** Extração via regex de LPA, VPA, VP/Cota e Dividend Yield a partir de `/detalhes.php?papel={ticker}` no Fundamentus.
+- **Fundamentos (`internal/market`):** Extração via regex (com decodificação ISO-8859-1 via `charmap.ISO8859_1`) de LPA, VPA, VP/Cota, Dividend Yield e fallback de `Setor` (ações) a partir de `/detalhes.php?papel={ticker}` no Fundamentus.
 - **Fallbacks de Proventos (`internal/dividend`):**
   - **Fundamentus (1º Fallback BR):** Scraping HTML (com decodificação ISO-8859-1) em `proventos.php` e `fii_proventos.php`.
   - **B3 (2º Fallback BR):** API REST oficial da B3 (`GetListedCashDividends` / `GetListedFundDividends`) com payloads em Base64 e *rate limiting* interno (1 requisição a cada 2s).
@@ -206,8 +207,8 @@ graph TD
     end
     
     subgraph "Integrações Externas"
-        GoAPI -->|"Cotações, Histórico e Câmbio"| Yahoo["Yahoo Finance API"]
-        GoAPI -->|"Proventos (Primário)"| Investidor10["Investidor10 Scraper"]
+        GoAPI -->|"Cotações, Histórico, Setores e Câmbio"| Yahoo["Yahoo Finance API"]
+        GoAPI -->|"Proventos e Setor FII"| Investidor10["Investidor10 Scraper"]
         GoAPI -->|"Fundamentos e Proventos BR"| Fundamentus["Fundamentus Scraper"]
         GoAPI -->|"Proventos Oficiais BR"| B3["B3 API"]
         GoAPI -->|"Fundamentos Globais"| Finviz["Finviz Scraper"]
@@ -296,7 +297,10 @@ A camada de cache, sessão, rate limiting e coordenação distribuída utiliza a
   - **`benchmarks:summary:v1`** (`String` | TTL: `REDIS_TTL_QUOTES`): Cache consolidado dos benchmarks (`^BVSP`, `^GSPC`, `BRL=X`, `IFIX.SA`).
   - **`dividends:v2:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_DIVIDENDS`): Cache com os eventos de proventos processados pelo pipeline de `internal/dividend`.
   - **`fx:BRL=X:10y`** (`String` | TTL padrão: **1h**, `REDIS_TTL_EXCHANGE_RATES`): Mapa de taxas de câmbio históricas de 10 anos do par USD/BRL.
-  - **`fundamentals:v2:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_FUNDAMENTALS`): Cache de indicadores fundamentais (EPS, BookValue, DividendYield, GrahamValue e BazinValue).
+  - **`fundamentals:v3:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_FUNDAMENTALS`): Cache de indicadores fundamentais (EPS, BookValue, DividendYield, GrahamValue, BazinValue e `sector` normalizado).
+  - **`history:v1:<symbol>:<range>`** (`String` | TTL fixo: **15m**): Cache da série histórica diária de cotações exibida na página de detalhe do ativo.
+  - **`sector:miss:v1:<symbol>`** (`String` | TTL fixo: **6h**): Cache negativo indicando que nenhuma fonte retornou setor para o ativo, evitando consultas externas repetidas.
+  - **`macro:assumptions:v1:<date>`** (`String` | TTL fixo: **24h**): Cache das premissas macro históricas (médias 5a/10a) usadas nas projeções da carteira.
 - **Telegram e Workers:**
   - **`telegram_link:<token>`** (`String` | TTL: **10 minutos**): Token hexadecimal de uso único (`GetDel`) para vinculação segura do chat do Telegram à conta web.
   - **`telegram_active_portfolio:<chatID>`** (`String` | TTL: **365 dias**): UUID da carteira selecionada como ativa no bot do Telegram.
@@ -424,10 +428,10 @@ O gerenciamento do histórico de transações atua ativamente para garantir cons
 - `GET /api/v1/portfolios/{id}/transactions`, `POST /api/v1/portfolios/{id}/transactions`, `PUT /api/v1/portfolios/{id}/transactions/{txId}`, `DELETE /api/v1/portfolios/{id}/transactions/{txId}` — CRUD de transações de renda variável.
 - `POST /api/v1/portfolios/{id}/conversions` — Conversão/incorporação societária atômica entre ativos.
 - `POST /api/v1/portfolios/{id}/transactions/bulk` — Importação em lote via CSV (`;`).
-- `GET /api/v1/portfolios/{id}/performance`, `GET /api/v1/portfolios/{id}/dividends`, `GET /api/v1/portfolios/{id}/export` — Rentabilidade com benchmarks, proventos calculados e exportação `.zip`.
+- `GET /api/v1/portfolios/{id}/performance`, `GET /api/v1/portfolios/{id}/dividends`, `GET /api/v1/portfolios/{id}/projection-assumptions`, `GET /api/v1/portfolios/{id}/market-insights`, `GET /api/v1/portfolios/{id}/export` — Rentabilidade com benchmarks, proventos calculados, premissas macro históricas (5a/10a), faixa de 52 semanas/correlação e exportação `.zip`.
 - `GET /api/v1/portfolios/{portfolioID}/history/` — Ledger unificado (`internal/history`: Renda Variável, Renda Fixa e Tesouro Direto).
-- `GET /api/v1/assets/search`, `GET /api/v1/assets/{ticker}`, `GET /api/v1/quotes/{ticker}`, `GET /api/v1/market/benchmarks`, `POST /api/v1/market/quotes/invalidate` — Busca, metadados, cotações, benchmarks e invalidação de cache.
-- `GET /api/v1/admin/assets` e `PATCH /api/v1/admin/assets/{id}` — Catálogo global e ajuste administrativo de tipo de ativo (`RequireAdmin`).
+- `GET /api/v1/assets/search`, `GET /api/v1/assets/{ticker}`, `GET /api/v1/assets/{ticker}/dividends`, `GET /api/v1/assets/{ticker}/custody`, `GET /api/v1/quotes/{ticker}`, `GET /api/v1/quotes/{ticker}/history`, `GET /api/v1/quotes/{ticker}/fundamentals`, `GET /api/v1/market/benchmarks`, `POST /api/v1/market/quotes/invalidate` — Busca, metadados, proventos de mercado, custódia, cotações, histórico, fundamentos, benchmarks e invalidação de cache.
+- `GET /api/v1/admin/assets` e `PATCH /api/v1/admin/assets/{id}` — Catálogo global e ajuste administrativo de categoria (`asset_type`) e/ou setor econômico (`sector`) (`RequireAdmin`).
 
 #### Componentes de Código (Go & TypeScript):
 - **Handlers (Go):** `portfolio.Handler`, `history.Handler`, `fixedincome.Handler`, `market.Handler`.
@@ -555,8 +559,12 @@ sequenceDiagram
 O sistema calcula dinamicamente indicadores fundamentalistas e preço justo sob premissas clássicas de valuation:
 - **Busca Paralela de Fundamentos:** Ao carregar `GET /api/v1/portfolios/{id}`, `portfolio.Service.GetPortfolioDetails` dispara goroutines coordenadas via `sync.WaitGroup` para buscar cotações e indicadores fundamentalistas de cada ativo ativo da carteira.
 - **Mecanismo de Scraping (`internal/market/scraper.go`):**
-  - **Ativos B3 (`.SA`):** `Scraper.ScrapeFundamentus` consulta `/detalhes.php?papel={ticker}` via regex para extrair **LPA**, **VPA** (com fallback para **VP/Cota**) e **Div. Yield**.
-  - **Ativos Internacionais:** `Scraper.ScrapeFinviz` consulta `/quote.ashx?t={ticker}` via regex para extrair **EPS (ttm)**, **Book/sh** e **Dividend %**.
+  - **Ativos B3 (`.SA`):** `Scraper.ScrapeFundamentus` consulta `/detalhes.php?papel={ticker}` (com decodificação ISO-8859-1 via `charmap.ISO8859_1`) via regex para extrair **LPA**, **VPA** (com fallback para **VP/Cota**), **Div. Yield** e fallback de **Setor** (ações).
+  - **Ativos Internacionais:** `Scraper.ScrapeFinviz` consulta `/quote.ashx?t={ticker}` (headers completos de navegador) via regex para extrair **EPS (ttm)**, **Book/sh**, **Dividend %** e fallback de **Setor**.
+- **Resolução e Persistência de Setor (`internal/market/sector.go`):**
+  - `ResolveAssetSector` consulta o **Investidor10** (`/fiis/{ticker}/`) para FIIs/FIAGROs (identificando tipo real *Tijolo / Papel / FoF / Híbrido* e segmento) e prioriza o setor estruturado do **Yahoo Finance Search** para ações BR/US e BDRs (com fallback nos scrapers).
+  - `NormalizeSector` e `NormalizeFIISector` unificam rótulos PT/EN em uma taxonomia única em PT-BR (evitando duplicidade no alerta de concentração setorial).
+  - `GetPortfolioDetails` persiste o resultado em `asset.sector` apenas quando vazio no banco (`AND sector <> $1`), preservando edições manuais via painel admin. Quando nenhuma fonte encontra setor, `sector:miss:v1:<ticker>` evita novas consultas externas por `6h`.
 - **Fórmulas de Valuation Aplicadas:**
   - **Preço Justo de Benjamin Graham:**
     $$\text{Graham Value} = \sqrt{22.5 \times \text{LPA} \times \text{VPA}}$$
@@ -570,7 +578,7 @@ O sistema calcula dinamicamente indicadores fundamentalistas e preço justo sob 
 
 #### Componentes de Código (Go & TypeScript):
 - **Motor Financeiro (Go):** `calculator.CalculateValuationRatios`, `calculator.DetermineAssetType`.
-- **Market Data & Scraping (Go):** `market.Scraper` (`GetFundamentals`, `ScrapeFundamentus`, `ScrapeFinviz`), `market.Service` (`GetQuote`, `GetFundamentals`, `GetBenchmarks`, `InvalidateQuoteCache`).
+- **Market Data & Scraping (Go):** `market.Scraper` (`GetFundamentals`, `ScrapeFundamentus`, `ScrapeFinviz`, `FetchFIISector`), `market.Service` (`GetQuote`, `GetFundamentals`, `GetTickerHistory`, `GetTickerFundamentals`, `ResolveAssetSector`, `GetBenchmarks`, `InvalidateQuoteCache`).
 - **Frontend (TSX):** `PortfolioAnalysis.tsx` e subcomponentes em `src/components/portfolio/analysis/`.
 
 ```mermaid
@@ -581,7 +589,7 @@ sequenceDiagram
     participant PortfolioSvc as "portfolio.Service"
     participant PortfolioRepo as "portfolio.Repository (PostgreSQL)"
     participant MarketSvc as "market.Service"
-    participant Redis as "Redis (quote / fundamentals:v2:*)"
+    participant Redis as "Redis (quote / fundamentals:v3:*)"
     participant Scraper as "market.Scraper"
     participant Fundamentus as "Fundamentus (B3)"
     participant Finviz as "Finviz (Global)"
@@ -597,7 +605,7 @@ sequenceDiagram
         PortfolioSvc->>MarketSvc: GetQuote(ctx, ticker) (+ câmbio se multimoeda)
         MarketSvc-->>PortfolioSvc: Cotação atual + métricas (CalculatePositionMetrics)
         PortfolioSvc->>MarketSvc: GetFundamentals(ctx, ticker)
-        MarketSvc->>Redis: GET fundamentals:v2:<ticker>
+        MarketSvc->>Redis: GET fundamentals:v3:<ticker>
         alt "Cache Hit"
             Redis-->>MarketSvc: JSON com fundamentos
         else "Cache Miss (TTL padrão 1h)"
@@ -613,7 +621,7 @@ sequenceDiagram
             end
             Note over Scraper: Calcula Preço Justo de Graham
             MarketSvc->>MarketSvc: GetQuote(ctx, ticker) e calcula Preço Teto de Bazin
-            MarketSvc->>Redis: SET fundamentals:v2:<ticker> (TTL 1h)
+            MarketSvc->>Redis: SET fundamentals:v3:<ticker> (TTL 1h)
         end
         MarketSvc-->>PortfolioSvc: Fundamentos (GrahamValue, BazinValue, BookValue, EPS)
         Note over PortfolioSvc: "Calcula P/VP e P/L via calculator.CalculateValuationRatios"
@@ -786,7 +794,7 @@ Exigem sessão com role `ADMIN` ou cabeçalho `X-Admin-Key` correspondente a `AD
 - **`FixedIncomeWorker`** (Padrão: **`6h`** via `FI_WORKER_INTERVAL`): Sincroniza séries históricas em `index_rates` usando o `IndexRegistry` para **`CDI`**, **`SELIC`**, **`IPCA`** (BCB), **`IFIX`**, **`IBOV`** (Brapi com fallback Yahoo) e **`SP500`** (Yahoo).
 - **`AnbimaHolidayWorker`** (Padrão: **`6h`** via `ANBIMA_WORKER_INTERVAL`): Sincroniza feriados nacionais da BrasilAPI na tabela `anbima_holidays`.
 - **`AlertWorker`** (Padrão: **`1m`** via `ALERT_CHECK_INTERVAL`): Monitora alertas `ACTIVE` agrupando por ticker (evitando N+1), atualiza atomicamente para `TRIGGERED` no PostgreSQL *antes* do envio e notifica via Telegram em goroutine.
-- **`DailyDigestWorker`** (Padrão: **`15m`** via `DAILY_DIGEST_INTERVAL`, ativo quando `TELEGRAM_BOT_TOKEN` está configurado): Envia o resumo diário de fechamento no Telegram às **19:00 BRT** (`TELEGRAM_DIGEST_HOUR`/`TELEGRAM_DIGEST_MINUTE`) em dias úteis que não sejam feriados ANBIMA, consolidando patrimônio, variação diária, maiores altas/baixas, proventos e vencimentos próximos.
+- **`DailyDigestWorker`** (Padrão: **`15m`** via `DAILY_DIGEST_INTERVAL`, ativo quando `TELEGRAM_BOT_TOKEN` está configurado): Envia o resumo diário de fechamento no Telegram às **19:00 BRT** (`TELEGRAM_DIGEST_HOUR`/`TELEGRAM_DIGEST_MINUTE`, com intervalo configurável via `TELEGRAM_DIGEST_PACING_MS`) apenas para a **carteira padrão** (`resolveDefaultPortfolio`) em dias úteis que não sejam feriados ANBIMA, consolidando patrimônio, variação diária, maiores altas/baixas, proventos e vencimentos próximos.
 
 #### Tabelas de Banco Utilizadas:
 - `asset`, `asset_daily_price`, `asset_event`, `alert`, `index_rates`, `anbima_holidays`, `user_telegram_link`.
@@ -843,7 +851,7 @@ O bot do Telegram (`gopkg.in/telebot.v3`) atua como uma interface conversacional
 - **Gestão de Sessão e Carteira Ativa:**
   - Todos os handlers consultam `resolveActivePortfolio()` apoiado pela chave `telegram_active_portfolio:{chatID}` (TTL **365 dias**), exibindo explicitamente a carteira ativa e permitindo alternância dinâmica entre carteiras.
   - O estado das conversas guiadas (lançamento de operação e criação de alerta) é armazenado em `telegram_state:{chatID}` (TTL **1 hora**).
-- **14 Comandos Nativos Registrados:**
+- **14 Comandos Nativos Registrados (+ `/start` de pareamento, 15 handlers de barra):**
   `/menu`, `/resumo`, `/ativos`, `/proventos`, `/agenda`, `/historico`, `/rendafixa`, `/operacao`, `/alertas`, `/watchlist`, `/cotacao`, `/analise`, `/desfazer` e `/help`.
 - **Fluxo de Lançamento de Operações (`/operacao` ou botão `💵 Lançar Op.`):**
   - **Modo Rápido:** Aceita comando completo na mesma linha, ex.: `/operacao C PETR4 100 35,00` ou `/operacao V PETR4 50 38,00 2026-03-15 4,50`, indo direto para a etapa de confirmação (`CONFIRM_OP`).
@@ -936,7 +944,7 @@ sequenceDiagram
 │   │   ├── fixedincome/         # Renda Fixa, Tesouro Direto FIFO, BCB, ANBIMA, Brapi e IndexRegistry
 │   │   ├── history/             # Ledger unificado (Renda Variável, Renda Fixa e Tesouro)
 │   │   ├── httputils/           # Respostas JSON padronizadas
-│   │   ├── market/              # Provedor Yahoo Finance, scraper Fundamentus/Finviz e benchmarks
+│   │   ├── market/              # Provedor Yahoo Finance, scrapers Fundamentus/Finviz/Investidor10, setores e benchmarks
 │   │   ├── middleware/          # AuthRequired, RequireAdmin, CORS, SecurityHeaders, RateLimit, RequestSizeLimit, Metrics
 │   │   ├── portfolio/           # Carteiras, transações, bulk CSV, export ZIP, DailyWorker e DividendWorker
 │   │   ├── telegram/            # Bot do Telegram, Leader Election, FSM e DailyDigestWorker
@@ -949,11 +957,12 @@ sequenceDiagram
 │
 ├── frontend/                    # Frontend Next.js 14 (App Router + TypeScript)
 │   ├── src/
-│   │   ├── app/                 # Páginas e rotas (login, register, dashboard, portfolio, alerts, settings)
+│   │   ├── app/                 # Páginas e rotas (login, register, dashboard, assets/[ticker], portfolio, alerts, settings)
 │   │   ├── components/
+│   │   │   ├── asset/           # Página de detalhe do ativo (hero, gráfico, fundamentos, proventos e custódia)
 │   │   │   ├── dashboard/       # Busca de ativos, card de cotação ativa, watchlist e modais de alerta
 │   │   │   ├── portfolio/       # Tabs da carteira e visões modularizadas
-│   │   │   │   ├── analysis/    # Subcomponentes de análise, saúde fundamentalista e renda passiva
+│   │   │   │   ├── analysis/    # Projeções/backtest, origem/XIRR, risco/correlação/estresse macro, ciclo 52s, fundamentos, setores e renda passiva
 │   │   │   │   ├── daily-report/# Diário de Bordo e cálculos de impacto diário
 │   │   │   │   ├── modals/      # Modais de carteira, transação, renda fixa e edição
 │   │   │   │   ├── transactions/# Tabela de transações com filtros inteligentes
@@ -981,7 +990,7 @@ sequenceDiagram
 ### Pré-requisitos
 - Docker e Docker Compose instalados.
 - Ferramenta `make` (recomendado).
-- Arquivo `.env` configurado com as variáveis obrigatórias (ex.: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` com mínimo de 32 caracteres, `GRAFANA_PASSWORD`, e opcionalmente `TELEGRAM_BOT_TOKEN`, `ADMIN_API_KEY`, `ADMIN_EMAIL`, `BRAPI_TOKEN`).
+- Arquivo `.env` configurado com as variáveis obrigatórias (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` com mínimo de 32 caracteres, `GRAFANA_PASSWORD`) e opcionais (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_DIGEST_HOUR`, `TELEGRAM_DIGEST_MINUTE`, `TELEGRAM_DIGEST_PACING_MS`, `DAILY_DIGEST_INTERVAL`, `ADMIN_API_KEY`, `ADMIN_EMAIL`, `BRAPI_TOKEN`, `LOG_LEVEL`, `TRUSTED_PROXIES`, `JWT_ACCESS_TOKEN_TTL`, `JWT_REFRESH_TOKEN_TTL`, `JWT_REFRESH_GRACE_PERIOD`, `REDIS_TTL_QUOTES`, `REDIS_TTL_DIVIDENDS`, `REDIS_TTL_FUNDAMENTALS`, `REDIS_TTL_EXCHANGE_RATES`).
 
 ### Execução do Ambiente
 Para inicializar toda a stack integrada (Banco, Redis, Migrate, Backend, Frontend, Caddy, Prometheus, Grafana, Loki, Promtail):
@@ -1027,7 +1036,7 @@ make migrate-create
 Validações unitárias extensivas cobrindo regras financeiras, handlers, serviços e repositórios usando `pgxmock` e `miniredis`:
 ```bash
 cd backend
-go test -v -coverprofile=coverage.out ./...
+./scripts/check_coverage.sh # Executa go test -race -cover e exige 100% nos 17 pacotes
 # Ou via atalho do Makefile: make test-backend
 ```
 
