@@ -15,13 +15,44 @@ func FloatIsZero(v float64) bool {
 	return math.Abs(v) < FinancialEpsilon
 }
 
+func isB3Pattern(clean string) bool {
+	if len(clean) < 5 || len(clean) > 7 {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		if clean[i] < 'A' || clean[i] > 'Z' {
+			return false
+		}
+	}
+	digits := clean[4:]
+	if strings.HasSuffix(digits, "F") && len(digits) > 1 {
+		digits = digits[:len(digits)-1]
+	}
+	if len(digits) > 2 {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // DetermineAssetType define a categoria oficial do ativo (STOCK_BR, FII, FIAGRO, ETF_BR, BDR, STOCK_US, ETF_US, CRYPTO).
 func DetermineAssetType(ticker, name, currency string) string {
-	if strings.Contains(ticker, "-") || strings.ToUpper(currency) == "CRYPTO" {
+	clean := strings.ToUpper(strings.TrimSpace(ticker))
+	if len(clean) > 3 && strings.HasSuffix(clean, ".SA") {
+		clean = strings.TrimSuffix(clean, ".SA")
+	}
+	upperCurrency := strings.ToUpper(strings.TrimSpace(currency))
+
+	if strings.Contains(clean, "-") || upperCurrency == "CRYPTO" {
 		return "CRYPTO"
 	}
 
-	if !strings.HasSuffix(ticker, ".SA") {
+	isBR := upperCurrency == "BRL" || isB3Pattern(clean)
+	if !isBR {
 		lowerName := strings.ToLower(name)
 		if strings.Contains(lowerName, "etf") || strings.Contains(lowerName, "trust") || strings.Contains(lowerName, "fund") {
 			return "ETF_US"
@@ -29,12 +60,12 @@ func DetermineAssetType(ticker, name, currency string) string {
 		return "STOCK_US"
 	}
 
-	// É do Brasil (.SA)
-	if strings.HasSuffix(ticker, "34.SA") || strings.HasSuffix(ticker, "35.SA") || strings.HasSuffix(ticker, "39.SA") {
+	// É do Brasil (B3)
+	if strings.HasSuffix(clean, "34") || strings.HasSuffix(clean, "35") || strings.HasSuffix(clean, "39") {
 		return "BDR"
 	}
 
-	if strings.HasSuffix(ticker, "11.SA") {
+	if strings.HasSuffix(clean, "11") {
 		lowerName := strings.ToLower(name)
 
 		// 1. Fiagros (ex: VGIA11, KNCA11, RURA11)

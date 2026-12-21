@@ -64,28 +64,34 @@ export const CANONICAL_SECTOR_SET = new Set<string>(
   ASSET_SECTOR_GROUPS.flatMap((group) => group.options)
 );
 
+export function isB3TickerLocal(ticker: string): boolean {
+  const clean = (ticker || '').toUpperCase().trim().replace(/\.SA$/, '');
+  return /^[A-Z]{4}\d{1,2}F?$/.test(clean);
+}
+
 export function determineAssetTypeLocal(ticker: string, name: string, currency: string): string {
-  const upperTicker = (ticker || '').toUpperCase().trim();
+  const cleanTicker = (ticker || '').toUpperCase().trim().replace(/\.SA$/, '');
   const upperCurrency = (currency || '').toUpperCase().trim();
   const lowerName = (name || '').toLowerCase().trim();
 
-  if (upperTicker.includes('-') || upperCurrency === 'CRYPTO') {
+  if (cleanTicker.includes('-') || upperCurrency === 'CRYPTO') {
     return 'CRYPTO';
   }
 
-  if (!upperTicker.endsWith('.SA')) {
+  const isBR = upperCurrency === 'BRL' || isB3TickerLocal(cleanTicker);
+  if (!isBR) {
     if (lowerName.includes('etf') || lowerName.includes('trust') || lowerName.includes('fund')) {
       return 'ETF_US';
     }
     return 'STOCK_US';
   }
 
-  // É do Brasil (.SA)
-  if (upperTicker.endsWith('34.SA') || upperTicker.endsWith('35.SA') || upperTicker.endsWith('39.SA')) {
+  // É do Brasil (B3)
+  if (cleanTicker.endsWith('34') || cleanTicker.endsWith('35') || cleanTicker.endsWith('39')) {
     return 'BDR';
   }
 
-  if (upperTicker.endsWith('11.SA')) {
+  if (cleanTicker.endsWith('11')) {
     if (lowerName.includes('fiagro') || lowerName.includes('agro')) {
       return 'FIAGRO';
     }

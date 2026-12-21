@@ -57,8 +57,15 @@ func TestDetermineAssetType(t *testing.T) {
 		{"AAPL34.SA", "Apple Inc BDR", "BRL", "BDR"},
 		{"MELI35.SA", "Mercado Libre BDR", "BRL", "BDR"},
 		{"BERK39.SA", "Berkshire BDR", "BRL", "BDR"},
-		{"TAEE11.SA", "Transmissora Aliança de Energia Elétrica S.A.", "BRL", "STOCK_BR"},
-		{"SANB11.SA", "Banco Santander Brasil S.A.", "BRL", "STOCK_BR"},
+		{"TAEE11", "Transmissora Aliança de Energia Elétrica S.A.", "BRL", "STOCK_BR"},
+		{"SANB11", "Banco Santander Brasil S.A.", "BRL", "STOCK_BR"},
+		{"PETR4", "Petrobras PN", "", "STOCK_BR"},
+		{"PETR4F", "Petrobras Fracionario", "", "STOCK_BR"},
+		{"PETR4.SA", "Petrobras PN", "", "STOCK_BR"},
+		{"ABCD123", "Invalid", "", "STOCK_US"},
+		{"ABCD1X", "Invalid", "", "STOCK_US"},
+		{"12345", "Invalid", "", "STOCK_US"},
+		{"ABCD", "Invalid", "", "STOCK_US"},
 	}
 
 	for _, tt := range tests {

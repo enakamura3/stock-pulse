@@ -32,10 +32,9 @@ func TestService_GetAssetDividends(t *testing.T) {
 	t.Run("Reads from asset_event when present in DB", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4.SA").Return(&AssetMetadata{
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return(&AssetMetadata{
 			ID:        "asset-1",
-			Ticker:    "PETR4.SA",
+			Ticker:    "PETR4",
 			Name:      "Petrobras PN",
 			AssetType: "STOCK_BR",
 			Currency:  "BRL",
@@ -124,7 +123,6 @@ func TestService_GetAssetDividends(t *testing.T) {
 		assert.Empty(t, resCrypto)
 
 		// DB asset without events and nil dividendProvider returns empty
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4.SA").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
 		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return(&AssetMetadata{
 			ID: "a-petr", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL",
 		}, nil).Once()
@@ -136,10 +134,9 @@ func TestService_GetAssetDividends(t *testing.T) {
 		// Provider returns error -> graceful empty slice; and sorting with zero payment dates
 		dp := new(mockDividendProvider)
 		s.WithDividendProvider(dp)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "VALE3.SA").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
 		repo.On("GetAssetMetadataByTicker", mock.Anything, "VALE3").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
-		ms.On("GetQuote", mock.Anything, "VALE3.SA").Return((*market.Quote)(nil), errors.New("quote err")).Once()
-		dp.On("GetDividends", mock.Anything, "VALE3.SA", "STOCK_BR").Return(([]dividend.Event)(nil), errors.New("ext err")).Once()
+		ms.On("GetQuote", mock.Anything, "VALE3").Return((*market.Quote)(nil), errors.New("quote err")).Once()
+		dp.On("GetDividends", mock.Anything, "VALE3", "STOCK_BR").Return(([]dividend.Event)(nil), errors.New("ext err")).Once()
 		resErr, err := s.GetAssetDividends(context.Background(), "VALE3.SA")
 		assert.NoError(t, err)
 		assert.Empty(t, resErr)
@@ -172,24 +169,22 @@ func TestService_GetTickerCustody(t *testing.T) {
 		}
 		repo.On("GetPortfoliosByUserID", mock.Anything, "u1").Return(portfolios, nil).Once()
 
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4.SA").Return(&AssetMetadata{
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return(&AssetMetadata{
 			ID:        "a-petr",
-			Ticker:    "PETR4.SA",
+			Ticker:    "PETR4",
 			Name:      "Petrobras PN",
 			AssetType: "STOCK_BR",
 			Currency:  "BRL",
 		}, nil).Once()
 
-		ms.On("GetQuote", mock.Anything, "PETR4").Return((*market.Quote)(nil), errors.New("not found")).Once()
-		ms.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{
-			Ticker:   "PETR4.SA",
+		ms.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{
+			Ticker:   "PETR4",
 			Name:     "Petrobras PN",
 			Price:    40.0,
 			Currency: "BRL",
 		}, nil).Once()
-		ms.On("GetQuote", mock.Anything, "VALE3.SA").Return(&market.Quote{
-			Ticker:   "VALE3.SA",
+		ms.On("GetQuote", mock.Anything, "VALE3").Return(&market.Quote{
+			Ticker:   "VALE3",
 			Name:     "Vale ON",
 			Price:    60.0,
 			Currency: "BRL",
@@ -220,7 +215,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 				ID:           "tx-1",
 				PortfolioID:  "p1",
 				AssetID:      "a-petr",
-				Ticker:       "PETR4.SA",
+				Ticker:       "PETR4",
 				AssetName:    "Petrobras PN",
 				AssetType:    "STOCK_BR",
 				Currency:     "BRL",
@@ -235,7 +230,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 				ID:           "tx-other",
 				PortfolioID:  "p1",
 				AssetID:      "a-vale",
-				Ticker:       "VALE3.SA",
+				Ticker:       "VALE3",
 				AssetName:    "Vale ON",
 				AssetType:    "STOCK_BR",
 				Currency:     "BRL",
@@ -254,7 +249,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 				ID:           "tx-2a",
 				PortfolioID:  "p2",
 				AssetID:      "a-petr",
-				Ticker:       "PETR4.SA",
+				Ticker:       "PETR4",
 				AssetName:    "Petrobras PN",
 				AssetType:    "STOCK_BR",
 				Currency:     "BRL",
@@ -269,7 +264,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 				ID:           "tx-2b",
 				PortfolioID:  "p2",
 				AssetID:      "a-petr",
-				Ticker:       "PETR4.SA",
+				Ticker:       "PETR4",
 				AssetName:    "Petrobras PN",
 				AssetType:    "STOCK_BR",
 				Currency:     "BRL",
@@ -288,7 +283,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 		resp, err := s.GetTickerCustody(context.Background(), "u1", "PETR4")
 		assert.NoError(t, err)
 		assert.NotNil(t, resp)
-		assert.Equal(t, "PETR4.SA", resp.ResolvedTicker)
+		assert.Equal(t, "PETR4", resp.ResolvedTicker)
 		assert.Equal(t, "STOCK_BR", resp.AssetType)
 		assert.Len(t, resp.Portfolios, 3)
 
@@ -394,7 +389,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 		assert.Nil(t, sNilMarket.fetchLiveQuoteForTicker(context.Background(), "AAPL"))
 
 		ms.On("GetQuote", mock.Anything, "NONE4").Return((*market.Quote)(nil), errors.New("not found")).Once()
-		ms.On("GetQuote", mock.Anything, "NONE4.SA").Return((*market.Quote)(nil), errors.New("not found")).Once()
+		ms.On("GetQuote", mock.Anything, "NONE4").Return((*market.Quote)(nil), errors.New("not found")).Once()
 		assert.Nil(t, s.fetchLiveQuoteForTicker(context.Background(), "NONE4"))
 
 		repoNil := new(MockPortfolioRepo)
@@ -402,7 +397,7 @@ func TestService_GetTickerCustody(t *testing.T) {
 		repoNil.On("GetPortfoliosByUserID", mock.Anything, "u-nil").Return([]Portfolio{
 			{ID: "p-nil", UserID: "u-nil", Name: "PNil", BaseCurrency: "BRL", IsDefault: true},
 		}, nil).Once()
-		repoNil.On("GetAssetMetadataByTicker", mock.Anything, "PETR4.SA").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
+		repoNil.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
 		repoNil.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
 		repoNil.On("GetTransactionsByPortfolioID", mock.Anything, "p-nil", "u-nil").Return([]Transaction{
 			{ID: "tx-empty-aid", PortfolioID: "p-nil", AssetID: "", Ticker: "PETR4.SA", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 30, TotalCost: 300, ExchangeRate: 1.0, ExecutedAt: now.AddDate(0, -1, 0)},
@@ -419,10 +414,10 @@ func TestService_GetTickerCustody(t *testing.T) {
 		repo2.On("GetAssetMetadataByTicker", mock.Anything, "AAPL").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
 		ms2.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Ticker: "AAPL", Name: "Apple", Price: 200.0, Currency: "USD"}, nil).Once()
 		ms2.On("GetQuote", mock.Anything, "USDBRL=X").Return(&market.Quote{Ticker: "USDBRL=X", Price: 5.0}, nil)
-		ms2.On("GetQuote", mock.Anything, "FAIL3.SA").Return((*market.Quote)(nil), errors.New("quote err")).Once()
+		ms2.On("GetQuote", mock.Anything, "FAIL3").Return((*market.Quote)(nil), errors.New("quote err")).Once()
 		repo2.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u3").Return([]Transaction{
 			{ID: "t1", PortfolioID: "p1", AssetID: "a1", Ticker: "AAPL", Currency: "USD", Type: "BUY", Quantity: 1, UnitPrice: 100, ExchangeRate: 5.0, ExecutedAt: now.AddDate(0, -1, 0)},
-			{ID: "t2", PortfolioID: "p1", AssetID: "a2", Ticker: "FAIL3.SA", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 50, TotalCost: 500, ExchangeRate: 1.0, ExecutedAt: now.AddDate(0, -1, 0)},
+			{ID: "t2", PortfolioID: "p1", AssetID: "a2", Ticker: "FAIL3", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 50, TotalCost: 500, ExchangeRate: 1.0, ExecutedAt: now.AddDate(0, -1, 0)},
 		}, nil).Once()
 		resp2, err := s2.GetTickerCustody(context.Background(), "u3", "AAPL")
 		assert.NoError(t, err)

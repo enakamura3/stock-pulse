@@ -45,7 +45,7 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - **Arquitetura Frontend Desacoplada:** Gerenciamento de estado global no frontend via `PortfolioContext` para eliminar *prop-drilling* em views e modais, aliado ao cliente HTTP `apiFetch` centralizado para controle padronizado de requisições e renovação transparente de sessão.
 - **Múltiplas Watchlists:** Permite criar listas personalizadas para acompanhar diferentes estratégias de investimento (`internal/watchlist`).
 - **Bot do Telegram Integrado:** Bot interativo bidirecional sob *Leader Election* no Redis (`StartWithLeaderElection`), com **14 comandos nativos** (além do `/start` usado no pareamento), lançamento rápido em linha única (`/operacao`) e assistente conversacional FSM de 5 etapas mantido no Redis. Também envia notificações automáticas de proventos pagos no dia (`"Caiu na conta!"`), alertas de preço e resumo diário de fechamento da **carteira padrão** (`DailyDigestWorker` às 19:00 BRT em dias úteis).
-- **Scraping, Setores e Motores de Valuation (P/L, P/VP, Yield):** Cálculo dinâmico dos preços teto intrínsecos de Benjamin Graham e Décio Bazin. Indicadores fundamentais são obtidos via web scraping (Fundamentus para ativos `.SA` da B3 e Finviz para o mercado global), enquanto a classificação setorial/segmento é resolvida em PT-BR (Investidor10 para FIIs — Tijolo/Papel/FoF — e Yahoo Finance Search para ações BR/US e BDRs, com fallback nos scrapers) e persistida em `asset.sector` com edição manual no painel admin.
+- **Scraping, Setores e Motores de Valuation (P/L, P/VP, Yield):** Cálculo dinâmico dos preços teto intrínsecos de Benjamin Graham e Décio Bazin. Indicadores fundamentais são obtidos via web scraping (Fundamentus para ativos da B3 e Finviz para o mercado global), enquanto a classificação setorial/segmento é resolvida em PT-BR (Investidor10 para FIIs — Tijolo/Papel/FoF — e Yahoo Finance Search para ações BR/US e BDRs, com fallback nos scrapers) e persistida em `asset.sector` com edição manual no painel admin. Os tickers são mantidos sem sufixo `.SA` no domínio e banco de dados; `.SA` é adicionado apenas internamente ao consultar o Yahoo Finance.
 - **Livro de Registro de Transações Unificado (Ledger):** O módulo `internal/history` consolida operações de Renda Variável, Renda Fixa e Tesouro Direto em uma visão unificada, combinada no painel de Diário de Bordo com métricas de impacto diário de cada ativo.
 - **Alertas de Preços Assíncronos:** Trabalhadores em segundo plano monitoram os preços dos ativos configurados pelos usuários a cada 1 minuto, disparando notificações imediatas via bot do Telegram quando os limites configurados são atingidos.
 - **Segurança Robusta, RBAC e Hardening:** Autenticação baseada em cookies `HttpOnly` e `Secure` (`SameSite=Lax`) contendo JWTs de curta duração combinada com **Refresh Token Rotation (RTR)** atômico via Lua Script no Redis com *Grace Period* de 30s e detecção de *Replay Attack*. Inclui hashing Argon2id com semáforo de concorrência e mitigação contra *timing attacks*, invalidação imediata de credenciais pós-troca de senha/exclusão de conta, controle de acesso baseado em papéis (`USER` / `ADMIN` + `ADMIN_API_KEY`), *Rate Limiting* distribuído via Redis, `RequestSizeLimit` (1 MB JSON / 15 MB Multipart), `SecurityHeaders` e políticas estritas de CORS.
@@ -89,7 +89,7 @@ O sistema consulta APIs externas e realiza raspagem estruturada de dados (Web Sc
 
 ### 1. Yahoo Finance API (Cotações, Histórico, Setores e Câmbio)
 - **Busca de Ativos e Setores:** `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}` (autocomplete e fonte primária de `sector` para ações BR, ações US e BDRs).
-- **Cotações e Histórico:** `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}` (cotações intradiárias, série histórica de até `10y` para *backfill*, par cambial `BRL=X` para conversão histórica USD/BRL e índices `^GSPC` e fallback para `^BVSP`/`IFIX.SA`).
+- **Cotações e Histórico:** `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}` (cotações intradiárias, série histórica de até `10y` para *backfill*, par cambial `BRL=X` para conversão histórica USD/BRL e índices `^GSPC` e fallback para `^BVSP`/`IFIX` — traduzido internamente para `IFIX.SA` no provedor Yahoo).
 
 ### 2. Investidor10 (Proventos e Segmento de FIIs)
 - **Histórico de Proventos (`internal/dividend`):** Fonte primária universal configurada no `dividend.Gateway` para ativos brasileiros (`STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR`) e internacionais (`STOCK_US`, `ETF_US`), extraindo Data Com, Data de Pagamento, Valor Bruto e Tipo via `goquery`.
@@ -138,7 +138,7 @@ Endpoint: `POST /api/v1/portfolios/{id}/transactions/bulk` (`multipart/form-data
 | Coluna | Obrigatória | Descrição | Exemplo |
 |---|---|---|---|
 | `Date` | Sim | Data da operação em `YYYY-MM-DD` ou `DD/MM/YYYY` | `2025-01-15` |
-| `Ticker` | Sim | Código de negociação do ativo | `PETR4.SA` ou `AAPL` |
+| `Ticker` | Sim | Código de negociação do ativo | `PETR4` ou `AAPL` |
 | `Type` | Sim | `BUY`, `SELL`, `BONUS`, `SPLIT`, `REVERSE_SPLIT`, `CONVERSION_IN`, `CONVERSION_OUT` | `BUY` |
 | `Quantity` | Sim | Quantidade negociada ou fator do evento (`> 0`) | `100` |
 | `UnitPrice` | Sim | Preço unitário na moeda do ativo (`> 0` para `BUY`, `SELL`, `CONVERSION_IN`; aceita `0` nos demais) | `35.00` |
@@ -294,7 +294,7 @@ A camada de cache, sessão, rate limiting e coordenação distribuída utiliza a
   - **`rate_limit:*`** (`String` | TTL por janela): Contadores distribuídos por IP (`rate_limit:auth:login:*`, `rate_limit:auth:register:*`, `rate_limit:auth:refresh:*`, `rate_limit:telegram:link:*`), por usuário autenticado (`rate_limit:market:invalidate:*`) e por hash SHA-256 do e-mail (`rate_limit:auth:login:email:*`).
 - **Mercado, Câmbio e Fundamentos:**
   - **`quote:<symbol>`** (`String` | TTL padrão: **5m**, `REDIS_TTL_QUOTES`): Cache JSON de cotações em tempo real do Yahoo Finance.
-  - **`benchmarks:summary:v1`** (`String` | TTL: `REDIS_TTL_QUOTES`): Cache consolidado dos benchmarks (`^BVSP`, `^GSPC`, `BRL=X`, `IFIX.SA`).
+  - **`benchmarks:summary:v1`** (`String` | TTL: `REDIS_TTL_QUOTES`): Cache consolidado dos benchmarks (`^BVSP`, `^GSPC`, `BRL=X`, `IFIX`).
   - **`dividends:v2:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_DIVIDENDS`): Cache com os eventos de proventos processados pelo pipeline de `internal/dividend`.
   - **`fx:BRL=X:10y`** (`String` | TTL padrão: **1h**, `REDIS_TTL_EXCHANGE_RATES`): Mapa de taxas de câmbio históricas de 10 anos do par USD/BRL.
   - **`fundamentals:v3:<symbol>`** (`String` | TTL padrão: **1h**, `REDIS_TTL_FUNDAMENTALS`): Cache de indicadores fundamentais (EPS, BookValue, DividendYield, GrahamValue, BazinValue e `sector` normalizado).
@@ -559,7 +559,7 @@ sequenceDiagram
 O sistema calcula dinamicamente indicadores fundamentalistas e preço justo sob premissas clássicas de valuation:
 - **Busca Paralela de Fundamentos:** Ao carregar `GET /api/v1/portfolios/{id}`, `portfolio.Service.GetPortfolioDetails` dispara goroutines coordenadas via `sync.WaitGroup` para buscar cotações e indicadores fundamentalistas de cada ativo ativo da carteira.
 - **Mecanismo de Scraping (`internal/market/scraper.go`):**
-  - **Ativos B3 (`.SA`):** `Scraper.ScrapeFundamentus` consulta `/detalhes.php?papel={ticker}` (com decodificação ISO-8859-1 via `charmap.ISO8859_1`) via regex para extrair **LPA**, **VPA** (com fallback para **VP/Cota**), **Div. Yield** e fallback de **Setor** (ações).
+  - **Ativos B3:** `Scraper.ScrapeFundamentus` consulta `/detalhes.php?papel={ticker}` (com decodificação ISO-8859-1 via `charmap.ISO8859_1`) via regex para extrair **LPA**, **VPA** (com fallback para **VP/Cota**), **Div. Yield** e fallback de **Setor** (ações).
   - **Ativos Internacionais:** `Scraper.ScrapeFinviz` consulta `/quote.ashx?t={ticker}` (headers completos de navegador) via regex para extrair **EPS (ttm)**, **Book/sh**, **Dividend %** e fallback de **Setor**.
 - **Resolução e Persistência de Setor (`internal/market/sector.go`):**
   - `ResolveAssetSector` consulta o **Investidor10** (`/fiis/{ticker}/`) para FIIs/FIAGROs (identificando tipo real *Tijolo / Papel / FoF / Híbrido* e segmento) e prioriza o setor estruturado do **Yahoo Finance Search** para ações BR/US e BDRs (com fallback nos scrapers).
@@ -610,7 +610,7 @@ sequenceDiagram
             Redis-->>MarketSvc: JSON com fundamentos
         else "Cache Miss (TTL padrão 1h)"
             MarketSvc->>Scraper: GetFundamentals(ctx, ticker)
-            alt "Ativo Nacional (.SA)"
+            alt "Ativo Nacional (B3)"
                 Scraper->>Fundamentus: GET detalhes.php?papel=TICKER
                 Fundamentus-->>Scraper: HTML bruto
                 Note over Scraper: Regex extrai LPA, VPA (ou VP/Cota) e Div. Yield
@@ -813,7 +813,7 @@ sequenceDiagram
     
     loop "Para cada ticker único"
         Worker->>Market: GetQuote(ctx, ticker)
-        Market-->>Worker: Preço Atual (ex: PETR4.SA = R$ 35.00)
+        Market-->>Worker: Preço Atual (ex: PETR4 = R$ 35.00)
         
         loop "Para cada alerta do ticker"
             Note over Worker: "Avalia condição (>= ou <= com tolerância 1e-6)"

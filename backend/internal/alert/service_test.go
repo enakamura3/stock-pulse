@@ -186,9 +186,9 @@ func TestService_CreateAlert(t *testing.T) {
 	t.Run("Asset Created - BR Stock", func(t *testing.T) {
 		svc, repo, mp := setupServiceTest()
 
-		repo.On("GetAssetByTicker", mock.Anything, "PETR4.SA").Return("", pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{Name: "Petrobras", Currency: "BRL"}, nil)
-		repo.On("CreateAsset", mock.Anything, "PETR4.SA", "Petrobras", "STOCK_BR", "BRL").Return("a1", nil)
+		repo.On("GetAssetByTicker", mock.Anything, "PETR4").Return("", pgx.ErrNoRows)
+		mp.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Name: "Petrobras", Currency: "BRL"}, nil)
+		repo.On("CreateAsset", mock.Anything, "PETR4", "Petrobras", "STOCK_BR", "BRL").Return("a1", nil)
 		repo.On("CreateAlert", mock.Anything, mock.Anything).Return(nil)
 
 		_, err := svc.CreateAlert(context.Background(), "u1", "PETR4.SA", 30.0, "ABOVE")

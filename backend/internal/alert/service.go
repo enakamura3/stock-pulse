@@ -40,7 +40,7 @@ func NewService(repo AlertRepository, provider market.QuoteProvider) *Service {
 
 // CreateAlert valida dados, auto-descobre o ativo se necessário e persiste o alerta.
 func (s *Service) CreateAlert(ctx context.Context, userID, ticker string, targetPrice float64, condition string) (*Alert, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 	condition = strings.ToUpper(strings.TrimSpace(condition))
 
 	if ticker == "" {

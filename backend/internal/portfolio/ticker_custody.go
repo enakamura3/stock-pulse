@@ -80,29 +80,12 @@ type TickerCustodyResponse struct {
 }
 
 func (s *Service) resolveAssetMetadataFlexible(ctx context.Context, ticker string) (*AssetMetadata, error) {
-	clean := strings.ToUpper(strings.TrimSpace(ticker))
+	clean := market.CleanTicker(ticker)
 	if clean == "" {
 		return nil, errors.New("ticker inválido")
 	}
 
-	meta, err := s.repo.GetAssetMetadataByTicker(ctx, clean)
-	if err == nil && meta != nil {
-		return meta, nil
-	}
-
-	if market.IsB3Ticker(clean) {
-		alt := market.NormalizeB3Ticker(clean)
-		if strings.HasSuffix(clean, ".SA") {
-			alt = strings.TrimSuffix(clean, ".SA")
-		}
-		if alt != clean {
-			if metaAlt, errAlt := s.repo.GetAssetMetadataByTicker(ctx, alt); errAlt == nil && metaAlt != nil {
-				return metaAlt, nil
-			}
-		}
-	}
-
-	return nil, err
+	return s.repo.GetAssetMetadataByTicker(ctx, clean)
 }
 
 func estimateNetDividendPerShare(gross float64, divType, currency, assetType string) float64 {
@@ -137,16 +120,16 @@ func sortAssetDividendsDesc(items []AssetDividendItem) {
 // GetAssetDividends retorna o histórico de proventos de mercado de um ticker.
 // Prioriza asset_event no banco e, caso ausente, consulta o pipeline único de dividendos (com cache Redis).
 func (s *Service) GetAssetDividends(ctx context.Context, ticker string) ([]AssetDividendItem, error) {
-	clean := strings.ToUpper(strings.TrimSpace(ticker))
+	clean := market.CleanTicker(ticker)
 	if clean == "" {
 		return nil, errors.New("ticker inválido")
 	}
 
 	meta, _ := s.resolveAssetMetadataFlexible(ctx, clean)
-	resolvedTicker := market.NormalizeB3Ticker(clean)
+	resolvedTicker := clean
 	assetType := ""
 	currency := "USD"
-	if strings.HasSuffix(resolvedTicker, ".SA") {
+	if market.IsB3Ticker(resolvedTicker) {
 		currency = "BRL"
 	}
 
@@ -231,15 +214,9 @@ func (s *Service) fetchLiveQuoteForTicker(ctx context.Context, rawTicker string)
 	if s.marketService == nil {
 		return nil
 	}
-	clean := strings.ToUpper(strings.TrimSpace(rawTicker))
+	clean := market.CleanTicker(rawTicker)
 	if q, err := s.marketService.GetQuote(ctx, clean); err == nil && q != nil {
 		return q
-	}
-	normalized := market.NormalizeB3Ticker(clean)
-	if normalized != clean {
-		if qSA, errSA := s.marketService.GetQuote(ctx, normalized); errSA == nil && qSA != nil {
-			return qSA
-		}
 	}
 	return nil
 }
@@ -364,7 +341,7 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 	if strings.TrimSpace(userID) == "" {
 		return nil, errors.New("usuário não autenticado")
 	}
-	cleanTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	cleanTicker := market.CleanTicker(ticker)
 	if cleanTicker == "" {
 		return nil, errors.New("ticker inválido")
 	}
@@ -377,11 +354,11 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 	meta, _ := s.resolveAssetMetadataFlexible(ctx, cleanTicker)
 	quote := s.fetchLiveQuoteForTicker(ctx, cleanTicker)
 
-	resolvedTicker := market.NormalizeB3Ticker(cleanTicker)
+	resolvedTicker := cleanTicker
 	assetName := ""
 	assetType := ""
 	assetCurrency := "USD"
-	if strings.HasSuffix(resolvedTicker, ".SA") {
+	if market.IsB3Ticker(resolvedTicker) {
 		assetCurrency = "BRL"
 	}
 

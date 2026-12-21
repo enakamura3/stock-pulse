@@ -21,7 +21,7 @@ func TestMockProvider(t *testing.T) {
 	})
 
 	t.Run("GetQuote - special tickers", func(t *testing.T) {
-		tickers := []string{"^BVSP", "^GSPC", "BRL=X", "IFIX.SA"}
+		tickers := []string{"^BVSP", "^GSPC", "BRL=X", "IFIX"}
 		for _, ticker := range tickers {
 			q, err := provider.GetQuote(ctx, ticker)
 			assert.NoError(t, err)
@@ -34,7 +34,7 @@ func TestMockProvider(t *testing.T) {
 		results, err := provider.SearchAssets(ctx, "PETR")
 		assert.NoError(t, err)
 		assert.NotEmpty(t, results)
-		assert.Equal(t, "PETR4.SA", results[0].Ticker)
+		assert.Equal(t, "PETR4", results[0].Ticker)
 	})
 
 	t.Run("HistoricalPrices", func(t *testing.T) {

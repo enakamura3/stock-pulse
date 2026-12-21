@@ -56,9 +56,9 @@ func (m *MockProvider) GetQuote(ctx context.Context, ticker string) (*Quote, err
 			Volume:        0,
 			Currency:      "BRL",
 		}, nil
-	case "IFIX.SA":
+	case "IFIX":
 		return &Quote{
-			Ticker:        "IFIX.SA",
+			Ticker:        "IFIX",
 			Name:          "IFIX",
 			Price:         3350.00,
 			Change:        5.00,
@@ -92,7 +92,7 @@ func (m *MockProvider) SearchAssets(ctx context.Context, query string) ([]Search
 	// Retorna resultado genérico
 	return []SearchResult{
 		{
-			Ticker:   "PETR4.SA",
+			Ticker:   "PETR4",
 			Name:     "Petróleo Brasileiro S.A. - Petrobras",
 			Exchange: "SAO",
 			Type:     "EQUITY",

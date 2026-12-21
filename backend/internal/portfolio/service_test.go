@@ -402,25 +402,25 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
 		now := time.Now()
 		txs := []Transaction{
-			{AssetID: "a1", Ticker: "ABCD11.SA", AssetType: "FII", AssetSector: "", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 100, ExchangeRate: 1.0, ExecutedAt: now},
-			{AssetID: "a2", Ticker: "ITUB4.SA", AssetType: "STOCK_BR", AssetSector: "Setor Manual", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 30, ExchangeRate: 1.0, ExecutedAt: now},
+			{AssetID: "a1", Ticker: "ABCD11", AssetType: "FII", AssetSector: "", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 100, ExchangeRate: 1.0, ExecutedAt: now},
+			{AssetID: "a2", Ticker: "ITUB4", AssetType: "STOCK_BR", AssetSector: "Setor Manual", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 30, ExchangeRate: 1.0, ExecutedAt: now},
 		}
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
-		ms.On("GetQuote", mock.Anything, "ABCD11.SA").Return(&market.Quote{Price: 100.0, Currency: "BRL"}, nil)
-		ms.On("GetQuote", mock.Anything, "ITUB4.SA").Return(&market.Quote{Price: 30.0, Currency: "BRL"}, nil)
-		ms.On("GetFundamentals", mock.Anything, "ABCD11.SA").Return(&market.Fundamentals{Sector: "Logística"}, nil)
-		ms.On("GetFundamentals", mock.Anything, "ITUB4.SA").Return(&market.Fundamentals{Sector: "Financeiro"}, nil)
-		sm.On("ResolveAssetSector", mock.Anything, "ABCD11.SA", "FII").Return("FII Papel — Recebíveis", nil).Once()
+		ms.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Price: 100.0, Currency: "BRL"}, nil)
+		ms.On("GetQuote", mock.Anything, "ITUB4").Return(&market.Quote{Price: 30.0, Currency: "BRL"}, nil)
+		ms.On("GetFundamentals", mock.Anything, "ABCD11").Return(&market.Fundamentals{Sector: "Logística"}, nil)
+		ms.On("GetFundamentals", mock.Anything, "ITUB4").Return(&market.Fundamentals{Sector: "Financeiro"}, nil)
+		sm.On("ResolveAssetSector", mock.Anything, "ABCD11", "FII").Return("FII Papel — Recebíveis", nil).Once()
 		repo.On("UpdateAssetSector", mock.Anything, "a1", "FII Papel — Recebíveis").Return(nil).Once()
 
 		_, pos, err := s.GetPortfolioDetails(context.Background(), "p1", "u1")
 		assert.NoError(t, err)
 		assert.Len(t, pos, 2)
 		for _, p := range pos {
-			if p.Ticker == "ABCD11.SA" {
+			if p.Ticker == "ABCD11" {
 				assert.Equal(t, "FII Papel — Recebíveis", p.Sector)
 			}
-			if p.Ticker == "ITUB4.SA" {
+			if p.Ticker == "ITUB4" {
 				assert.Equal(t, "Setor Manual", p.Sector)
 			}
 		}
@@ -527,7 +527,7 @@ func TestService_AddTransaction(t *testing.T) {
 	t.Run("Existing Asset Ignores User AssetType", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "TAEE11.SA").Return(&AssetMetadata{ID: "a1", Currency: "BRL", AssetType: "FII"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "TAEE11").Return(&AssetMetadata{ID: "a1", Currency: "BRL", AssetType: "FII"}, nil)
 
 		tx := &Transaction{PortfolioID: "p1", Ticker: "TAEE11.SA", AssetType: "STOCK_BR", Quantity: 10, UnitPrice: 35}
 		repo.On("CreateTransaction", mock.Anything, tx).Return(&Transaction{ID: "tx1"}, nil)
@@ -585,9 +585,9 @@ func TestService_AddTransaction(t *testing.T) {
 	t.Run("New Asset with Custom AssetType", func(t *testing.T) {
 		s, repo, _, mp := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "HGLG11.SA").Return((*AssetMetadata)(nil), pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "HGLG11.SA").Return(&market.Quote{Currency: "BRL", Name: "CSHG Logística"}, nil)
-		repo.On("CreateAsset", mock.Anything, "HGLG11.SA", "CSHG Logística", "FII", "BRL").Return("hglg-id", nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "HGLG11").Return((*AssetMetadata)(nil), pgx.ErrNoRows)
+		mp.On("GetQuote", mock.Anything, "HGLG11").Return(&market.Quote{Currency: "BRL", Name: "CSHG Logística"}, nil)
+		repo.On("CreateAsset", mock.Anything, "HGLG11", "CSHG Logística", "FII", "BRL").Return("hglg-id", nil)
 
 		tx := &Transaction{PortfolioID: "p1", Ticker: "HGLG11.SA", AssetType: "FII", Quantity: 10, UnitPrice: 160}
 		repo.On("CreateTransaction", mock.Anything, tx).Return(&Transaction{ID: "tx-hglg"}, nil)
@@ -826,7 +826,7 @@ func TestService_UpdateTransaction(t *testing.T) {
 	t.Run("Success Ignores User AssetType", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "TAEE11.SA").Return(&AssetMetadata{ID: "a1", Currency: "BRL", AssetType: "FII"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "TAEE11").Return(&AssetMetadata{ID: "a1", Currency: "BRL", AssetType: "FII"}, nil)
 		repo.On("UpdateTransaction", mock.Anything, mock.Anything).Return(nil)
 		repo.On("GetOldestPriceDate", mock.Anything, "a1").Return(time.Time{}, errors.New("err"))
 
@@ -875,8 +875,8 @@ func TestService_GetAssetMetadata(t *testing.T) {
 
 	t.Run("Success", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4.SA").Return(&AssetMetadata{
-			ID: "a1", Ticker: "PETR4.SA", Name: "Petrobras", AssetType: "STOCK_BR", Currency: "BRL",
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return(&AssetMetadata{
+			ID: "a1", Ticker: "PETR4", Name: "Petrobras", AssetType: "STOCK_BR", Currency: "BRL",
 		}, nil)
 
 		meta, err := s.GetAssetMetadata(context.Background(), "petr4.sa")
@@ -1328,21 +1328,21 @@ func TestService_BulkAddTransactions(t *testing.T) {
 
 	t.Run("CSV Parsing and Validation Errors", func(t *testing.T) {
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4.SA").Return(&AssetMetadata{ID: "a1", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "PETR4.SA").Return("a1", nil)
-		repo.On("GetAssetByTicker", mock.Anything, "VALE3.SA").Return("a2", nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "VALE3.SA").Return(&AssetMetadata{ID: "a2", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return(&AssetMetadata{ID: "a1", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
+		repo.On("GetAssetByTicker", mock.Anything, "PETR4").Return("a1", nil)
+		repo.On("GetAssetByTicker", mock.Anything, "VALE3").Return("a2", nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "VALE3").Return(&AssetMetadata{ID: "a2", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
 		repo.On("GetAssetByTicker", mock.Anything, "USDBRL=X").Return("c1", nil)
 		repo.On("GetDailyPrices", mock.Anything, "a1", mock.Anything, mock.Anything).Return([]DailyPrice{}, nil)
 		repo.On("GetDailyPrices", mock.Anything, "a2", mock.Anything, mock.Anything).Return([]DailyPrice{}, nil)
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
-			return tx.Ticker == "PETR4.SA"
+			return tx.Ticker == "PETR4"
 		})).Return(&Transaction{ID: "tx1"}, nil)
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
-			return tx.Ticker == "VALE3.SA"
+			return tx.Ticker == "VALE3"
 		})).Return(nil, errors.New("db insert tx error"))
-		ms.On("GetHistoricalPrices", mock.Anything, "PETR4.SA", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
-		ms.On("GetHistoricalPrices", mock.Anything, "VALE3.SA", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
+		ms.On("GetHistoricalPrices", mock.Anything, "PETR4", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
+		ms.On("GetHistoricalPrices", mock.Anything, "VALE3", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
 
 		csvContent := "Data;Ticker;Tipo;Quantidade;Preco;Cambio;Taxa\n" +
 			"invalid_row\n" +
@@ -1407,9 +1407,9 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("Insufficient Balance Error", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
 
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
@@ -1421,16 +1421,16 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("Success Atomic Conversion with Automatic Source Average Price", func(t *testing.T) {
 		s, repo, ms, mp := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL", AssetType: "FII"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL", AssetType: "FII"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 60, UnitPrice: 10.00, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -2, 0)},
-			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 40, UnitPrice: 15.00, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 60, UnitPrice: 10.00, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -2, 0)},
+			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 40, UnitPrice: 15.00, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
 
-		// Target DEST11.SA imported as new asset
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11.SA").Return((*AssetMetadata)(nil), pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "DEST11.SA").Return(&market.Quote{Name: "Fundo Destino FII", Currency: "BRL"}, nil)
-		repo.On("CreateAsset", mock.Anything, "DEST11.SA", "Fundo Destino FII", "FII", "BRL").Return("a-dest", nil)
+		// Target DEST11 imported as new asset (input may still carry .SA)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11").Return((*AssetMetadata)(nil), pgx.ErrNoRows)
+		mp.On("GetQuote", mock.Anything, "DEST11").Return(&market.Quote{Name: "Fundo Destino FII", Currency: "BRL"}, nil)
+		repo.On("CreateAsset", mock.Anything, "DEST11", "Fundo Destino FII", "FII", "BRL").Return("a-dest", nil)
 
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
 			return tx.Type == "CONVERSION_OUT" && tx.AssetID == "a-orig" &&
@@ -1449,7 +1449,7 @@ func TestService_ConvertAsset(t *testing.T) {
 
 		repo.On("GetDailyPrices", mock.Anything, "a-dest", mock.Anything, mock.Anything).Return([]DailyPrice{{}}, nil).Maybe()
 		repo.On("GetOldestPriceDate", mock.Anything, "a-dest").Return(time.Time{}, nil).Maybe()
-		ms.On("GetHistoricalPrices", mock.Anything, "DEST11.SA", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
+		ms.On("GetHistoricalPrices", mock.Anything, "DEST11", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
 
 		res, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
 			SourceTicker:    "ORIG11.SA",
@@ -1473,10 +1473,10 @@ func TestService_ConvertAsset(t *testing.T) {
 		s := NewService(repo, ms, mp, nil, &failingUOW{})
 
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11.SA").Return(&AssetMetadata{ID: "a-dest", Ticker: "DEST11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11").Return(&AssetMetadata{ID: "a-dest", Ticker: "DEST11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
 
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
@@ -1497,17 +1497,17 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("Source Asset Not Found Error", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(nil, errors.New("not found"))
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(nil, errors.New("not found"))
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
 			SourceTicker: "ORIG11.SA", TargetTicker: "DEST11.SA", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
 		})
-		assert.ErrorContains(t, err, "ativo de origem 'ORIG11.SA' não encontrado na base")
+		assert.ErrorContains(t, err, "ativo de origem 'ORIG11' não encontrado na base")
 	})
 
 	t.Run("GetTransactions Error", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, errors.New("db failure"))
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
 			SourceTicker: "ORIG11.SA", TargetTicker: "DEST11.SA", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
@@ -1518,15 +1518,15 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("Resolve Target Asset Error", func(t *testing.T) {
 		s, repo, _, mp := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11.SA").Return((*AssetMetadata)(nil), pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "DEST11.SA").Return(nil, errors.New("quote unavailable"))
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11").Return((*AssetMetadata)(nil), pgx.ErrNoRows)
+		mp.On("GetQuote", mock.Anything, "DEST11").Return(nil, errors.New("quote unavailable"))
 
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
-			SourceTicker: "ORIG11.SA", TargetTicker: "DEST11.SA", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
+			SourceTicker: "ORIG11", TargetTicker: "DEST11", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
 		})
 		assert.ErrorContains(t, err, "não encontrado no mercado")
 	})
@@ -1534,14 +1534,14 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("Same Resolved Asset ID Error", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "same-id", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "same-id", Ticker: "ORIG11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "same-id", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "same-id", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "OLD11.SA").Return(&AssetMetadata{ID: "same-id", Ticker: "OLD11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "OLD11").Return(&AssetMetadata{ID: "same-id", Ticker: "OLD11", Currency: "BRL"}, nil)
 
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
-			SourceTicker: "ORIG11.SA", TargetTicker: "OLD11.SA", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
+			SourceTicker: "ORIG11", TargetTicker: "OLD11", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
 		})
 		assert.ErrorContains(t, err, "ativo de origem e destino devem ser diferentes")
 	})
@@ -1549,17 +1549,17 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("CreateTransaction Error on CONVERSION_OUT", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11.SA").Return(&AssetMetadata{ID: "a-dest", Ticker: "DEST11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11").Return(&AssetMetadata{ID: "a-dest", Ticker: "DEST11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
 			return tx.Type == "CONVERSION_OUT"
 		})).Return(nil, errors.New("insert out failed"))
 
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
-			SourceTicker: "ORIG11.SA", TargetTicker: "DEST11.SA", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
+			SourceTicker: "ORIG11", TargetTicker: "DEST11", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
 		})
 		assert.ErrorContains(t, err, "erro ao registrar saída da conversão")
 	})
@@ -1567,10 +1567,10 @@ func TestService_ConvertAsset(t *testing.T) {
 	t.Run("CreateTransaction Error on CONVERSION_IN", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11.SA").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11.SA", Currency: "BRL"}, nil)
-		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11.SA").Return(&AssetMetadata{ID: "a-dest", Ticker: "DEST11.SA", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "ORIG11").Return(&AssetMetadata{ID: "a-orig", Ticker: "ORIG11", Currency: "BRL"}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "DEST11").Return(&AssetMetadata{ID: "a-dest", Ticker: "DEST11", Currency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
 		}, nil)
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
 			return tx.Type == "CONVERSION_OUT"
@@ -1580,19 +1580,19 @@ func TestService_ConvertAsset(t *testing.T) {
 		})).Return(nil, errors.New("insert in failed"))
 
 		_, err := s.ConvertAsset(context.Background(), "u1", "p1", ConversionRequest{
-			SourceTicker: "ORIG11.SA", TargetTicker: "DEST11.SA", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
+			SourceTicker: "ORIG11", TargetTicker: "DEST11", SourceQuantity: 100, TargetQuantity: 80, TargetUnitPrice: 12.50, ExecutedAt: execDate,
 		})
 		assert.ErrorContains(t, err, "erro ao registrar entrada da conversão")
 	})
 
 	t.Run("Helper Edge Cases", func(t *testing.T) {
-		err := validateSellQuantityFromTxs(nil, "a-orig", "ORIG11.SA", "", 0, execDate)
+		err := validateSellQuantityFromTxs(nil, "a-orig", "ORIG11", "", 0, execDate)
 		assert.ErrorContains(t, err, "quantidade de venda deve ser maior que zero")
 
 		avg := calculateAveragePriceFromTxs([]Transaction{
-			{ID: "b1", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BONUS", Quantity: 10, UnitPrice: 0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
-			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11.SA", Type: "BUY", Quantity: 100, UnitPrice: 10, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, 0, 5)},
-		}, "a-orig", "ORIG11.SA", execDate)
+			{ID: "b1", AssetID: "a-orig", Ticker: "ORIG11", Type: "BONUS", Quantity: 10, UnitPrice: 0, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, -1, 0)},
+			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11", Type: "BUY", Quantity: 100, UnitPrice: 10, ExchangeRate: 1.0, ExecutedAt: execDate.AddDate(0, 0, 5)},
+		}, "a-orig", "ORIG11", execDate)
 		assert.True(t, avg < calculator.FinancialEpsilon)
 	})
 }
@@ -1606,9 +1606,9 @@ func TestService_ConversionDividendsAndPerformance(t *testing.T) {
 
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", AssetType: "FII", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExecutedAt: d1},
-			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11.SA", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_OUT", Quantity: 100, UnitPrice: 10.0, ExecutedAt: dConv},
-			{ID: "t3", AssetID: "a-dest", Ticker: "DEST11.SA", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_IN", Quantity: 80, UnitPrice: 12.50, ExecutedAt: dConv},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", AssetType: "FII", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 10.0, ExecutedAt: d1},
+			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_OUT", Quantity: 100, UnitPrice: 10.0, ExecutedAt: dConv},
+			{ID: "t3", AssetID: "a-dest", Ticker: "DEST11", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_IN", Quantity: 80, UnitPrice: 12.50, ExecutedAt: dConv},
 		}, nil)
 		repo.On("GetAssetEvents", mock.Anything, "a-orig").Return([]AssetEvent{
 			{AssetID: "a-orig", Type: "Rendimento", GrossAmount: 0.10, CumDate: d1.AddDate(0, 0, 10), PaymentDate: d1.AddDate(0, 0, 20)},
@@ -1631,9 +1631,9 @@ func TestService_ConversionDividendsAndPerformance(t *testing.T) {
 
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
-			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11.SA", AssetType: "FII", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 10.0, TotalCost: 1000, ExchangeRate: 1.0, ExecutedAt: dStart},
-			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11.SA", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_OUT", Quantity: 100, UnitPrice: 10.0, TotalCost: 1000, ExchangeRate: 1.0, ExecutedAt: dConv},
-			{ID: "t3", AssetID: "a-dest", Ticker: "DEST11.SA", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_IN", Quantity: 80, UnitPrice: 12.5, TotalCost: 1000, ExchangeRate: 1.0, ExecutedAt: dConv},
+			{ID: "t1", AssetID: "a-orig", Ticker: "ORIG11", AssetType: "FII", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 10.0, TotalCost: 1000, ExchangeRate: 1.0, ExecutedAt: dStart},
+			{ID: "t2", AssetID: "a-orig", Ticker: "ORIG11", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_OUT", Quantity: 100, UnitPrice: 10.0, TotalCost: 1000, ExchangeRate: 1.0, ExecutedAt: dConv},
+			{ID: "t3", AssetID: "a-dest", Ticker: "DEST11", AssetType: "FII", Currency: "BRL", Type: "CONVERSION_IN", Quantity: 80, UnitPrice: 12.5, TotalCost: 1000, ExchangeRate: 1.0, ExecutedAt: dConv},
 		}, nil)
 		repo.On("GetDailyPrices", mock.Anything, "a-orig", mock.Anything, mock.Anything).Return([]DailyPrice{
 			{AssetID: "a-orig", PriceDate: dStart, ClosePrice: 10.0},
@@ -1651,14 +1651,14 @@ func TestService_ConversionDividendsAndPerformance(t *testing.T) {
 		// Last point: 80 * 13.75 = 1100 over 1000 => +10% TWRR with no conversion jump
 		assert.InDelta(t, 10.0, ptsFull[len(ptsFull)-1].ReturnPct, 0.01)
 
-		// Filtered by DEST11.SA only: starts on dConv with 80*12.5=1000, ends at 1100 => +10%
-		ptsSingle, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", []string{"DEST11.SA"})
+		// Filtered by DEST11 only: starts on dConv with 80*12.5=1000, ends at 1100 => +10%
+		ptsSingle, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", []string{"DEST11"})
 		assert.NoError(t, err)
 		assert.NotEmpty(t, ptsSingle)
 		assert.InDelta(t, 10.0, ptsSingle[len(ptsSingle)-1].ReturnPct, 0.01)
 
-		// Filtered by ORIG11.SA only: conversion out treats exit as outflow at dConv => 0% return
-		ptsSourceOnly, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", []string{"ORIG11.SA"})
+		// Filtered by ORIG11 only: conversion out treats exit as outflow at dConv => 0% return
+		ptsSourceOnly, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", []string{"ORIG11"})
 		assert.NoError(t, err)
 		assert.NotEmpty(t, ptsSourceOnly)
 		assert.InDelta(t, 0.0, ptsSourceOnly[len(ptsSourceOnly)-1].ReturnPct, 0.01)

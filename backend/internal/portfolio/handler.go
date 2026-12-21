@@ -373,8 +373,8 @@ func (h *Handler) ConvertAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payload.SourceTicker = strings.ToUpper(strings.TrimSpace(payload.SourceTicker))
-	payload.TargetTicker = strings.ToUpper(strings.TrimSpace(payload.TargetTicker))
+	payload.SourceTicker = market.CleanTicker(payload.SourceTicker)
+	payload.TargetTicker = market.CleanTicker(payload.TargetTicker)
 	payload.TargetAssetType = strings.ToUpper(strings.TrimSpace(payload.TargetAssetType))
 	if payload.TargetAssetType != "" && !validAssetTypes[payload.TargetAssetType] {
 		httputils.RespondWithError(w, http.StatusBadRequest, "Tipo de ativo inválido")
@@ -542,7 +542,7 @@ func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 // GetAssetMetadata retorna os metadados cadastrados do ativo (ID, tipo, moeda) pelo ticker.
 func (h *Handler) GetAssetMetadata(w http.ResponseWriter, r *http.Request) {
 	ticker := chi.URLParam(r, "ticker")
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 	if ticker == "" {
 		httputils.RespondWithError(w, http.StatusBadRequest, "Ticker é obrigatório")
 		return

@@ -15,6 +15,7 @@ import {
   formatMoney,
   formatUnitPriceInput,
   getLocalDateString,
+  isB3TickerLocal,
   parseCurrency,
 } from '@/components/portfolio/helpers';
 import { buildTickerHref } from '@/components/ui/TickerLink';
@@ -521,7 +522,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
     setTxQuantity('');
     setTxFee('');
     setTxExecutedAt(getLocalDateString());
-    const curr = quote?.currency || custody?.currency || (resolvedTicker.endsWith('.SA') ? 'BRL' : 'USD');
+    const curr = quote?.currency || custody?.currency || (isB3TickerLocal(resolvedTicker) ? 'BRL' : 'USD');
     setTxTicker(resolvedTicker);
     setTxSearchQuery(resolvedTicker);
     setTxAssetCurrency(curr);
@@ -609,7 +610,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
 
   if (!user) return null;
 
-  const effectiveCurrency = quote?.currency || custody?.currency || (resolvedTicker.endsWith('.SA') ? 'BRL' : 'USD');
+  const effectiveCurrency = quote?.currency || custody?.currency || (isB3TickerLocal(resolvedTicker) ? 'BRL' : 'USD');
   const activePositionsForModal: Position[] =
     custody?.portfolios
       .filter((p) => p.portfolio_id === targetTxPortfolioId && p.status === 'ACTIVE')

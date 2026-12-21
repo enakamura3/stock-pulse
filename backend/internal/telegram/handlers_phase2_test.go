@@ -127,16 +127,14 @@ func TestHandlers_Phase2_HandleChangePortfolio_ActiveIndicator(t *testing.T) {
 func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 	h, svc, _, mSvc, _, alertSvc, wSvc := setupHandlersTestWithWatchlist()
 
-	t.Run("HandleQuote with B3 ticker fallback to .SA", func(t *testing.T) {
+	t.Run("HandleQuote cleans B3 ticker suffix", func(t *testing.T) {
 		mCtx := new(MockTelebotContext)
 		mCtx.On("Chat").Return(&telebot.Chat{ID: 123})
-		mCtx.On("Args").Return([]string{"VALE3"})
+		mCtx.On("Args").Return([]string{"VALE3.SA"})
 		mCtx.On("Callback").Return((*telebot.Callback)(nil))
 
-		// VALE3 direct fails, VALE3.SA succeeds
-		mSvc.On("GetQuote", mock.Anything, "VALE3").Return((*market.Quote)(nil), errors.New("not found")).Once()
-		mSvc.On("GetQuote", mock.Anything, "VALE3.SA").Return(&market.Quote{
-			Ticker: "VALE3.SA",
+		mSvc.On("GetQuote", mock.Anything, "VALE3").Return(&market.Quote{
+			Ticker: "VALE3",
 			Name:   "Vale",
 			Price:  65.50,
 		}, nil).Once()
@@ -149,19 +147,17 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("HandleAnalysis with B3 ticker fallback to .SA", func(t *testing.T) {
+	t.Run("HandleAnalysis cleans B3 ticker suffix", func(t *testing.T) {
 		mCtx := new(MockTelebotContext)
 		mCtx.On("Chat").Return(&telebot.Chat{ID: 123})
-		mCtx.On("Args").Return([]string{"WEGE3"})
+		mCtx.On("Args").Return([]string{"WEGE3.SA"})
 		mCtx.On("Callback").Return((*telebot.Callback)(nil))
 
-		mSvc.On("GetFundamentals", mock.Anything, "WEGE3").Return((*market.Fundamentals)(nil), errors.New("not found")).Once()
-		mSvc.On("GetFundamentals", mock.Anything, "WEGE3.SA").Return(&market.Fundamentals{
-			Ticker: "WEGE3.SA", EPS: 1.5, BookValue: 12.0,
+		mSvc.On("GetFundamentals", mock.Anything, "WEGE3").Return(&market.Fundamentals{
+			Ticker: "WEGE3", EPS: 1.5, BookValue: 12.0,
 		}, nil).Once()
-		mSvc.On("GetQuote", mock.Anything, "WEGE3").Return((*market.Quote)(nil), errors.New("not found")).Once()
-		mSvc.On("GetQuote", mock.Anything, "WEGE3.SA").Return(&market.Quote{
-			Ticker: "WEGE3.SA", Price: 50.0,
+		mSvc.On("GetQuote", mock.Anything, "WEGE3").Return(&market.Quote{
+			Ticker: "WEGE3", Price: 50.0,
 		}, nil).Once()
 
 		mCtx.On("Send", mock.MatchedBy(func(msg string) bool {
@@ -172,7 +168,7 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("HandleText EXPECT_TICKER B3 fallback", func(t *testing.T) {
+	t.Run("HandleText EXPECT_TICKER uses canonical B3 ticker", func(t *testing.T) {
 		mCtx := new(MockTelebotContext)
 		mCtx.On("Chat").Return(&telebot.Chat{ID: 123})
 		mCtx.On("Text").Return("ITUB4")
@@ -182,13 +178,12 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 			Step: "EXPECT_TICKER",
 		}, nil).Twice()
 
-		mSvc.On("GetQuote", mock.Anything, "ITUB4").Return((*market.Quote)(nil), errors.New("not found")).Once()
-		mSvc.On("GetQuote", mock.Anything, "ITUB4.SA").Return(&market.Quote{
-			Ticker: "ITUB4.SA",
+		mSvc.On("GetQuote", mock.Anything, "ITUB4").Return(&market.Quote{
+			Ticker: "ITUB4",
 		}, nil).Once()
 
 		svc.On("SetConversationState", mock.Anything, int64(123), mock.MatchedBy(func(st ConversationState) bool {
-			return st.Step == "EXPECT_TYPE" && st.Ticker == "ITUB4.SA"
+			return st.Step == "EXPECT_TYPE" && st.Ticker == "ITUB4"
 		})).Return(nil).Once()
 
 		mCtx.On("Send", mock.MatchedBy(func(msg string) bool {
@@ -199,7 +194,7 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("HandleText ALERT_EXPECT_TICKER B3 fallback", func(t *testing.T) {
+	t.Run("HandleText ALERT_EXPECT_TICKER uses canonical B3 ticker", func(t *testing.T) {
 		mCtx := new(MockTelebotContext)
 		mCtx.On("Chat").Return(&telebot.Chat{ID: 123})
 		mCtx.On("Text").Return("BBDC4")
@@ -208,13 +203,12 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 			Step: "ALERT_EXPECT_TICKER",
 		}, nil).Once()
 
-		mSvc.On("GetQuote", mock.Anything, "BBDC4").Return((*market.Quote)(nil), errors.New("not found")).Once()
-		mSvc.On("GetQuote", mock.Anything, "BBDC4.SA").Return(&market.Quote{
-			Ticker: "BBDC4.SA",
+		mSvc.On("GetQuote", mock.Anything, "BBDC4").Return(&market.Quote{
+			Ticker: "BBDC4",
 		}, nil).Once()
 
 		svc.On("SetConversationState", mock.Anything, int64(123), mock.MatchedBy(func(st ConversationState) bool {
-			return st.Step == "ALERT_EXPECT_COND" && st.Ticker == "BBDC4.SA"
+			return st.Step == "ALERT_EXPECT_COND" && st.Ticker == "BBDC4"
 		})).Return(nil).Once()
 
 		mCtx.On("Send", mock.MatchedBy(func(msg string) bool {
@@ -225,7 +219,7 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("handleWatchlistAddTicker B3 fallback", func(t *testing.T) {
+	t.Run("handleWatchlistAddTicker cleans B3 ticker suffix", func(t *testing.T) {
 		mCtx := new(MockTelebotContext)
 		mCtx.On("Chat").Return(&telebot.Chat{ID: 123})
 
@@ -233,14 +227,13 @@ func TestHandlers_Phase2_B3TickerFallback(t *testing.T) {
 			{ID: "w1"},
 		}, nil).Once()
 
-		wSvc.On("AddAssetToWatchlist", mock.Anything, "w1", "00000000-0000-0000-0000-000000000000", "PETR4").Return((*watchlist.Item)(nil), errors.New("not found")).Once()
-		wSvc.On("AddAssetToWatchlist", mock.Anything, "w1", "00000000-0000-0000-0000-000000000000", "PETR4.SA").Return(&watchlist.Item{Ticker: "PETR4.SA"}, nil).Once()
+		wSvc.On("AddAssetToWatchlist", mock.Anything, "w1", "00000000-0000-0000-0000-000000000000", "PETR4").Return(&watchlist.Item{Ticker: "PETR4"}, nil).Once()
 
 		mCtx.On("Send", mock.MatchedBy(func(msg string) bool {
 			return strings.Contains(msg, "PETR4") && !strings.Contains(msg, "PETR4.SA") && strings.Contains(msg, "adicionado aos seus Favoritos")
 		}), mock.Anything).Return(nil).Once()
 
-		err := h.handleWatchlistAddTicker(mCtx, "petr4")
+		err := h.handleWatchlistAddTicker(mCtx, "petr4.sa")
 		assert.NoError(t, err)
 	})
 

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
 type BulkImportResult struct {
@@ -49,7 +51,7 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 		}
 
 		dateStr := strings.TrimSpace(row[0])
-		ticker := strings.ToUpper(strings.TrimSpace(row[1]))
+		ticker := market.CleanTicker(row[1])
 		txType := strings.ToUpper(strings.TrimSpace(row[2]))
 		qtyStr := strings.TrimSpace(row[3])
 		priceStr := strings.TrimSpace(row[4])

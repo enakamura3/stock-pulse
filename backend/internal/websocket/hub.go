@@ -102,14 +102,15 @@ func (c *Client) ReadPump() {
 			count := 0
 			limitExceeded := false
 			for _, ticker := range wsMsg.Tickers {
-				if ticker != "" {
+				cleanTicker := market.CleanTicker(ticker)
+				if cleanTicker != "" {
 					if count >= MaxSubscriptionsPerClient {
 						limitExceeded = true
 						break
 					}
-					c.subscribed[ticker] = true
+					c.subscribed[cleanTicker] = true
 					count++
-					slog.Info("Cliente assinou ticker via WebSocket", "user_id", c.UserID, "ticker", ticker)
+					slog.Info("Cliente assinou ticker via WebSocket", "user_id", c.UserID, "ticker", cleanTicker)
 				}
 			}
 			if limitExceeded {
@@ -126,8 +127,9 @@ func (c *Client) ReadPump() {
 			}
 		case "unsubscribe":
 			for _, ticker := range wsMsg.Tickers {
-				delete(c.subscribed, ticker)
-				slog.Info("Cliente cancelou assinatura do ticker via WebSocket", "user_id", c.UserID, "ticker", ticker)
+				cleanTicker := market.CleanTicker(ticker)
+				delete(c.subscribed, cleanTicker)
+				slog.Info("Cliente cancelou assinatura do ticker via WebSocket", "user_id", c.UserID, "ticker", cleanTicker)
 			}
 		}
 		c.mu.Unlock()

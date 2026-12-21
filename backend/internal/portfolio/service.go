@@ -416,7 +416,7 @@ func (s *Service) AddTransaction(ctx context.Context, userID string, tx *Transac
 		return nil, errors.New("carteira não encontrada ou acesso não autorizado")
 	}
 
-	tx.Ticker = strings.ToUpper(strings.TrimSpace(tx.Ticker))
+	tx.Ticker = market.CleanTicker(tx.Ticker)
 	if tx.Ticker == "" {
 		return nil, errors.New("ticker do ativo inválido")
 	}
@@ -458,12 +458,12 @@ func (s *Service) ConvertAsset(ctx context.Context, userID, portfolioID string, 
 		return nil, errors.New("carteira não encontrada ou acesso não autorizado")
 	}
 
-	sourceTicker := strings.ToUpper(strings.TrimSpace(req.SourceTicker))
-	targetTicker := strings.ToUpper(strings.TrimSpace(req.TargetTicker))
+	sourceTicker := market.CleanTicker(req.SourceTicker)
+	targetTicker := market.CleanTicker(req.TargetTicker)
 	if sourceTicker == "" || targetTicker == "" {
 		return nil, errors.New("tickers de origem e destino são obrigatórios")
 	}
-	if strings.TrimSuffix(sourceTicker, ".SA") == strings.TrimSuffix(targetTicker, ".SA") {
+	if sourceTicker == targetTicker {
 		return nil, errors.New("ativo de origem e destino devem ser diferentes")
 	}
 	if req.SourceQuantity <= calculator.FinancialEpsilon || req.TargetQuantity <= calculator.FinancialEpsilon || req.TargetUnitPrice <= calculator.FinancialEpsilon {
@@ -585,7 +585,7 @@ type PerformancePoint struct {
 
 // BackfillHistoricalPrices busca e persiste até 10 anos de histórico diário do ativo via MarketService.
 func (s *Service) BackfillHistoricalPrices(ctx context.Context, assetID, ticker string) error {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 	historicalPrices, err := s.marketService.GetHistoricalPrices(ctx, ticker, "10y")
 	if err != nil {
 		return err
@@ -675,7 +675,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID, portfolioID, tx
 		return errors.New("carteira não encontrada ou acesso não autorizado")
 	}
 
-	tx.Ticker = strings.ToUpper(strings.TrimSpace(tx.Ticker))
+	tx.Ticker = market.CleanTicker(tx.Ticker)
 	if tx.Ticker == "" {
 		return errors.New("ticker do ativo inválido")
 	}
@@ -769,7 +769,7 @@ func (s *Service) GetUnifiedTransactions(ctx context.Context, portfolioID, userI
 // BackfillGap realiza uma chamada histórica direcionada ao provedor para preencher buracos no histórico diário.
 // Ele baixa desde missingDate-5 dias até a data mais antiga registrada no banco.
 func (s *Service) BackfillGap(ctx context.Context, ticker string, missingDate time.Time) error {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 	assetID, err := s.repo.GetAssetByTicker(ctx, ticker)
 	if err != nil {
 		// Se a moeda nem existe, criamos como ativo silenciosamente
@@ -820,7 +820,7 @@ func (s *Service) BackfillGap(ctx context.Context, ticker string, missingDate ti
 
 // GetAssetMetadata retorna os metadados cadastrados de um ativo pelo ticker.
 func (s *Service) GetAssetMetadata(ctx context.Context, ticker string) (*AssetMetadata, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 	if ticker == "" {
 		return nil, errors.New("ticker inválido")
 	}
@@ -859,9 +859,9 @@ func (s *Service) validateSellQuantity(ctx context.Context, userID, portfolioID,
 
 func filterAndSortAssetTxs(txs []Transaction, assetID, ticker, excludeTxID string) []Transaction {
 	var relevantTxs []Transaction
-	upperTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	upperTicker := market.CleanTicker(ticker)
 	for _, t := range txs {
-		match := (assetID != "" && t.AssetID == assetID) || (upperTicker != "" && strings.ToUpper(strings.TrimSpace(t.Ticker)) == upperTicker)
+		match := (assetID != "" && t.AssetID == assetID) || (upperTicker != "" && market.CleanTicker(t.Ticker) == upperTicker)
 		if match {
 			if excludeTxID != "" && t.ID == excludeTxID {
 				continue

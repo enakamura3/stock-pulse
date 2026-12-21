@@ -1511,11 +1511,9 @@ func (h *Handlers) getCustodyPosition(ctx context.Context, portfolioID, userID, 
 	if err != nil {
 		return nil, err
 	}
-	cleanTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	cleanTicker := cleanTickerForDisplay(ticker)
 	for _, pos := range positions {
-		posTicker := strings.ToUpper(strings.TrimSpace(pos.Ticker))
-		if posTicker == cleanTicker ||
-			(isB3Ticker(cleanTicker) && (posTicker == cleanTicker+".SA" || posTicker+".SA" == cleanTicker)) {
+		if tickersMatch(pos.Ticker, cleanTicker) {
 			p := pos
 			return &p, nil
 		}
@@ -1578,14 +1576,8 @@ func (h *Handlers) handleQuickWatchlistAdd(c telebot.Context, ticker string) err
 		return c.Send("❌ Erro ao buscar lista de favoritos.")
 	}
 
-	resolvedTicker := strings.ToUpper(strings.TrimSpace(ticker))
+	resolvedTicker := cleanTickerForDisplay(ticker)
 	_, err = h.watchlistSvc.AddAssetToWatchlist(ctx, lists[0].ID, userIDStr, resolvedTicker)
-	if err != nil && isB3Ticker(resolvedTicker) && !strings.HasSuffix(resolvedTicker, ".SA") {
-		if _, errSA := h.watchlistSvc.AddAssetToWatchlist(ctx, lists[0].ID, userIDStr, resolvedTicker+".SA"); errSA == nil {
-			resolvedTicker = resolvedTicker + ".SA"
-			err = nil
-		}
-	}
 
 	if err != nil {
 		return c.Send(fmt.Sprintf("⚠️ Não foi possível adicionar *%s* aos Favoritos: %s", escapeMarkdown(cleanTickerForDisplay(resolvedTicker)), escapeMarkdown(err.Error())), telebot.ModeMarkdown)

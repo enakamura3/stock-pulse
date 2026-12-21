@@ -143,6 +143,7 @@ func TestProvider_GetQuote(t *testing.T) {
 
 	t.Run("Open Price From Indicators", func(t *testing.T) {
 		handler := func(w http.ResponseWriter, r *http.Request) {
+			assert.Contains(t, r.URL.Path, "PETR4.SA")
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte(`{
 				"chart": {
@@ -164,8 +165,9 @@ func TestProvider_GetQuote(t *testing.T) {
 		p, server := setupProviderTest(handler)
 		defer server.Close()
 
-		q, err := p.GetQuote(context.Background(), "PETR4.SA")
+		q, err := p.GetQuote(context.Background(), "PETR4")
 		assert.NoError(t, err)
+		assert.Equal(t, "PETR4", q.Ticker)
 		assert.InDelta(t, 38.10, q.Open, 0.0001)
 		assert.InDelta(t, 38.95, q.Price, 0.0001)
 		assert.InDelta(t, 38.00, q.PreviousClose, 0.0001)
@@ -173,6 +175,7 @@ func TestProvider_GetQuote(t *testing.T) {
 
 	t.Run("Open Price With Nil First Element", func(t *testing.T) {
 		handler := func(w http.ResponseWriter, r *http.Request) {
+			assert.Contains(t, r.URL.Path, "VALE3.SA")
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte(`{
 				"chart": {
@@ -193,8 +196,9 @@ func TestProvider_GetQuote(t *testing.T) {
 		p, server := setupProviderTest(handler)
 		defer server.Close()
 
-		q, err := p.GetQuote(context.Background(), "VALE3.SA")
+		q, err := p.GetQuote(context.Background(), "VALE3")
 		assert.NoError(t, err)
+		assert.Equal(t, "VALE3", q.Ticker)
 		assert.InDelta(t, 59.20, q.Open, 0.0001)
 	})
 }
@@ -216,6 +220,7 @@ func TestProvider_SearchAssets(t *testing.T) {
 					{"symbol": "AAPL", "longname": "Apple Inc.", "exchange": "NMS", "quoteType": "EQUITY"},
 					{"symbol": "AAP", "shortname": "Advance Auto Parts", "exchange": "NYQ", "quoteType": "EQUITY"},
 					{"symbol": "AAPL.BA", "exchange": "BUE", "quoteType": "EQUITY"},
+					{"symbol": "PETR4.SA", "longname": "Petrobras", "exchange": "SAO", "quoteType": "EQUITY"},
 					{"symbol": ""}
 				]
 			}`))
@@ -225,10 +230,11 @@ func TestProvider_SearchAssets(t *testing.T) {
 
 		res, err := p.SearchAssets(context.Background(), "AAPL")
 		assert.NoError(t, err)
-		assert.Len(t, res, 3) // Empty symbol is ignored
+		assert.Len(t, res, 4) // Empty symbol is ignored
 		assert.Equal(t, "Apple Inc.", res[0].Name)
 		assert.Equal(t, "Advance Auto Parts", res[1].Name)
 		assert.Equal(t, "AAPL.BA", res[2].Name) // Fallback to symbol
+		assert.Equal(t, "PETR4", res[3].Ticker) // .SA stripped at Yahoo adapter boundary
 	})
 
 	t.Run("HTTP Error", func(t *testing.T) {

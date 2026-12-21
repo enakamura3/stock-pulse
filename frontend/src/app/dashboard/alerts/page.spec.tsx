@@ -99,7 +99,7 @@ describe('AlertsPage', () => {
         return Promise.resolve({
           ok: true,
           json: async () => [
-            { ticker: 'PETR4.SA', name: 'Petrobras', exchange: 'BVMF', type: 'Equity' },
+            { ticker: 'PETR4', name: 'Petrobras', exchange: 'BVMF', type: 'Equity' },
           ],
         });
       }
@@ -112,7 +112,7 @@ describe('AlertsPage', () => {
       </ThemeProvider>
     );
 
-    const searchInput = screen.getByPlaceholderText(/Ticker\.\.\. Ex: VALE3\.SA/i);
+    const searchInput = screen.getByPlaceholderText(/Ticker\.\.\. Ex: VALE3/i);
 
     // Enter search text
     fireEvent.change(searchInput, { target: { value: 'PETR' } });
@@ -127,7 +127,7 @@ describe('AlertsPage', () => {
     });
 
     // Dropdown item should appear
-    const item = screen.getByText('PETR4.SA');
+    const item = screen.getByText('PETR4');
     expect(item).toBeInTheDocument();
 
     // Trigger mouse enter and leave on dropdown item
@@ -198,11 +198,11 @@ describe('AlertsPage', () => {
     (apiFetch as any).mockImplementationOnce((url: string) => {
       return Promise.resolve({
         ok: true,
-        json: async () => [{ ticker: 'VALE3.SA', name: 'Vale', exchange: 'BVMF', type: 'Equity' }],
+        json: async () => [{ ticker: 'VALE3', name: 'Vale', exchange: 'BVMF', type: 'Equity' }],
       });
     });
 
-    const searchInput = screen.getByPlaceholderText(/Ticker\.\.\. Ex: VALE3\.SA/i);
+    const searchInput = screen.getByPlaceholderText(/Ticker\.\.\. Ex: VALE3/i);
     fireEvent.change(searchInput, { target: { value: 'VALE' } });
     act(() => {
       vi.advanceTimersByTime(400);
@@ -211,7 +211,7 @@ describe('AlertsPage', () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByText('VALE3.SA'));
+    fireEvent.click(screen.getByText('VALE3'));
     vi.useRealTimers();
 
     // Change condition to BELOW

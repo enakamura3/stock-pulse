@@ -197,14 +197,8 @@ func (h *Handlers) handleWatchlistAddTicker(c telebot.Context, text string) erro
 		return c.Send("❌ Erro ao buscar lista de favoritos.")
 	}
 
-	resolvedTicker := ticker
-	_, err = h.watchlistSvc.AddAssetToWatchlist(ctx, lists[0].ID, userIDStr, ticker)
-	if err != nil && isB3Ticker(ticker) && !strings.HasSuffix(ticker, ".SA") {
-		if _, errSA := h.watchlistSvc.AddAssetToWatchlist(ctx, lists[0].ID, userIDStr, ticker+".SA"); errSA == nil {
-			resolvedTicker = ticker + ".SA"
-			err = nil
-		}
-	}
+	resolvedTicker := cleanTickerForDisplay(ticker)
+	_, err = h.watchlistSvc.AddAssetToWatchlist(ctx, lists[0].ID, userIDStr, resolvedTicker)
 	if err != nil {
 		menu := &telebot.ReplyMarkup{}
 		btnCancel := menu.Data("❌ Cancelar", "btn_cancel_op")
@@ -312,13 +306,8 @@ func (h *Handlers) handleQuickWatchlistToggle(c telebot.Context, source, ticker 
 		}
 		_ = c.Respond(&telebot.CallbackResponse{Text: "💔 Removido dos Favoritos!"})
 	} else {
-		resolvedTicker := strings.ToUpper(strings.TrimSpace(ticker))
+		resolvedTicker := cleanTickerForDisplay(ticker)
 		_, err = h.watchlistSvc.AddAssetToWatchlist(ctx, wlID, userIDStr, resolvedTicker)
-		if err != nil && isB3Ticker(resolvedTicker) && !strings.HasSuffix(resolvedTicker, ".SA") {
-			if _, errSA := h.watchlistSvc.AddAssetToWatchlist(ctx, wlID, userIDStr, resolvedTicker+".SA"); errSA == nil {
-				err = nil
-			}
-		}
 		if err != nil {
 			slog.Error("Falha ao adicionar favorito via toggle", "error", err, "ticker", resolvedTicker)
 			_ = c.Respond(&telebot.CallbackResponse{Text: "⚠️ Não foi possível adicionar aos Favoritos."})

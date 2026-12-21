@@ -260,9 +260,7 @@ func (s *Scraper) FetchEquitySector(ctx context.Context, ticker, assetType strin
 }
 
 func (s *Scraper) fetchInvestidor10Page(ctx context.Context, category, ticker string) (string, error) {
-	clean := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(ticker), ".SA"))
-	clean = strings.TrimSuffix(clean, ".sa")
-	clean = strings.TrimSpace(clean)
+	clean := strings.ToLower(CleanTicker(ticker))
 	if clean == "" {
 		return "", fmt.Errorf("ticker inválido para consulta no investidor10")
 	}

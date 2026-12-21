@@ -82,14 +82,14 @@ func getAssetTypeEmoji(assetType, ticker string) string {
 		return "🇺🇸"
 	}
 
-	if !strings.HasSuffix(tickerUpper, ".SA") && !isB3Ticker(tickerUpper) {
+	if !isB3Ticker(tickerUpper) {
 		if strings.Contains(tickerUpper, "-") {
 			return "🪙"
 		}
 		return "🇺🇸"
 	}
 
-	if typeUpper != "STOCK" && (strings.HasSuffix(tickerUpper, "11.SA") || strings.HasSuffix(tickerUpper, "11")) {
+	if typeUpper != "STOCK" && strings.HasSuffix(cleanTickerForDisplay(tickerUpper), "11") {
 		return "🏢"
 	}
 	return "📈"

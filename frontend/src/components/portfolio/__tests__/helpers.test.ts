@@ -485,26 +485,27 @@ describe('Portfolio Helpers', () => {
     });
 
     it('infers BDRs correctly', () => {
-      expect(determineAssetTypeLocal('AAPL34.SA', 'Apple Inc BDR', 'BRL')).toBe('BDR');
-      expect(determineAssetTypeLocal('MSFT35.SA', 'Microsoft BDR', 'BRL')).toBe('BDR');
+      expect(determineAssetTypeLocal('AAPL34', 'Apple Inc BDR', 'BRL')).toBe('BDR');
+      expect(determineAssetTypeLocal('MSFT35', 'Microsoft BDR', 'BRL')).toBe('BDR');
       expect(determineAssetTypeLocal('GOGL39.SA', 'Alphabet BDR', 'BRL')).toBe('BDR');
     });
 
-    it('infers Brazilian 11.SA assets properly (Fiagro, ETF, FII, Stock)', () => {
-      expect(determineAssetTypeLocal('VGIA11.SA', 'Valora FIAGRO', 'BRL')).toBe('FIAGRO');
-      expect(determineAssetTypeLocal('BOVA11.SA', 'iShares Ibovespa ETF', 'BRL')).toBe('ETF_BR');
-      expect(determineAssetTypeLocal('IVVB11.SA', 'iShares S&P 500 Fundo de Índice', 'BRL')).toBe('ETF_BR');
-      expect(determineAssetTypeLocal('HGLG11.SA', 'CSHG Logística Fundo Imobiliário', 'BRL')).toBe('FII');
-      expect(determineAssetTypeLocal('MXRF11.SA', 'Maxi Renda FII', 'BRL')).toBe('FII');
-      expect(determineAssetTypeLocal('TAEE11.SA', 'Transmissora Aliança de Energia Elétrica S.A.', 'BRL')).toBe('STOCK_BR');
-      expect(determineAssetTypeLocal('SANB11.SA', 'Banco Santander Brasil S.A.', 'BRL')).toBe('STOCK_BR');
-      expect(determineAssetTypeLocal('UNKNOWN11.SA', '', 'BRL')).toBe('STOCK_BR');
+    it('infers Brazilian 11 assets properly (Fiagro, ETF, FII, Stock)', () => {
+      expect(determineAssetTypeLocal('VGIA11', 'Valora FIAGRO', 'BRL')).toBe('FIAGRO');
+      expect(determineAssetTypeLocal('BOVA11', 'iShares Ibovespa ETF', 'BRL')).toBe('ETF_BR');
+      expect(determineAssetTypeLocal('IVVB11', 'iShares S&P 500 Fundo de Índice', 'BRL')).toBe('ETF_BR');
+      expect(determineAssetTypeLocal('HGLG11', 'CSHG Logística Fundo Imobiliário', 'BRL')).toBe('FII');
+      expect(determineAssetTypeLocal('MXRF11', 'Maxi Renda FII', 'BRL')).toBe('FII');
+      expect(determineAssetTypeLocal('TAEE11', 'Transmissora Aliança de Energia Elétrica S.A.', 'BRL')).toBe('STOCK_BR');
+      expect(determineAssetTypeLocal('SANB11', 'Banco Santander Brasil S.A.', 'BRL')).toBe('STOCK_BR');
+      expect(determineAssetTypeLocal('UNKNOWN11', '', 'BRL')).toBe('STOCK_BR');
     });
 
     it('infers standard Brazilian equities correctly', () => {
-      expect(determineAssetTypeLocal('PETR4.SA', 'Petrobras PN', 'BRL')).toBe('STOCK_BR');
-      expect(determineAssetTypeLocal('VALE3.SA', 'Vale ON', 'BRL')).toBe('STOCK_BR');
+      expect(determineAssetTypeLocal('PETR4', 'Petrobras PN', 'BRL')).toBe('STOCK_BR');
+      expect(determineAssetTypeLocal('VALE3', 'Vale ON', 'BRL')).toBe('STOCK_BR');
       expect(determineAssetTypeLocal(undefined as any, '', '')).toBe('STOCK_US');
+      expect(determineAssetTypeLocal('PETR4', '', undefined as any)).toBe('STOCK_BR');
       expect(determineAssetTypeLocal('PETR4.SA', '', undefined as any)).toBe('STOCK_BR');
     });
 

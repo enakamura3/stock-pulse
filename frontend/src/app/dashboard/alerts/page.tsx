@@ -271,7 +271,7 @@ export default function AlertsPage() {
                     if (selectedAsset) setSelectedAsset(null);
                   }}
                   onFocus={() => { if (searchResults.length > 0) setShowDropdown(true); }}
-                  placeholder="Ticker... Ex: VALE3.SA, AAPL"
+                  placeholder="Ticker... Ex: VALE3, AAPL"
                   autoComplete="off"
                   required
                   style={{ width: '100%', padding: '0.6rem 0.9rem' }}

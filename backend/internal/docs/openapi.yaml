@@ -299,7 +299,7 @@ paths:
           required: true
           schema:
             type: string
-            example: PETR4.SA
+            example: PETR4
       responses:
         '200':
           description: Cotação retornada com sucesso
@@ -337,7 +337,7 @@ paths:
           required: true
           schema:
             type: string
-            example: PETR4.SA
+            example: PETR4
         - name: range
           in: query
           required: false
@@ -366,7 +366,7 @@ paths:
           required: true
           schema:
             type: string
-            example: PETR4.SA
+            example: PETR4
       responses:
         '200':
           description: Indicadores fundamentalistas retornados com sucesso
@@ -422,7 +422,7 @@ paths:
           required: true
           schema:
             type: string
-            example: PETR4.SA
+            example: PETR4
       responses:
         '200':
           description: Metadados do ativo cadastrado
@@ -442,7 +442,7 @@ paths:
           required: true
           schema:
             type: string
-            example: PETR4.SA
+            example: PETR4
       responses:
         '200':
           description: Lista de proventos do ativo
@@ -462,7 +462,7 @@ paths:
           required: true
           schema:
             type: string
-            example: PETR4.SA
+            example: PETR4
       responses:
         '200':
           description: Posição, operações e proventos do usuário no ativo por carteira e consolidado
@@ -767,7 +767,7 @@ paths:
               properties:
                 ticker:
                   type: string
-                  example: VALE3.SA
+                  example: VALE3
                 asset_type:
                   type: string
                   enum: [STOCK_BR, FII, FIAGRO, ETF_BR, BDR, STOCK_US, ETF_US, CRYPTO]
@@ -1030,7 +1030,7 @@ paths:
           required: false
           schema:
             type: string
-            example: "PETR4.SA"
+            example: "PETR4"
       responses:
         '200':
           description: Lista de proventos calculados para a carteira
@@ -1639,8 +1639,8 @@ paths:
       description: |
         Estabelece conexão WebSocket bidirecional para streaming contínuo de cotações de ações, FIIs e criptos.
         Mensagens JSON suportadas:
-        - `{"action": "subscribe", "ticker": "PETR4.SA"}`
-        - `{"action": "unsubscribe", "ticker": "PETR4.SA"}`
+        - `{"action": "subscribe", "ticker": "PETR4"}`
+        - `{"action": "unsubscribe", "ticker": "PETR4"}`
       tags:
         - WebSocket
       security:
@@ -1680,7 +1680,7 @@ paths:
               properties:
                 ticker:
                   type: string
-                  example: PETR4.SA
+                  example: PETR4
                 target_price:
                   type: number
                   example: 38.50

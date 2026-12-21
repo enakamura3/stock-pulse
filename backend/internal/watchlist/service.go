@@ -117,7 +117,7 @@ func (s *Service) DeleteWatchlist(ctx context.Context, id, userID string) error 
 
 // AddAssetToWatchlist adiciona o ativo à lista, importando metadados dinamicamente do Yahoo se inédito.
 func (s *Service) AddAssetToWatchlist(ctx context.Context, watchlistID, userID, ticker string) (*Item, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 	if ticker == "" {
 		return nil, errors.New("ticker inválido")
 	}
@@ -154,7 +154,7 @@ func (s *Service) AddAssetToWatchlist(ctx context.Context, watchlistID, userID, 
 
 // RemoveAssetFromWatchlist desvincula o ativo da lista de favoritos do usuário.
 func (s *Service) RemoveAssetFromWatchlist(ctx context.Context, watchlistID, userID, ticker string) error {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	ticker = market.CleanTicker(ticker)
 
 	// Anti-IDOR: Valida se a lista pertence de fato ao usuário solicitante
 	_, err := s.repo.GetWatchlistByID(ctx, watchlistID, userID)

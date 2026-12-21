@@ -93,32 +93,14 @@ func (h *Handlers) renderMultiQuote(c telebot.Context, tickers []string) error {
 	return h.sendOrEdit(c, msg, telebot.ModeMarkdown, replyMenu)
 }
 
-// getQuoteWithFallback busca a cotação do ativo e tenta adicionar .SA para ativos B3 caso a consulta inicial falhe.
+// getQuoteWithFallback busca a cotação do ativo usando o ticker canônico (tradução .SA ocorre no provedor Yahoo).
 func (h *Handlers) getQuoteWithFallback(ctx context.Context, ticker string) (*market.Quote, error) {
-	quote, err := h.marketSvc.GetQuote(ctx, ticker)
-	if err == nil && quote != nil {
-		return quote, nil
-	}
-	if isB3Ticker(ticker) && !strings.HasSuffix(ticker, ".SA") {
-		if quoteSA, errSA := h.marketSvc.GetQuote(ctx, ticker+".SA"); errSA == nil && quoteSA != nil {
-			return quoteSA, nil
-		}
-	}
-	return nil, err
+	return h.marketSvc.GetQuote(ctx, cleanTickerForDisplay(ticker))
 }
 
-// getFundamentalsWithFallback busca múltiplos fundamentalistas e tenta adicionar .SA para ativos B3 caso falhe.
+// getFundamentalsWithFallback busca múltiplos fundamentalistas usando o ticker canônico.
 func (h *Handlers) getFundamentalsWithFallback(ctx context.Context, ticker string) (*market.Fundamentals, error) {
-	fund, err := h.marketSvc.GetFundamentals(ctx, ticker)
-	if err == nil && fund != nil {
-		return fund, nil
-	}
-	if isB3Ticker(ticker) && !strings.HasSuffix(ticker, ".SA") {
-		if fundSA, errSA := h.marketSvc.GetFundamentals(ctx, ticker+".SA"); errSA == nil && fundSA != nil {
-			return fundSA, nil
-		}
-	}
-	return nil, err
+	return h.marketSvc.GetFundamentals(ctx, cleanTickerForDisplay(ticker))
 }
 
 func (h *Handlers) renderQuote(c telebot.Context, ticker string) error {

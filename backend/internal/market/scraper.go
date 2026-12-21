@@ -62,21 +62,21 @@ func NewScraper() *Scraper {
 }
 
 func (s *Scraper) GetFundamentals(ctx context.Context, ticker string) (*Fundamentals, error) {
-	if strings.HasSuffix(ticker, ".SA") {
-		cleanTicker := strings.TrimSuffix(ticker, ".SA")
+	cleanTicker := CleanTicker(ticker)
+	if IsB3Ticker(cleanTicker) {
 		fund, err := s.ScrapeFundamentus(ctx, cleanTicker)
 		if err != nil {
 			return nil, err
 		}
-		fund.Ticker = ticker
+		fund.Ticker = cleanTicker
 		return fund, nil
 	}
 
-	fund, err := s.ScrapeFinviz(ctx, ticker)
+	fund, err := s.ScrapeFinviz(ctx, cleanTicker)
 	if err != nil {
 		return nil, err
 	}
-	fund.Ticker = ticker
+	fund.Ticker = cleanTicker
 	return fund, nil
 }
 
