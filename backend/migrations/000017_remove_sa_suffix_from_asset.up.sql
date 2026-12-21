@@ -8,12 +8,12 @@ DECLARE
     target_id UUID;
 BEGIN
     FOR rec IN
-        SELECT id, ticker
+        SELECT id, ticker, sector
         FROM asset
         WHERE ticker ~ '\.SA$'
         ORDER BY ticker
     LOOP
-        IF EXISTS (SELECT 1 FROM treasury_asset WHERE id = rec.id) THEN
+        IF EXISTS (SELECT 1 FROM treasury_assets WHERE id = rec.id) THEN
             CONTINUE;
         END IF;
 
@@ -25,8 +25,14 @@ BEGIN
         SELECT id INTO target_id FROM asset WHERE ticker = clean_t;
 
         IF target_id IS NOT NULL AND target_id <> rec.id THEN
-            IF EXISTS (SELECT 1 FROM treasury_asset WHERE id = target_id) THEN
+            IF EXISTS (SELECT 1 FROM treasury_assets WHERE id = target_id) THEN
                 CONTINUE;
+            END IF;
+
+            IF rec.sector <> '' THEN
+                UPDATE asset
+                SET sector = rec.sector, updated_at = NOW()
+                WHERE id = target_id AND sector = '';
             END IF;
 
             UPDATE transaction SET asset_id = target_id WHERE asset_id = rec.id;
