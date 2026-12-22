@@ -277,6 +277,11 @@ describe('computePortfolioProjections', () => {
     expect(result.shortTermCashFlow.maturing12m).toBe(23350); // + fi3 (3150)
 
     expect(result.horizons.short).toHaveLength(3);
+    expect(result.horizons.short[0].cumulativeRvDividendsInPeriod).toBeGreaterThan(0);
+    expect(result.horizons.short[0].cumulativeRvDividendsInPeriod).toBeLessThanOrEqual(
+      result.horizons.short[0].cumulativeIncomeInPeriod
+    );
+    expect(result.timelineShort[0].baseMonthlyDividends).toBeGreaterThan(0);
     expect(result.horizons.short[0].conservativePortfolio).toBeLessThan(result.horizons.short[0].projectedPortfolio);
     expect(result.horizons.short[0].projectedPortfolio).toBeLessThan(result.horizons.short[0].optimisticPortfolio);
     expect(result.horizons.short[0].conservativeMonthlyPassiveIncome).toBeLessThanOrEqual(

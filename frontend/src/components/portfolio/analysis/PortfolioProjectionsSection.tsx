@@ -79,6 +79,12 @@ function formatMonthsDuration(months: number): string {
   return remMonths > 0 ? `${yearStr} e ${remMonths}m` : yearStr;
 }
 
+function formatMilestoneDuration(months: number | null, alreadyLabel: string): string {
+  if (months === null) return '> 20 anos';
+  if (months === 1) return alreadyLabel;
+  return `Em ${formatMonthsDuration(months)}`;
+}
+
 export default function PortfolioProjectionsSection({
   portfolioId,
   positions,
@@ -206,6 +212,18 @@ export default function PortfolioProjectionsSection({
     });
   }, [positions, fiPositions, treasuryPositions, dividends, macroRates, assumptions]);
 
+  const liveNominalProjection = useMemo(() => {
+    if (!assumptions.showRealValues) return liveProjection;
+    return computePortfolioProjections({
+      positions,
+      fiPositions,
+      treasuryPositions,
+      dividends,
+      macroRates,
+      assumptions: { ...assumptions, showRealValues: false },
+    });
+  }, [liveProjection, positions, fiPositions, treasuryPositions, dividends, macroRates, assumptions]);
+
   const history = useMemo(
     () => buildHistoricalPortfolioSeries({ rvPerf, fiPerf, tdPerf }),
     [rvPerf, fiPerf, tdPerf]
@@ -238,6 +256,7 @@ export default function PortfolioProjectionsSection({
       assumptions,
       targetStartIso,
       contributionMode,
+      liveNominalProjection,
     });
   }, [
     backtestPreset,
@@ -251,6 +270,7 @@ export default function PortfolioProjectionsSection({
     macroRates,
     assumptions,
     contributionMode,
+    liveNominalProjection,
   ]);
 
   const isBacktestActive = Boolean(backtestResult);
@@ -536,8 +556,14 @@ export default function PortfolioProjectionsSection({
         </div>
 
         <div className="flex-row items-center gap-sm font-mono">
-          <label htmlFor="projection-monthly-contrib" className="text-xs text-secondary">
-            Aporte Mensal:
+          <label htmlFor="projection-monthly-contrib" className="text-xs text-secondary flex-row items-center gap-xs">
+            <span>Aporte Mensal:</span>
+            {isBacktestActive && contributionMode === 'actual' && (
+              <InfoTooltip
+                ariaLabel="Explicação Aporte Mensal em Aportes Reais"
+                text="No modo Aportes Reais, os meses já decorridos usam os aportes efetivos do histórico. O valor informado aqui se aplica apenas aos meses futuros após hoje."
+              />
+            )}
           </label>
           <input
             id="projection-monthly-contrib"
@@ -791,6 +817,17 @@ export default function PortfolioProjectionsSection({
               Os marcos no rodapé estimam quando o cenário Base atinge <em>Renda ≥ Aporte</em>, sua <em>Meta Mensal</em> e o próximo patamar patrimonial.
             </p>
           </div>
+          <div className="flex-col gap-xs">
+            <strong className="text-xs font-mono" style={{ color: 'var(--text-primary)' }}>
+              🕰️ Data Base (Backtest) & Comparativos
+            </strong>
+            <p className="text-xs text-secondary" style={{ margin: 0, lineHeight: 1.45 }}>
+              Ao selecionar uma Data Base passada, a simulação roda em <strong>base nominal</strong> a partir do saldo histórico
+              (reconstruindo RV pelo DY anterior e RF/Tesouro proporcionalmente). Em prazos encerrados comparamos patrimônio e
+              <strong> proventos RV em caixa</strong> (juros de RF ficam embutidos no patrimônio); nos prazos em andamento,
+              comparamos contra a <strong>projeção atual (Hoje, Nominal)</strong> para a mesma data-alvo.
+            </p>
+          </div>
         </div>
       )}
 
@@ -827,7 +864,11 @@ export default function PortfolioProjectionsSection({
                   <span>Montante Projetado (Base)</span>
                   <InfoTooltip
                     ariaLabel="Explicação Montante Projetado"
-                    text="Patrimônio total estimado (RV + Renda Fixa + Tesouro) ao final do prazo no cenário Base, somando saldo atual, aportes, valorização e reinvestimentos. Abaixo são exibidos os extremos Conservador (Cons.) e Otimista (Otim.)."
+                    text={
+                      isBacktestActive
+                        ? `Patrimônio nominal estimado (RV + Renda Fixa + Tesouro) na data-alvo no cenário Base, partindo do saldo na Data Base (${formatIsoDateBr(backtestAsOfIso)}) e somando aportes, valorização e reinvestimentos. Abaixo são exibidos os extremos Conservador (Cons.) e Otimista (Otim.).`
+                        : 'Patrimônio total estimado (RV + Renda Fixa + Tesouro) ao final do prazo no cenário Base, somando saldo atual, aportes, valorização e reinvestimentos. Abaixo são exibidos os extremos Conservador (Cons.) e Otimista (Otim.).'
+                    }
                   />
                 </div>
                 <div className="text-xl font-extrabold font-mono" style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
@@ -849,7 +890,11 @@ export default function PortfolioProjectionsSection({
                     <span>Renda Total (RV + RF):</span>
                     <InfoTooltip
                       ariaLabel="Explicação Renda Total"
-                      text="Renda passiva mensal estimada ao fim do prazo no cenário Base, somando proventos de Renda Variável e juros mensais líquidos de Renda Fixa/Tesouro (após IR estimado e descontando o IPCA se o modo Real estiver ativo)."
+                      text={
+                        isBacktestActive
+                          ? `Renda passiva mensal nominal estimada na data-alvo a partir da Data Base (${formatIsoDateBr(backtestAsOfIso)}) no cenário Base, somando proventos de Renda Variável e juros mensais líquidos de Renda Fixa/Tesouro (após IR estimado).`
+                          : 'Renda passiva mensal estimada ao fim do prazo no cenário Base, somando proventos de Renda Variável e juros mensais líquidos de Renda Fixa/Tesouro (após IR estimado e descontando o IPCA se o modo Real estiver ativo).'
+                      }
                     />
                   </span>
                   <strong className="text-success">{formatMoney(snap.projectedMonthlyPassiveIncome, currency)}/mês</strong>
@@ -859,7 +904,11 @@ export default function PortfolioProjectionsSection({
                     <span>Faixa (Cons. – Otim.):</span>
                     <InfoTooltip
                       ariaLabel="Explicação Faixa Conservador a Otimista"
-                      text="Intervalo da renda mensal total entre o cenário Conservador (−15% em DY/juros e −2,5 p.p. na valorização RV) e o Otimista (+15% em DY, +12% na RF e +2,5 p.p. na RV). No Conservador ou em Poder de Compra (Real), pode ficar abaixo da renda atual."
+                      text={
+                        isBacktestActive
+                          ? 'Intervalo nominal da renda mensal total entre o cenário Conservador (−15% em DY/juros e −2,5 p.p. na valorização RV) e o Otimista (+15% em DY, +12% na RF e +2,5 p.p. na RV) a partir da Data Base.'
+                          : 'Intervalo da renda mensal total entre o cenário Conservador (−15% em DY/juros e −2,5 p.p. na valorização RV) e o Otimista (+15% em DY, +12% na RF e +2,5 p.p. na RV). No Conservador ou em Poder de Compra (Real), pode ficar abaixo da renda atual.'
+                      }
                     />
                   </span>
                   <span className="text-secondary">
@@ -871,7 +920,11 @@ export default function PortfolioProjectionsSection({
                     <span>Só Proventos de RV:</span>
                     <InfoTooltip
                       ariaLabel="Explicação Só Proventos de RV"
-                      text="Parcela da Renda Total mensal vinda exclusivamente de dividendos, JCP e rendimentos de Renda Variável (ações, FIIs, ETFs, BDRs e exterior) no cenário Base, sem contar juros de Renda Fixa."
+                      text={
+                        isBacktestActive
+                          ? 'Parcela nominal da Renda Total mensal vinda exclusivamente de dividendos, JCP e rendimentos de Renda Variável na data-alvo no cenário Base, comparável à Média RV real nos prazos encerrados.'
+                          : 'Parcela da Renda Total mensal vinda exclusivamente de dividendos, JCP e rendimentos de Renda Variável (ações, FIIs, ETFs, BDRs e exterior) no cenário Base, sem contar juros de Renda Fixa.'
+                      }
                     />
                   </span>
                   <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.projectedMonthlyDividends, currency)}/mês</span>
@@ -881,7 +934,11 @@ export default function PortfolioProjectionsSection({
                     <span>Renda Acum. no Prazo:</span>
                     <InfoTooltip
                       ariaLabel="Explicação Renda Acumulada no Prazo"
-                      text="Soma acumulada de todos os proventos de RV e juros líquidos de Renda Fixa gerados mês a mês desde hoje até o final deste prazo no cenário Base."
+                      text={
+                        isBacktestActive
+                          ? `Soma nominal acumulada de todos os proventos de RV e juros líquidos de Renda Fixa gerados mês a mês da Data Base (${formatIsoDateBr(backtestAsOfIso)}) até a data-alvo no cenário Base.`
+                          : 'Soma acumulada de todos os proventos de RV e juros líquidos de Renda Fixa gerados mês a mês desde hoje até o final deste prazo no cenário Base.'
+                      }
                     />
                   </span>
                   <span style={{ color: 'var(--text-primary)' }}>{formatMoney(snap.cumulativeIncomeInPeriod, currency)}</span>
@@ -903,24 +960,107 @@ export default function PortfolioProjectionsSection({
                   {comp.isElapsed && comp.actualPortfolio !== null ? (
                     <>
                       <div className="flex-row justify-between items-center text-xs font-mono">
-                        <span className="text-secondary">Realizado na data:</span>
+                        <span className="text-secondary flex-row items-center gap-xs">
+                          <span>Realizado na data:</span>
+                          <InfoTooltip
+                            ariaLabel="Explicação Realizado na data"
+                            text="Patrimônio histórico real registrado na data-alvo (ou no pregão imediatamente anterior)."
+                          />
+                        </span>
                         <strong style={{ color: '#38bdf8' }}>{formatMoney(comp.actualPortfolio, currency)}</strong>
                       </div>
                       <div className="flex-row justify-between items-center text-xs font-mono">
-                        <span className="text-secondary">Desvio vs. est.:</span>
+                        <span className="text-secondary flex-row items-center gap-xs">
+                          <span>Desvio vs. est.:</span>
+                          <InfoTooltip
+                            ariaLabel="Explicação Desvio vs. estimado"
+                            text="Diferença entre o patrimônio realizado e o Montante Projetado (Base), junto da posição frente ao cone Conservador–Otimista."
+                          />
+                        </span>
                         <span className={`font-bold ${comp.diffMoney! >= -1e-6 ? 'text-success' : 'text-danger'}`}>
                           {comp.diffMoney! >= -1e-6 ? '+' : ''}{formatMoney(comp.diffMoney!, currency)} ({comp.diffPct! >= -1e-6 ? '+' : ''}{comp.diffPct!.toFixed(1)}%)
+                          {' · '}
+                          {comp.withinScenarioCone
+                            ? '🎯 Na faixa'
+                            : comp.diffMoney! > 1e-6
+                              ? '🟢 Acima'
+                              : '🟡 Abaixo'}
                         </span>
                       </div>
                       <div className="flex-row justify-between items-center text-xs font-mono">
-                        <span className="text-secondary">Proventos reais:</span>
+                        <span className="text-secondary flex-row items-center gap-xs">
+                          <span>Proventos reais (RV):</span>
+                          <InfoTooltip
+                            ariaLabel="Explicação Proventos reais no prazo"
+                            text="Total de dividendos/JCP/rendimentos pagos em caixa no prazo. Compara apenas com a parcela RV estimada (não inclui juros de Renda Fixa, que já aparecem no patrimônio realizado)."
+                          />
+                        </span>
                         <span style={{ color: 'var(--text-primary)' }}>{formatMoney(comp.actualDividendsInPeriod!, currency)}</span>
+                      </div>
+                      <div className="flex-row justify-between items-center text-xs font-mono text-secondary">
+                        <span>vs. Est. RV:</span>
+                        <span>
+                          {formatMoney(comp.projectedRvDividendsInPeriod, currency)}
+                          {comp.dividendsDiffPct !== null
+                            ? ` (${comp.dividendsDiffPct >= -1e-6 ? '+' : ''}${comp.dividendsDiffPct.toFixed(1)}%)`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="flex-row justify-between items-center text-xs font-mono text-secondary">
+                        <span>Média RV real:</span>
+                        <span>{formatMoney(comp.actualMonthlyDividendsAvg!, currency)}/mês</span>
                       </div>
                     </>
                   ) : (
-                    <div className="text-xs font-mono text-secondary">
-                      ⏳ Em andamento (alvo em {formatIsoDateBr(comp.targetDateIso)})
-                    </div>
+                    <>
+                      <div className="flex-row items-center gap-xs text-xs font-mono text-secondary">
+                        <span>⏳ Em andamento (alvo em {formatIsoDateBr(comp.targetDateIso)})</span>
+                        <InfoTooltip
+                          ariaLabel="Explicação Prazo em andamento"
+                          text="Esta data-alvo ainda não chegou. Abaixo comparamos o previsto a partir da Data Base com o que a projeção feita Hoje (em base nominal) estima para a mesma data-alvo."
+                        />
+                      </div>
+                      {comp.liveRefPortfolio !== null && (
+                        <>
+                          <div className="flex-row justify-between items-center text-xs font-mono">
+                            <span className="text-secondary">Hoje (Nom.) p/ data:</span>
+                            <span>
+                              <strong style={{ color: 'var(--text-primary)' }}>
+                                {formatMoney(comp.liveRefPortfolio, currency)}
+                              </strong>
+                              {comp.liveRefPortfolioDiffPct !== null && (
+                                <span
+                                  className={`font-bold ${
+                                    comp.liveRefPortfolioDiffPct >= -1e-6 ? 'text-success' : 'text-danger'
+                                  }`}
+                                >
+                                  {' '}({comp.liveRefPortfolioDiffPct >= -1e-6 ? '+' : ''}
+                                  {comp.liveRefPortfolioDiffPct.toFixed(1)}%)
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex-row justify-between items-center text-xs font-mono">
+                            <span className="text-secondary">Renda Hoje p/ data:</span>
+                            <span>
+                              <span style={{ color: 'var(--text-primary)' }}>
+                                {formatMoney(comp.liveRefMonthlyIncome!, currency)}/mês
+                              </span>
+                              {comp.liveRefMonthlyIncomeDiffPct !== null && (
+                                <span
+                                  className={`font-bold ${
+                                    comp.liveRefMonthlyIncomeDiffPct >= -1e-6 ? 'text-success' : 'text-danger'
+                                  }`}
+                                >
+                                  {' '}({comp.liveRefMonthlyIncomeDiffPct >= -1e-6 ? '+' : ''}
+                                  {comp.liveRefMonthlyIncomeDiffPct.toFixed(1)}%)
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -931,8 +1071,18 @@ export default function PortfolioProjectionsSection({
 
       {/* Gráfico de Evolução / Cenários */}
       <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm">
-        <span className="text-xs font-mono uppercase text-secondary">
-          Projeção de 3 Cenários (Conservador, Base e Otimista)
+        <span className="text-xs font-mono uppercase text-secondary flex-row items-center gap-xs">
+          <span>Projeção de 3 Cenários (Conservador, Base e Otimista)</span>
+          {isBacktestActive && (
+            <InfoTooltip
+              ariaLabel="Explicação Gráfico no Backtest"
+              text={
+                chartMetric === 'portfolio'
+                  ? 'A linha azul mostra o Patrimônio Realizado da Data Base até hoje sobreposto às curvas nominais estimadas.'
+                  : 'As curvas cheias somam RV + RF; a linha pontilhada roxa mostra Só RV Estimado (Base) para comparar diretamente com a linha azul de Proventos Reais (RV).'
+              }
+            />
+          )}
         </span>
         <div className="flex-row gap-xs" style={{ background: 'var(--input-bg)', padding: '0.2rem', borderRadius: '6px' }}>
           <button
@@ -969,7 +1119,14 @@ export default function PortfolioProjectionsSection({
       </div>
 
       <ResponsiveContainer width="100%" height={240}>
-        <AreaChart data={activeTimeline} margin={{ top: 10, right: 12, left: 4, bottom: 16 }}>
+        <AreaChart
+          data={
+            isBacktestActive && chartMetric === 'income'
+              ? activeTimeline.filter((pt) => pt.month > 0)
+              : activeTimeline
+          }
+          margin={{ top: 10, right: 12, left: 4, bottom: 16 }}
+        >
           <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
           <XAxis dataKey="label" stroke={strokeColor} fontSize={11} axisLine={false} tickLine={false} />
           <YAxis
@@ -1006,6 +1163,29 @@ export default function PortfolioProjectionsSection({
               <Area type="monotone" dataKey="optimisticMonthlyIncome" name="Renda Otimista" stroke="#4ade80" fill="#4ade80" fillOpacity={0.08} strokeWidth={1.5} />
               <Area type="monotone" dataKey="baseMonthlyIncome" name="Renda Base" stroke="var(--accent-color)" fill="var(--accent-color)" fillOpacity={0.14} strokeWidth={2} />
               <Area type="monotone" dataKey="conservativeMonthlyIncome" name="Renda Conservadora" stroke="#fbbf24" fill="#fbbf24" fillOpacity={0.06} strokeWidth={1.5} strokeDasharray="4 4" />
+              {isBacktestActive && (
+                <>
+                  <Area
+                    type="monotone"
+                    dataKey="baseMonthlyDividends"
+                    name="Só RV Estimado (Base)"
+                    stroke="#a78bfa"
+                    fill="transparent"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="actualMonthlyIncome"
+                    name="Proventos Reais (RV)"
+                    stroke="#38bdf8"
+                    fill="#38bdf8"
+                    fillOpacity={0.08}
+                    strokeWidth={2.5}
+                    connectNulls={false}
+                  />
+                </>
+              )}
             </>
           )}
         </AreaChart>
@@ -1024,18 +1204,23 @@ export default function PortfolioProjectionsSection({
             <span className="text-xs text-secondary font-mono">⚡ Ponto de Virada (Renda ≥ Aporte)</span>
             <InfoTooltip
               ariaLabel="Explicação Ponto de Virada"
-              text="Tempo estimado no cenário Base até que a renda passiva mensal total iguale ou supere o aporte mensal planejado."
+              text={
+                isBacktestActive
+                  ? `Tempo estimado no cenário Base (em base nominal) a partir da Data Base (${formatIsoDateBr(backtestAsOfIso)}) até que a renda passiva mensal total iguale ou supere o aporte mensal. Abaixo exibimos a referência Hoje (Nom.).`
+                  : 'Tempo estimado no cenário Base até que a renda passiva mensal total iguale ou supere o aporte mensal planejado.'
+              }
             />
           </div>
           <strong className="text-sm font-mono text-success">
             {monthlyContribution <= 1e-6
               ? 'Informe um aporte > 0'
-              : projection.milestones.crossoverMonths !== null
-                ? projection.milestones.crossoverMonths === 1
-                  ? 'Já atingido'
-                  : `Em ${formatMonthsDuration(projection.milestones.crossoverMonths)}`
-                : '> 20 anos'}
+              : formatMilestoneDuration(projection.milestones.crossoverMonths, 'Já atingido')}
           </strong>
+          {isBacktestActive && monthlyContribution > 1e-6 && (
+            <span className="text-xs text-secondary font-mono">
+              Hoje (Nom.): {formatMilestoneDuration(liveNominalProjection.milestones.crossoverMonths, 'Já atingido')}
+            </span>
+          )}
         </div>
 
         {monthlyGoal > 1e-6 && (
@@ -1044,16 +1229,21 @@ export default function PortfolioProjectionsSection({
               <span className="text-xs text-secondary font-mono">🎯 Meta Mensal ({formatMoney(monthlyGoal, currency)})</span>
               <InfoTooltip
                 ariaLabel="Explicação Meta Mensal"
-                text="Tempo estimado no cenário Base até que a renda passiva mensal atinja a sua meta definida na seção Cobertura de Renda Passiva (limite de simulação: 20 anos)."
+                text={
+                  isBacktestActive
+                    ? `Tempo estimado no cenário Base (em base nominal) a partir da Data Base (${formatIsoDateBr(backtestAsOfIso)}) até que a renda passiva mensal atinja sua meta. Abaixo exibimos a referência Hoje (Nom.).`
+                    : 'Tempo estimado no cenário Base até que a renda passiva mensal atinja a sua meta definida na seção Cobertura de Renda Passiva (limite de simulação: 20 anos).'
+                }
               />
             </div>
             <strong className="text-sm font-mono text-accent">
-              {projection.milestones.goalMonths !== null
-                ? projection.milestones.goalMonths === 1
-                  ? 'Já atingida'
-                  : `Em ${formatMonthsDuration(projection.milestones.goalMonths)}`
-                : '> 20 anos'}
+              {formatMilestoneDuration(projection.milestones.goalMonths, 'Já atingida')}
             </strong>
+            {isBacktestActive && (
+              <span className="text-xs text-secondary font-mono">
+                Hoje (Nom.): {formatMilestoneDuration(liveNominalProjection.milestones.goalMonths, 'Já atingida')}
+              </span>
+            )}
           </div>
         )}
 
@@ -1065,14 +1255,26 @@ export default function PortfolioProjectionsSection({
               </span>
               <InfoTooltip
                 ariaLabel="Explicação Próximo Marco"
-                text="Tempo estimado no cenário Base para o patrimônio total projetado alcançar o próximo patamar de referência."
+                text={
+                  isBacktestActive
+                    ? `Tempo estimado no cenário Base (em base nominal) a partir da Data Base (${formatIsoDateBr(backtestAsOfIso)}) para o patrimônio alcançar o próximo patamar. Abaixo exibimos a referência Hoje (Nom.).`
+                    : 'Tempo estimado no cenário Base para o patrimônio total projetado alcançar o próximo patamar de referência.'
+                }
               />
             </div>
             <strong className="text-sm font-mono" style={{ color: 'var(--text-primary)' }}>
-              {projection.milestones.monthsToNextWealthTarget !== null
-                ? `Em ${formatMonthsDuration(projection.milestones.monthsToNextWealthTarget)}`
-                : '> 20 anos'}
+              {formatMilestoneDuration(projection.milestones.monthsToNextWealthTarget, 'Em 1 mês')}
             </strong>
+            {isBacktestActive && liveNominalProjection.milestones.nextWealthTarget !== null && (
+              <span className="text-xs text-secondary font-mono">
+                {Math.abs(
+                  liveNominalProjection.milestones.nextWealthTarget -
+                    projection.milestones.nextWealthTarget
+                ) <= 1e-6
+                  ? `Hoje (Nom.): ${formatMilestoneDuration(liveNominalProjection.milestones.monthsToNextWealthTarget, 'Em 1 mês')}`
+                  : `Hoje (Nom.): ${formatMoney(liveNominalProjection.milestones.nextWealthTarget, currency)} (${formatMilestoneDuration(liveNominalProjection.milestones.monthsToNextWealthTarget, 'Em 1 mês')})`}
+              </span>
+            )}
           </div>
         )}
       </div>

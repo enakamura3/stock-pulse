@@ -36,6 +36,17 @@ export interface SnapshotRealizedComparison {
   diffPct: number | null;
   withinScenarioCone: boolean | null;
   actualDividendsInPeriod: number | null;
+  projectedRvDividendsInPeriod: number;
+  dividendsDiffMoney: number | null;
+  dividendsDiffPct: number | null;
+  actualMonthlyDividendsAvg: number | null;
+  liveRefPortfolio: number | null;
+  liveRefPortfolioDiffMoney: number | null;
+  liveRefPortfolioDiffPct: number | null;
+  liveRefMonthlyIncome: number | null;
+  liveRefMonthlyIncomeDiffMoney: number | null;
+  liveRefMonthlyIncomeDiffPct: number | null;
+  liveRefMonthsRemaining: number | null;
 }
 
 export interface BacktestTodaySummary {
@@ -53,8 +64,11 @@ export interface BacktestTodaySummary {
   withinScenarioCone: boolean;
   actualNetContributions: number;
   plannedContributionsInPeriod: number;
+  contributionsDiffMoney: number;
   actualDividendsReceived: number;
   projectedDividendsInPeriod: number;
+  dividendsDiffMoney: number;
+  dividendsDiffPct: number | null;
 }
 
 export interface BacktestTimelinePoint extends ProjectionTimelinePoint {
@@ -349,7 +363,7 @@ function interpolateTimelineMetric(
   timeline: ProjectionTimelinePoint[],
   startValue: number,
   exactMonths: number,
-  key: 'basePortfolio' | 'conservativePortfolio' | 'optimisticPortfolio'
+  key: 'basePortfolio' | 'conservativePortfolio' | 'optimisticPortfolio' | 'baseMonthlyIncome'
 ): number {
   const clampedMonths = Math.max(0, Math.min(240, exactMonths));
   const lowIdx = Math.floor(clampedMonths);
@@ -364,6 +378,23 @@ function interpolateTimelineMetric(
   return lowVal + (highVal - lowVal) * frac;
 }
 
+function sumSimulatedRvDividends(
+  timeline: ProjectionTimelinePoint[],
+  exactMonths: number
+): number {
+  const clamped = Math.max(0, Math.min(timeline.length, exactMonths));
+  const fullMonths = Math.floor(clamped);
+  const frac = clamped - fullMonths;
+  let total = 0;
+  for (let i = 0; i < fullMonths; i++) {
+    total += timeline[i].baseMonthlyDividends;
+  }
+  if (frac > 1e-6 && fullMonths < timeline.length) {
+    total += timeline[fullMonths].baseMonthlyDividends * frac;
+  }
+  return total;
+}
+
 export function runHistoricalProjectionBacktest(params: {
   history: HistoricalPortfolioPoint[];
   rvPerf?: PerformancePoint[];
@@ -375,6 +406,7 @@ export function runHistoricalProjectionBacktest(params: {
   assumptions: ProjectionAssumptions;
   targetStartIso: string;
   contributionMode: BacktestContributionMode;
+  liveNominalProjection?: ProjectionResult;
 }): BacktestProjectionResult | null {
   const {
     history,
@@ -387,6 +419,7 @@ export function runHistoricalProjectionBacktest(params: {
     assumptions,
     targetStartIso,
     contributionMode,
+    liveNominalProjection,
   } = params;
 
   if (history.length === 0) return null;
@@ -480,6 +513,48 @@ export function runHistoricalProjectionBacktest(params: {
       (daysBetweenIso(latestPoint.date, targetDateIso) <= 3 && elapsedDays >= 27 * snap.months);
 
     if (!isElapsed) {
+      const remainingDays = Math.max(0, daysBetweenIso(latestPoint.date, targetDateIso));
+      const remainingMonths = remainingDays / 30.4375;
+      const canCompareLive = Boolean(
+        liveNominalProjection &&
+        remainingMonths <= 240 &&
+        liveNominalProjection.monthlyTimeline240.length > 0
+      );
+
+      let liveRefPortfolio: number | null = null;
+      let liveRefPortfolioDiffMoney: number | null = null;
+      let liveRefPortfolioDiffPct: number | null = null;
+      let liveRefMonthlyIncome: number | null = null;
+      let liveRefMonthlyIncomeDiffMoney: number | null = null;
+      let liveRefMonthlyIncomeDiffPct: number | null = null;
+      let liveRefMonthsRemaining: number | null = null;
+
+      if (canCompareLive && liveNominalProjection) {
+        liveRefPortfolio = interpolateTimelineMetric(
+          liveNominalProjection.monthlyTimeline240,
+          liveNominalProjection.currentTotalValue,
+          remainingMonths,
+          'basePortfolio'
+        );
+        liveRefMonthlyIncome = interpolateTimelineMetric(
+          liveNominalProjection.monthlyTimeline240,
+          liveNominalProjection.monthlyTimeline240[0].baseMonthlyIncome,
+          remainingMonths,
+          'baseMonthlyIncome'
+        );
+        liveRefPortfolioDiffMoney = liveRefPortfolio - snap.projectedPortfolio;
+        liveRefPortfolioDiffPct =
+          snap.projectedPortfolio > 1e-6
+            ? (liveRefPortfolioDiffMoney / snap.projectedPortfolio) * 100
+            : null;
+        liveRefMonthlyIncomeDiffMoney = liveRefMonthlyIncome - snap.projectedMonthlyPassiveIncome;
+        liveRefMonthlyIncomeDiffPct =
+          snap.projectedMonthlyPassiveIncome > 1e-6
+            ? (liveRefMonthlyIncomeDiffMoney / snap.projectedMonthlyPassiveIncome) * 100
+            : null;
+        liveRefMonthsRemaining = Math.max(1, Math.round(remainingMonths));
+      }
+
       snapshotComparisons[snap.months] = {
         targetDateIso,
         isElapsed: false,
@@ -488,6 +563,17 @@ export function runHistoricalProjectionBacktest(params: {
         diffPct: null,
         withinScenarioCone: null,
         actualDividendsInPeriod: null,
+        projectedRvDividendsInPeriod: snap.cumulativeRvDividendsInPeriod,
+        dividendsDiffMoney: null,
+        dividendsDiffPct: null,
+        actualMonthlyDividendsAvg: null,
+        liveRefPortfolio,
+        liveRefPortfolioDiffMoney,
+        liveRefPortfolioDiffPct,
+        liveRefMonthlyIncome,
+        liveRefMonthlyIncomeDiffMoney,
+        liveRefMonthlyIncomeDiffPct,
+        liveRefMonthsRemaining,
       };
       return;
     }
@@ -503,6 +589,14 @@ export function runHistoricalProjectionBacktest(params: {
     const withinScenarioCone =
       actualPortfolio >= snap.conservativePortfolio - 1e-6 &&
       actualPortfolio <= snap.optimisticPortfolio + 1e-6;
+    const actualDividendsInPeriod = sumDividendsInRange(dividends, startIso, actualPt.date);
+    const projectedRvDividendsInPeriod = snap.cumulativeRvDividendsInPeriod;
+    const dividendsDiffMoney = actualDividendsInPeriod - projectedRvDividendsInPeriod;
+    const dividendsDiffPct =
+      projectedRvDividendsInPeriod > 1e-6
+        ? (dividendsDiffMoney / projectedRvDividendsInPeriod) * 100
+        : null;
+    const actualMonthlyDividendsAvg = actualDividendsInPeriod / snap.months;
 
     snapshotComparisons[snap.months] = {
       targetDateIso,
@@ -511,7 +605,18 @@ export function runHistoricalProjectionBacktest(params: {
       diffMoney,
       diffPct,
       withinScenarioCone,
-      actualDividendsInPeriod: sumDividendsInRange(dividends, startIso, actualPt.date),
+      actualDividendsInPeriod,
+      projectedRvDividendsInPeriod,
+      dividendsDiffMoney,
+      dividendsDiffPct,
+      actualMonthlyDividendsAvg,
+      liveRefPortfolio: null,
+      liveRefPortfolioDiffMoney: null,
+      liveRefPortfolioDiffPct: null,
+      liveRefMonthlyIncome: null,
+      liveRefMonthlyIncomeDiffMoney: null,
+      liveRefMonthlyIncomeDiffPct: null,
+      liveRefMonthsRemaining: null,
     };
   });
 
@@ -542,9 +647,20 @@ export function runHistoricalProjectionBacktest(params: {
     actualTodayValue >= projectedTodayConservative - 1e-6 &&
     actualTodayValue <= projectedTodayOptimistic + 1e-6;
 
-  const effectiveDyAnnual = assumptions.overrideRvDyAnnual ?? impliedDyAtT0;
-  const projectedDividendsInPeriod =
-    startPoint.rvValue * (effectiveDyAnnual / 100) * (elapsedDays / 365);
+  const projectedDividendsInPeriod = sumSimulatedRvDividends(
+    projection.monthlyTimeline240,
+    exactMonths
+  );
+  const actualNetContributions = latestPoint.totalInvested - startPoint.totalInvested;
+  const plannedContributionsInPeriod =
+    assumptions.monthlyContribution * Math.floor(elapsedDays / 30.4375);
+  const contributionsDiffMoney = actualNetContributions - plannedContributionsInPeriod;
+  const actualDividendsReceived = sumDividendsInRange(dividends, startIso, latestPoint.date);
+  const dividendsDiffMoney = actualDividendsReceived - projectedDividendsInPeriod;
+  const dividendsDiffPct =
+    projectedDividendsInPeriod > 1e-6
+      ? (dividendsDiffMoney / projectedDividendsInPeriod) * 100
+      : null;
 
   const summaryToToday: BacktestTodaySummary = {
     startDateIso: startIso,
@@ -559,10 +675,13 @@ export function runHistoricalProjectionBacktest(params: {
     diffMoney,
     diffPct,
     withinScenarioCone,
-    actualNetContributions: latestPoint.totalInvested - startPoint.totalInvested,
-    plannedContributionsInPeriod: assumptions.monthlyContribution * Math.floor(elapsedDays / 30.4375),
-    actualDividendsReceived: sumDividendsInRange(dividends, startIso, latestPoint.date),
+    actualNetContributions,
+    plannedContributionsInPeriod,
+    contributionsDiffMoney,
+    actualDividendsReceived,
     projectedDividendsInPeriod,
+    dividendsDiffMoney,
+    dividendsDiffPct,
   };
 
   const enrichTimeline = (timeline: ProjectionTimelinePoint[]): BacktestTimelinePoint[] => {
@@ -573,6 +692,7 @@ export function runHistoricalProjectionBacktest(params: {
       conservativePortfolio: Number(startPoint.totalValue.toFixed(2)),
       optimisticPortfolio: Number(startPoint.totalValue.toFixed(2)),
       baseMonthlyIncome: 0,
+      baseMonthlyDividends: 0,
       conservativeMonthlyIncome: 0,
       optimisticMonthlyIncome: 0,
       investedCapital: Number(startPoint.totalValue.toFixed(2)),

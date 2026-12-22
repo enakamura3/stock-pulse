@@ -307,13 +307,37 @@ describe('PortfolioProjectionsSection', () => {
     // Activate 3M backtest -> 3m card shows Realizado na data, 6m/12m show Em andamento, chart renders actualPortfolio
     fireEvent.click(screen.getByRole('button', { name: 'Há 3m' }));
     expect(screen.getByTestId('backtest-today-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('backtest-contributions-comparison')).toHaveTextContent('Planejado:');
+    expect(screen.getByTestId('backtest-dividends-comparison')).toHaveTextContent('Proventos RV:');
     expect(screen.getByTestId('area-actualPortfolio')).toBeInTheDocument();
     expect(screen.getByTestId('snapshot-comparison-3')).toHaveTextContent('Realizado na data:');
+    expect(screen.getByTestId('snapshot-comparison-3')).toHaveTextContent('Proventos reais (RV):');
+    expect(screen.getByTestId('snapshot-comparison-3')).toHaveTextContent('vs. Est. RV:');
+    expect(screen.getByTestId('snapshot-comparison-3')).toHaveTextContent('Média RV real:');
     expect(screen.getByTestId('snapshot-comparison-6')).toHaveTextContent('Em andamento');
+    expect(screen.getByTestId('snapshot-comparison-6')).toHaveTextContent('Hoje (Nom.) p/ data:');
+    expect(screen.getByTestId('snapshot-comparison-6')).toHaveTextContent('Renda Hoje p/ data:');
     expect(screen.getByRole('button', { name: /Base Nominal \(Comparação\)/i })).toBeDisabled();
 
-    // Toggle contribution mode: Aportes Reais vs Aporte Planejado
+    // Banner & backtest tooltips
+    expect(screen.getByRole('button', { name: 'Explicação Data Base da Simulação' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Modo de Aportes no Backtest' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Base Nominal no Backtest' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Patrimônio na Data Base' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Estimado para Hoje' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Patrimônio Real Hoje' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Aderência até Hoje' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explicação Gráfico no Backtest' })).toBeInTheDocument();
+
+    // Income chart in backtest mode renders actualMonthlyIncome & baseMonthlyDividends and filters month 0
+    fireEvent.click(screen.getByRole('button', { name: 'Renda Passiva / Mês' }));
+    expect(screen.getByTestId('area-baseMonthlyDividends')).toBeInTheDocument();
+    expect(screen.getByTestId('area-actualMonthlyIncome')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Montante Total' }));
+
+    // Toggle contribution mode: Aportes Reais vs Aporte Planejado (shows tooltip on Aporte Mensal)
     fireEvent.click(screen.getByRole('button', { name: /Aportes Reais/i }));
+    expect(screen.getByRole('button', { name: 'Explicação Aporte Mensal em Aportes Reais' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Aporte Planejado/i }));
 
     // Test Medium and Long timelines in backtest mode
@@ -350,6 +374,58 @@ describe('PortfolioProjectionsSection', () => {
     const buttons3m = screen.getAllByRole('button', { name: 'Há 3m' });
     fireEvent.click(buttons3m[buttons3m.length - 1]);
     expect(screen.getByText(/Abaixo do conservador/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/🟡 Abaixo/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('covers backtest guide card, nominal live reuse, zero-DY branches, within-cone badge, and milestone comparisons', () => {
+    localStorage.setItem('stockpulse_monthly_goal', '500');
+    localStorage.setItem('stockpulse_monthly_contribution', '1000');
+
+    const zeroDyPositions: Position[] = [
+      {
+        asset_id: 'z1',
+        ticker: 'ABCD11',
+        name: 'FII Exemplo',
+        type: 'FII',
+        currency: 'BRL',
+        quantity: 100,
+        average_price: 100,
+        total_cost: 10000,
+        current_price: 100,
+        current_value: 10000,
+      },
+    ];
+
+    const rvPerf = [
+      { date: '2026-09-14', value: 10000, total_invested: 10000 },
+      { date: '2026-12-14', value: 13200, total_invested: 13000 },
+    ];
+
+    render(
+      <PortfolioProjectionsSection
+        positions={zeroDyPositions}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        dividends={[]}
+        macroRates={{ cdiAnnual: 11.0, selicAnnual: 11.1, ipcaAnnual: 4.5 }}
+        kpiCurrency="BRL"
+        rvPerf={rvPerf}
+      />
+    );
+
+    // Toggle to Nominal before entering backtest to cover !assumptions.showRealValues branch
+    fireEvent.click(screen.getByRole('button', { name: /Poder de Compra \(Real\)/i }));
+
+    // Open reading guide and verify 5th backtest card
+    fireEvent.click(screen.getByRole('button', { name: /Como ler/i }));
+    expect(screen.getByTestId('projections-guide-panel')).toHaveTextContent(
+      '🕰️ Data Base (Backtest) & Comparativos'
+    );
+
+    // Enter 3M backtest with zero DY and within-cone performance
+    fireEvent.click(screen.getByRole('button', { name: 'Há 3m' }));
+    expect(screen.getByTestId('snapshot-comparison-3')).toHaveTextContent('🎯 Na faixa');
+    expect(screen.getAllByText(/Hoje \(Nom\.\):/).length).toBeGreaterThanOrEqual(3);
   });
 
   it('fetches 5y/10y historical assumptions, applies presets with backtest as_of caching, and shows divergence and short-horizon notices', async () => {

@@ -42,6 +42,7 @@ export interface ProjectionSnapshot {
   conservativeMonthlyPassiveIncome: number;
   optimisticMonthlyPassiveIncome: number;
   cumulativeIncomeInPeriod: number;
+  cumulativeRvDividendsInPeriod: number;
   totalReturnPct: number;
   annualizedReturnPct: number;
 }
@@ -53,6 +54,7 @@ export interface ProjectionTimelinePoint {
   conservativePortfolio: number;
   optimisticPortfolio: number;
   baseMonthlyIncome: number;
+  baseMonthlyDividends: number;
   conservativeMonthlyIncome: number;
   optimisticMonthlyIncome: number;
   investedCapital: number;
@@ -204,6 +206,7 @@ function runScenarioSimulation(params: {
   let nominalReinvested = 0;
   let nominalAppreciation = 0;
   let nominalCumulativeIncome = 0;
+  let nominalCumulativeRvDividends = 0;
 
   let crossoverMonths: number | null = null;
   let goalMonths: number | null = null;
@@ -219,6 +222,7 @@ function runScenarioSimulation(params: {
     monthlyDividends: number;
     monthlyPassiveIncome: number;
     cumulativeIncomeInPeriod: number;
+    cumulativeRvDividendsInPeriod: number;
     totalReturnPct: number;
     annualizedReturnPct: number;
   }[] = [];
@@ -250,6 +254,7 @@ function runScenarioSimulation(params: {
     nominalReinvested += (effectiveReinvest ? rvDiv : 0) + rfGain;
     nominalAppreciation += rvGain;
     nominalCumulativeIncome += monthPassive;
+    nominalCumulativeRvDividends += rvDiv;
 
     realInvestedTotal += currContrib / inflFactor;
 
@@ -262,6 +267,7 @@ function runScenarioSimulation(params: {
     const displayReinvested = nominalReinvested / deflate;
     const displayAppreciation = nominalAppreciation / deflate;
     const displayCumulativeIncome = nominalCumulativeIncome / deflate;
+    const displayCumulativeRvDividends = nominalCumulativeRvDividends / deflate;
 
     const totalReturnPct = displayInvested > 1e-6
       ? ((displayPortfolio - displayInvested) / displayInvested) * 100
@@ -291,6 +297,7 @@ function runScenarioSimulation(params: {
       monthlyDividends: displayMonthlyDiv,
       monthlyPassiveIncome: displayMonthlyPassive,
       cumulativeIncomeInPeriod: displayCumulativeIncome,
+      cumulativeRvDividendsInPeriod: displayCumulativeRvDividends,
       totalReturnPct,
       annualizedReturnPct,
     });
@@ -472,6 +479,7 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
       conservativeMonthlyPassiveIncome: c.monthlyPassiveIncome,
       optimisticMonthlyPassiveIncome: o.monthlyPassiveIncome,
       cumulativeIncomeInPeriod: s.cumulativeIncomeInPeriod,
+      cumulativeRvDividendsInPeriod: s.cumulativeRvDividendsInPeriod,
       totalReturnPct: s.totalReturnPct,
       annualizedReturnPct: s.annualizedReturnPct,
     };
@@ -489,6 +497,7 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
         conservativePortfolio: Number(c.portfolio.toFixed(2)),
         optimisticPortfolio: Number(o.portfolio.toFixed(2)),
         baseMonthlyIncome: Number(b.monthlyPassiveIncome.toFixed(2)),
+        baseMonthlyDividends: Number(b.monthlyDividends.toFixed(2)),
         conservativeMonthlyIncome: Number(c.monthlyPassiveIncome.toFixed(2)),
         optimisticMonthlyIncome: Number(o.monthlyPassiveIncome.toFixed(2)),
         investedCapital: Number(b.investedCapital.toFixed(2)),
