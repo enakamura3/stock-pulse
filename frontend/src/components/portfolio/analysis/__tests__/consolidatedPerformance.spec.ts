@@ -115,6 +115,20 @@ describe('consolidatedPerformance', () => {
       now: refNow,
     });
     expect(noRvRet[1].return_pct).toBeCloseTo(3.3333, 2);
+
+    // RF-only portfolio uses FI benchmarks when RV is empty
+    const fiOnlyBench = consolidateAndRebasePerformance({
+      rvPerf: [],
+      fiPerf: [
+        { date: '2026-06-14', value: 1000, total_invested: 1000, cdi_return_pct: 0, ibov_return_pct: 0 },
+        { date: '2026-06-15', value: 1010, total_invested: 1000, cdi_return_pct: 0.5, ibov_return_pct: 1.2 },
+      ],
+      period: 'ALL',
+      includeDividends: false,
+      now: refNow,
+    });
+    expect(fiOnlyBench[1].cdi_return_pct).toBe(0.5);
+    expect(fiOnlyBench[1].ibov_return_pct).toBe(1.2);
   });
 
   it('computes period summary, downsampled evolution curve, young-history truncation and empty series fallbacks', () => {

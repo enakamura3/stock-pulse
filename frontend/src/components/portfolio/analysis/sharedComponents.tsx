@@ -325,6 +325,13 @@ export function InfoTooltip({
   );
 }
 
+function withColorAlpha(color: string, hexAlpha: string, pct: number): string {
+  if (color.startsWith('#') && color.length === 7) {
+    return `${color}${hexAlpha}`;
+  }
+  return `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+}
+
 export function StatPill({
   label,
   value,
@@ -338,8 +345,8 @@ export function StatPill({
 }) {
   return (
     <div style={{
-      background: `${color}10`,
-      border: `1px solid ${color}25`,
+      background: withColorAlpha(color, '10', 8),
+      border: `1px solid ${withColorAlpha(color, '25', 22)}`,
       borderRadius: '12px',
       padding: '0.75rem 1rem',
       display: 'flex',

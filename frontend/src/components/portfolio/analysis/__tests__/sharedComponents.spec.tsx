@@ -186,10 +186,13 @@ describe('sharedComponents', () => {
   });
 
   describe('StatPill', () => {
-    it('renders label and value with color', () => {
-      render(<StatPill label="Sharpe" value="1.85" color="#00ff00" />);
+    it('renders label and value with hex color and CSS variable color', () => {
+      const { rerender } = render(<StatPill label="Sharpe" value="1.85" color="#00ff00" />);
       expect(screen.getByText('Sharpe')).toBeInTheDocument();
       expect(screen.getByText('1.85')).toBeInTheDocument();
+
+      rerender(<StatPill label="CDI" value="105% do CDI" color="var(--color-success)" />);
+      expect(screen.getByText('105% do CDI')).toBeInTheDocument();
     });
 
     it('renders optional InfoTooltip when tooltip prop is provided', () => {
