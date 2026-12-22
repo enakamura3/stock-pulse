@@ -13,7 +13,7 @@ import {
   TreasuryPerfPoint,
   TreasuryPosition,
 } from '../../types';
-import { ProjectionAssumptions } from '../projections';
+import { computePortfolioProjections, ProjectionAssumptions } from '../projections';
 
 describe('projectionBacktest', () => {
   const baseAssumptions: ProjectionAssumptions = {
@@ -246,6 +246,15 @@ describe('projectionBacktest', () => {
       },
     ];
 
+    const liveNominalProjection = computePortfolioProjections({
+      positions,
+      fiPositions,
+      treasuryPositions,
+      dividends,
+      macroRates: { cdiAnnual: 11, selicAnnual: 11.1, ipcaAnnual: 4.5 },
+      assumptions: { ...baseAssumptions, showRealValues: false },
+    });
+
     const plannedRes = runHistoricalProjectionBacktest({
       history,
       rvPerf,
@@ -257,6 +266,7 @@ describe('projectionBacktest', () => {
       assumptions: baseAssumptions,
       targetStartIso: '2026-09-14',
       contributionMode: 'planned',
+      liveNominalProjection,
     })!;
 
     expect(plannedRes).not.toBeNull();
@@ -264,11 +274,30 @@ describe('projectionBacktest', () => {
     expect(plannedRes.summaryToToday.startDateIso).toBe('2026-09-14');
     expect(plannedRes.summaryToToday.endDateIso).toBe('2026-12-14');
     expect(plannedRes.summaryToToday.actualDividendsReceived).toBe(500);
+    expect(plannedRes.summaryToToday.contributionsDiffMoney).toBe(
+      plannedRes.summaryToToday.actualNetContributions - plannedRes.summaryToToday.plannedContributionsInPeriod
+    );
+    expect(plannedRes.summaryToToday.dividendsDiffMoney).toBeCloseTo(
+      500 - plannedRes.summaryToToday.projectedDividendsInPeriod,
+      6
+    );
+    expect(plannedRes.summaryToToday.dividendsDiffPct).not.toBeNull();
     expect(plannedRes.snapshotComparisons[3].isElapsed).toBe(true);
     expect(plannedRes.snapshotComparisons[3].actualPortfolio).toBe(54800);
+    expect(plannedRes.snapshotComparisons[3].projectedRvDividendsInPeriod).toBeGreaterThan(0);
+    expect(plannedRes.snapshotComparisons[3].dividendsDiffPct).not.toBeNull();
+    expect(plannedRes.snapshotComparisons[3].actualMonthlyDividendsAvg).toBeCloseTo(500 / 3, 6);
+    expect(plannedRes.snapshotComparisons[3].liveRefPortfolio).toBeNull();
     expect(plannedRes.snapshotComparisons[6].isElapsed).toBe(false);
     expect(plannedRes.snapshotComparisons[6].actualPortfolio).toBeNull();
+    expect(plannedRes.snapshotComparisons[6].liveRefPortfolio).not.toBeNull();
+    expect(plannedRes.snapshotComparisons[6].liveRefPortfolioDiffPct).not.toBeNull();
+    expect(plannedRes.snapshotComparisons[6].liveRefMonthlyIncome).not.toBeNull();
+    expect(plannedRes.snapshotComparisons[6].liveRefMonthlyIncomeDiffPct).not.toBeNull();
+    expect(plannedRes.snapshotComparisons[6].liveRefMonthsRemaining).toBe(3);
     expect(plannedRes.timelineShort[0].month).toBe(0);
+    expect(plannedRes.timelineShort[0].baseMonthlyDividends).toBe(0);
+    expect(plannedRes.timelineShort[1].baseMonthlyDividends).toBeGreaterThan(0);
     expect(plannedRes.timelineShort[3].actualPortfolio).toBe(54800);
     expect(plannedRes.timelineShort[6].actualPortfolio).toBeNull();
 
@@ -454,5 +483,54 @@ describe('projectionBacktest', () => {
 
     expect(resNoDy.projection.impliedRvDyAnnual).toBe(0);
     expect(resNoDy.summaryToToday.withinScenarioCone).toBe(true);
+    expect(resNoDy.summaryToToday.dividendsDiffPct).toBeNull();
+    expect(resNoDy.snapshotComparisons[3].dividendsDiffPct).toBeNull();
+    expect(resNoDy.snapshotComparisons[6].liveRefPortfolio).toBeNull();
+
+    // 4. Fractional elapsed days (< 30 days) exercises fractional month interpolation in sumSimulatedRvDividends
+    //    and zero-projected-portfolio/income branches with liveNominalProjection
+    const fractionalHistory = buildHistoricalPortfolioSeries({
+      rvPerf: [
+        { date: '2026-11-30', value: 0, total_invested: 0 },
+        { date: '2026-12-14', value: 1000, total_invested: 1000 },
+      ],
+    });
+    const zeroLive = computePortfolioProjections({
+      positions: [],
+      fiPositions: [],
+      treasuryPositions: [],
+      dividends: [],
+      macroRates: { cdiAnnual: 11, selicAnnual: 11.1, ipcaAnnual: 4.5 },
+      assumptions: { ...baseAssumptions, monthlyContribution: 0, showRealValues: false },
+    });
+    const resFrac = runHistoricalProjectionBacktest({
+      history: fractionalHistory,
+      positions: [
+        {
+          asset_id: 'p1',
+          ticker: 'PETR4',
+          name: 'Petrobras',
+          type: 'STOCK_BR',
+          currency: 'BRL',
+          quantity: 10,
+          average_price: 100,
+          total_cost: 1000,
+          current_price: 100,
+          current_value: 1000,
+          dividend_yield: 12,
+        },
+      ],
+      fiPositions: [],
+      treasuryPositions: [],
+      dividends: [],
+      fallbackMacroRates: { cdiAnnual: 11, selicAnnual: 11.1, ipcaAnnual: 4.5 },
+      assumptions: { ...baseAssumptions, monthlyContribution: 0, overrideRvDyAnnual: 12 },
+      targetStartIso: '2026-11-30',
+      contributionMode: 'planned',
+      liveNominalProjection: zeroLive,
+    })!;
+    expect(resFrac.summaryToToday.projectedDividendsInPeriod).toBeGreaterThanOrEqual(0);
+    expect(resFrac.snapshotComparisons[3].liveRefPortfolioDiffPct).toBeNull();
+    expect(resFrac.snapshotComparisons[3].liveRefMonthlyIncomeDiffPct).toBeNull();
   });
 });

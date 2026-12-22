@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatMoney } from '../helpers';
+import { InfoTooltip } from './sharedComponents';
 import { formatIsoDateBr } from './consolidatedPerformance';
 import {
   BacktestContributionMode,
@@ -59,8 +60,12 @@ export default function ProjectionBacktestBanner({
     >
       <div className="flex-row justify-between items-center flex-wrap gap-sm">
         <div className="flex-row items-center gap-xs flex-wrap">
-          <span className="text-xs font-mono text-secondary font-bold">
-            🕰️ Data Base da Simulação:
+          <span className="text-xs font-mono text-secondary font-bold flex-row items-center gap-xs">
+            <span>🕰️ Data Base da Simulação:</span>
+            <InfoTooltip
+              ariaLabel="Explicação Data Base da Simulação"
+              text="Simula como a projeção da carteira teria evoluído a partir de uma data passada, permitindo comparar o estimado naquela data com o patrimônio e os proventos realizados até hoje."
+            />
           </span>
           <div
             className="flex-row gap-xs flex-wrap"
@@ -157,8 +162,12 @@ export default function ProjectionBacktestBanner({
                 💸 Aportes Reais
               </button>
             </div>
+            <InfoTooltip
+              ariaLabel="Explicação Modo de Aportes no Backtest"
+              text="Aporte Planejado aplica o Aporte Mensal configurado em todos os meses. Aportes Reais usa os aportes líquidos reais nos meses já decorridos (desativando o reinvestimento automático nesses meses para não duplicar dividendos já reaplicados); o campo Aporte Mensal e o reinvestimento continuam valendo para os meses futuros."
+            />
             <span
-              className="font-mono text-xs"
+              className="font-mono text-xs flex-row items-center gap-xs"
               style={{
                 padding: '0.22rem 0.5rem',
                 borderRadius: '5px',
@@ -167,7 +176,11 @@ export default function ProjectionBacktestBanner({
                 color: 'var(--text-secondary)',
               }}
             >
-              💵 Base Nominal
+              <span>💵 Base Nominal</span>
+              <InfoTooltip
+                ariaLabel="Explicação Base Nominal no Backtest"
+                text="No modo Data Base a simulação fica em valores nominais (sem descontar IPCA) para comparar diretamente com o saldo real histórico da carteira na mesma moeda."
+              />
             </span>
           </div>
         )}
@@ -202,8 +215,12 @@ export default function ProjectionBacktestBanner({
                 padding: '0.65rem 0.8rem',
               }}
             >
-              <div className="text-xs text-secondary font-mono">
-                Na Data Base ({formatIsoDateBr(summary.startDateIso)})
+              <div className="text-xs text-secondary font-mono flex-row items-center gap-xs">
+                <span>Na Data Base ({formatIsoDateBr(summary.startDateIso)})</span>
+                <InfoTooltip
+                  ariaLabel="Explicação Patrimônio na Data Base"
+                  text="Saldo consolidado real da carteira na data base escolhida. A projeção retroativa usa esse ponto de partida, estimando o DY de RV pelos 12 meses anteriores e escalando RF/Tesouro proporcionalmente."
+                />
               </div>
               <div className="text-base font-extrabold font-mono mt-xs" style={{ color: 'var(--text-primary)' }}>
                 {formatMoney(summary.startPortfolioValue, currency)}
@@ -221,7 +238,13 @@ export default function ProjectionBacktestBanner({
                 padding: '0.65rem 0.8rem',
               }}
             >
-              <div className="text-xs text-secondary font-mono">Estimado p/ Hoje (Base)</div>
+              <div className="text-xs text-secondary font-mono flex-row items-center gap-xs">
+                <span>Estimado p/ Hoje (Base)</span>
+                <InfoTooltip
+                  ariaLabel="Explicação Estimado para Hoje"
+                  text="Valor nominal estimado da data base até hoje (interpolado pelo número exato de dias decorridos) usando suas premissas e o modo de aportes selecionado, junto da faixa Conservador–Otimista."
+                />
+              </div>
               <div className="text-base font-extrabold font-mono mt-xs" style={{ color: 'var(--text-primary)' }}>
                 {formatMoney(summary.projectedTodayBase, currency)}
               </div>
@@ -239,13 +262,28 @@ export default function ProjectionBacktestBanner({
                 padding: '0.65rem 0.8rem',
               }}
             >
-              <div className="text-xs text-secondary font-mono">Patrimônio Real Hoje</div>
+              <div className="text-xs text-secondary font-mono flex-row items-center gap-xs">
+                <span>Patrimônio Real Hoje</span>
+                <InfoTooltip
+                  ariaLabel="Explicação Patrimônio Real Hoje"
+                  text="Patrimônio consolidado real atual. Abaixo exibimos os aportes líquidos reais no período e a diferença frente ao total planejado pelo seu Aporte Mensal."
+                />
+              </div>
               <div className="text-base font-extrabold font-mono mt-xs" style={{ color: '#38bdf8' }}>
                 {formatMoney(summary.actualTodayValue, currency)}
               </div>
               <div className="text-xs text-secondary font-mono mt-xs">
                 Aportes reais: {summary.actualNetContributions >= -1e-6 ? '+' : ''}
                 {formatMoney(summary.actualNetContributions, currency)}
+              </div>
+              <div
+                data-testid="backtest-contributions-comparison"
+                className="text-xs text-secondary font-mono"
+                style={{ marginTop: '0.15rem' }}
+              >
+                Planejado: {formatMoney(summary.plannedContributionsInPeriod, currency)} (
+                {summary.contributionsDiffMoney >= -1e-6 ? '+' : ''}
+                {formatMoney(summary.contributionsDiffMoney, currency)})
               </div>
             </div>
 
@@ -257,7 +295,13 @@ export default function ProjectionBacktestBanner({
                 padding: '0.65rem 0.8rem',
               }}
             >
-              <div className="text-xs text-secondary font-mono">Aderência até Hoje</div>
+              <div className="text-xs text-secondary font-mono flex-row items-center gap-xs">
+                <span>Aderência até Hoje</span>
+                <InfoTooltip
+                  ariaLabel="Explicação Aderência até Hoje"
+                  text="Diferença entre o Patrimônio Real Hoje e o Estimado p/ Hoje (Base), além da posição no cone Conservador–Otimista. Os proventos comparam apenas caixa de RV/cupons contra os proventos RV simulados (juros de RF já estão embutidos no patrimônio)."
+                />
+              </div>
               <div
                 data-testid="backtest-today-diff"
                 className={`text-base font-extrabold font-mono mt-xs ${
@@ -274,7 +318,17 @@ export default function ProjectionBacktestBanner({
                   : summary.diffMoney > 1e-6
                     ? '🟢 Acima do cenário otimista'
                     : '🟡 Abaixo do conservador'}
-                {' · '}Proventos: {formatMoney(summary.actualDividendsReceived, currency)}
+              </div>
+              <div
+                data-testid="backtest-dividends-comparison"
+                className="text-xs text-secondary font-mono"
+                style={{ marginTop: '0.15rem' }}
+              >
+                Proventos RV: {formatMoney(summary.actualDividendsReceived, currency)} vs. est.{' '}
+                {formatMoney(summary.projectedDividendsInPeriod, currency)}
+                {summary.dividendsDiffPct !== null
+                  ? ` (${summary.dividendsDiffPct >= -1e-6 ? '+' : ''}${summary.dividendsDiffPct.toFixed(1)}%)`
+                  : ''}
               </div>
             </div>
           </div>
