@@ -631,6 +631,8 @@ body {
     bottom: 0;
     width: 260px !important;
     height: 100vh !important;
+    padding-top: 4.25rem !important;
+    z-index: var(--z-drawer) !important;
     transform: translateX(-100%);
   }
   .app-sidebar.open {

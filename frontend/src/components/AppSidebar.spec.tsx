@@ -89,9 +89,10 @@ describe('AppSidebar Component', () => {
 
   it('closes mobile drawer when clicking backdrop or nav link and shows WS disconnected indicator', async () => {
     const user = userEvent.setup();
+    const selectTabMock = vi.fn();
     const { container } = render(
       <ThemeProvider>
-        <AppSidebar userName="Maria Souza" wsConnected={false} />
+        <AppSidebar userName="Maria Souza" wsConnected={false} onSelectTab={selectTabMock} />
       </ThemeProvider>
     );
 
@@ -99,17 +100,32 @@ describe('AppSidebar Component', () => {
 
     const toggleBtn = screen.getByLabelText('Abrir Menu Lateral');
     await user.click(toggleBtn);
-    const aside = container.querySelector('aside');
+    const aside = container.querySelector('aside') as HTMLElement;
     expect(aside).toHaveClass('open');
 
     const backdrop = container.querySelector('.sidebar-backdrop') as HTMLElement;
     expect(backdrop).toBeInTheDocument();
+    expect(aside).toHaveStyle({ zIndex: 'var(--z-drawer)' });
+    expect(backdrop).toHaveStyle({ zIndex: 'calc(var(--z-drawer) - 1)' });
+    expect(toggleBtn).toHaveStyle({ zIndex: 'calc(var(--z-drawer) + 1)' });
+
     await user.click(backdrop);
     expect(aside).not.toHaveClass('open');
 
     await user.click(toggleBtn);
     expect(aside).toHaveClass('open');
+    await user.click(screen.getByRole('button', { name: /Proventos/i }));
+    expect(selectTabMock).toHaveBeenCalledWith('proventos');
+    expect(aside).not.toHaveClass('open');
+
+    await user.click(toggleBtn);
+    expect(aside).toHaveClass('open');
     await user.click(screen.getByRole('link', { name: /Monitoramento/i }));
+    expect(aside).not.toHaveClass('open');
+
+    await user.click(toggleBtn);
+    expect(aside).toHaveClass('open');
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(aside).not.toHaveClass('open');
   });
 
