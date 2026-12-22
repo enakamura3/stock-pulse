@@ -168,6 +168,17 @@ function buildReceivedDividendByDate(
   return { byDate, allTimeTotal };
 }
 
+function hasBenchmarkData(series: PerformancePoint[]): boolean {
+  return series.some(
+    p =>
+      typeof p.cdi_return_pct === 'number' ||
+      typeof p.ipca_return_pct === 'number' ||
+      typeof p.ifix_return_pct === 'number' ||
+      typeof p.ibov_return_pct === 'number' ||
+      typeof p.sp500_return_pct === 'number'
+  );
+}
+
 function buildFullConsolidatedSeries(params: {
   rvPerf: PerformancePoint[];
   fiPerf: PerformancePoint[];
@@ -181,6 +192,12 @@ function buildFullConsolidatedSeries(params: {
   if (!hasFixedSeries && !includeDividends) {
     return rvPerf.map(p => ({ ...p }));
   }
+
+  const rvHasBench = hasBenchmarkData(rvPerf);
+  const fiHasBench = hasBenchmarkData(fiPerf);
+  const rvFirstDate = rvPerf.length > 0 ? rvPerf[0].date.split('T')[0] : '';
+  const fiFirstDate = fiPerf.length > 0 ? fiPerf[0].date.split('T')[0] : '';
+  const useFiBenchmarks = fiHasBench && (!rvHasBench || fiFirstDate < rvFirstDate);
 
   const rvMap = new Map<string, PerformancePoint>();
   const fiMap = new Map<string, PerformancePoint>();
@@ -267,16 +284,18 @@ function buildFullConsolidatedSeries(params: {
     prevTdVal = tdVal;
     prevTdInv = tdInv;
 
+    const benchSrc = useFiBenchmarks ? lastFi : lastRv;
+
     combined.push({
       date: dateKey,
       value,
       total_invested: totalInvested,
       return_pct: returnPct,
-      cdi_return_pct: lastRv?.cdi_return_pct,
-      ipca_return_pct: lastRv?.ipca_return_pct,
-      ifix_return_pct: lastRv?.ifix_return_pct,
-      ibov_return_pct: lastRv?.ibov_return_pct,
-      sp500_return_pct: lastRv?.sp500_return_pct,
+      cdi_return_pct: benchSrc?.cdi_return_pct,
+      ipca_return_pct: benchSrc?.ipca_return_pct,
+      ifix_return_pct: benchSrc?.ifix_return_pct,
+      ibov_return_pct: benchSrc?.ibov_return_pct,
+      sp500_return_pct: benchSrc?.sp500_return_pct,
     });
   });
 

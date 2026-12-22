@@ -50,9 +50,14 @@ type IndexRate struct {
 
 // PerformancePoint represents a daily historical value for the fixed income portfolio.
 type PerformancePoint struct {
-	Date          string  `json:"date"`
-	Value         float64 `json:"value"`
-	TotalInvested float64 `json:"total_invested"`
+	Date           string  `json:"date"`
+	Value          float64 `json:"value"`
+	TotalInvested  float64 `json:"total_invested"`
+	CdiReturnPct   float64 `json:"cdi_return_pct,omitempty"`
+	IpcaReturnPct  float64 `json:"ipca_return_pct,omitempty"`
+	IfixReturnPct  float64 `json:"ifix_return_pct,omitempty"`
+	IbovReturnPct  float64 `json:"ibov_return_pct,omitempty"`
+	Sp500ReturnPct float64 `json:"sp500_return_pct,omitempty"`
 }
 
 // MonthlyYield represents the accrued interest for a fixed income asset in a specific month.

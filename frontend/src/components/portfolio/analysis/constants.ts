@@ -26,9 +26,11 @@ export const BENCHMARK_COLORS = {
   portfolio: 'var(--accent-color)',
   cdi: 'var(--color-warning)',
   ipca: 'var(--color-danger)',
+  ipcaPlus: '#a78bfa',
   ifix: 'var(--color-info)',
   ibov: '#ec4899',
   sp500: 'var(--color-success)',
+  mix: '#38bdf8',
 };
 
 export const DIVIDENDS_COLORS = {

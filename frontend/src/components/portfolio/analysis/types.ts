@@ -10,11 +10,15 @@ export interface PortfolioAnalysisProps {
 }
 
 export interface BenchmarkPoint {
+  date: string;
   label: string;
+  fullDate: string;
   portfolio: number;
   cdi: number;
   ipca: number;
+  ipcaPlus: number;
   ifix: number;
   ibov: number;
   sp500: number;
+  mix: number;
 }

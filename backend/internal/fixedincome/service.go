@@ -433,6 +433,29 @@ func (s *service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 		currDate = currDate.AddDate(0, 0, 1)
 	}
 
+	if len(points) > 0 {
+		lookbackStart := startDate.AddDate(0, -2, 0)
+		ratesByIndexer := make(map[string][]IndexRate)
+		for _, idxName := range []string{"CDI", "IPCA", "IFIX", "IBOV", "SP500", "USDBRL"} {
+			if rates, errIdx := s.repo.GetIndexRates(ctx, idxName, lookbackStart, endDate); errIdx == nil {
+				ratesByIndexer[idxName] = rates
+			}
+		}
+
+		dates := make([]string, len(points))
+		for i, pt := range points {
+			dates[i] = pt.Date
+		}
+		benchSeries := ComputeBenchmarkSeries(dates, "BRL", ratesByIndexer, nil)
+		for i, b := range benchSeries {
+			points[i].CdiReturnPct = b.CdiReturnPct
+			points[i].IpcaReturnPct = b.IpcaReturnPct
+			points[i].IfixReturnPct = b.IfixReturnPct
+			points[i].IbovReturnPct = b.IbovReturnPct
+			points[i].Sp500ReturnPct = b.Sp500ReturnPct
+		}
+	}
+
 	return points, nil
 }
 

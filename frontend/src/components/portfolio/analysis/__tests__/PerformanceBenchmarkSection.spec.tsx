@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PerformanceBenchmarkSection from '../PerformanceBenchmarkSection';
 import { ThemeProvider } from '@/components/ThemeProvider';
 
@@ -9,8 +9,13 @@ vi.mock('recharts', async () => {
   return {
     ...actual,
     ResponsiveContainer: ({ children }: any) => <div>{children}</div>,
-    LineChart: ({ children }: any) => <div>{children}</div>,
-    Line: () => <div data-testid="recharts-line" />,
+    LineChart: ({ children }: any) => <div data-testid="line-chart">{children}</div>,
+    BarChart: ({ children }: any) => <div data-testid="bar-chart">{children}</div>,
+    AreaChart: ({ children }: any) => <div data-testid="area-chart">{children}</div>,
+    Line: ({ dataKey, name }: any) => <div data-testid={`line-${dataKey}`} data-name={name} />,
+    Bar: ({ dataKey, name }: any) => <div data-testid={`bar-${dataKey}`} data-name={name} />,
+    Area: ({ dataKey, name }: any) => <div data-testid={`area-${dataKey}`} data-name={name} />,
+    ReferenceLine: () => <div data-testid="ref-line" />,
     XAxis: () => <div />,
     YAxis: ({ tickFormatter }: any) => <div>{tickFormatter ? tickFormatter(10) : ''}</div>,
     CartesianGrid: () => <div />,
@@ -21,8 +26,8 @@ vi.mock('recharts', async () => {
               active: true,
               label: 'Jan 24',
               payload: [
-                { name: 'Carteira', value: 12.34, color: '#00ffff' },
-                { name: 'CDI', value: 10.5, color: '#ffaa00' },
+                { dataKey: 'portfolio', name: 'Carteira', value: 12.34, color: '#00ffff', payload: { fullDate: '15/01/2024' } },
+                { dataKey: 'cdi', name: 'CDI', value: 10.5, color: '#ffaa00', payload: { fullDate: '15/01/2024' } },
               ],
             })
           : null}
@@ -33,12 +38,16 @@ vi.mock('recharts', async () => {
 });
 
 describe('PerformanceBenchmarkSection', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('renders empty state when performanceData is empty', () => {
     render(<PerformanceBenchmarkSection performanceData={[]} />);
     expect(screen.getByText('Dados de performance insuficientes para gerar a comparação.')).toBeInTheDocument();
   });
 
-  it('renders benchmark chart, handles real/nominal toggle and deflator calculation', () => {
+  it('renders benchmark chart, handles real/nominal toggle, chips, sub-tabs, scorecard and synced controls', () => {
     const mockData = [
       {
         date: '2024-01-01',
@@ -69,36 +78,82 @@ describe('PerformanceBenchmarkSection', () => {
       },
     ];
 
+    const onPeriodChange = vi.fn();
+    const onToggleDividends = vi.fn();
+
     render(
-      <PerformanceBenchmarkSection performanceData={mockData as any} periodLabel="6M" />
+      <PerformanceBenchmarkSection
+        performanceData={mockData as any}
+        periodLabel="6M"
+        activePeriod="6M"
+        onPeriodChange={onPeriodChange}
+        includeDividends={true}
+        onToggleDividends={onToggleDividends}
+        positions={[
+          { asset_id: '1', ticker: 'PETR4', name: 'Petro', type: 'STOCK_BR', currency: 'BRL', quantity: 10, average_price: 20, total_cost: 200, current_value: 500 },
+        ]}
+        fiPositions={[
+          { asset: { id: 'f1', portfolio_id: 'p1', institution: 'B1', type: 'CDB', debt_type: 'POS', indexer: 'CDI', rate: 100, maturity_date: '' }, start_date: '', total_invested: 500, gross_value: 550, net_value: 500, net_return_percent: 0, days_to_maturity: 100, is_matured: false },
+        ]}
+      />
     );
 
     expect(screen.getByText(/Comparação com Benchmarks/)).toBeInTheDocument();
     expect(screen.getByText(/Janela: 6M/)).toBeInTheDocument();
     expect(screen.getByText('📊 Retorno Nominal')).toBeInTheDocument();
-    expect(screen.getByText('Carteira:')).toBeInTheDocument();
     expect(screen.getByText('12.34%')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-scorecard-table')).toBeInTheDocument();
+
+    // Synced period & dividend toggle
+    fireEvent.click(screen.getByRole('button', { name: 'Janela benchmarks 1A' }));
+    expect(onPeriodChange).toHaveBeenCalledWith('1Y');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alternar proventos nos benchmarks' }));
+    expect(onToggleDividends).toHaveBeenCalled();
+
+    // Toggle IPCA + 6% chip and change spread to +8%
+    fireEvent.click(screen.getByRole('button', { name: /IPCA \+ 6%/i }));
+    expect(screen.getByTestId('line-ipcaPlus')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Meta IPCA + 8%' }));
+    expect(screen.getByRole('button', { name: 'IPCA + 8%' })).toBeInTheDocument();
+
+    // Toggle Mix da Carteira chip
+    fireEvent.click(screen.getByRole('button', { name: /Mix da Carteira/i }));
+    expect(screen.getByTestId('line-mix')).toBeInTheDocument();
 
     // Toggle to real return
-    const toggleBtn = screen.getByText('📊 Retorno Nominal');
-    fireEvent.click(toggleBtn);
-
+    fireEvent.click(screen.getByText('📊 Retorno Nominal'));
     expect(screen.getByText('📊 Retorno Real (IPCA)')).toBeInTheDocument();
+    expect(screen.getByText('Spread vs CDI Real')).toBeInTheDocument();
     expect(screen.getByText(/Rentabilidade real acumulada/)).toBeInTheDocument();
 
     // Toggle back to nominal
     fireEvent.click(screen.getByText('📊 Retorno Real (IPCA)'));
     expect(screen.getByText('📊 Retorno Nominal')).toBeInTheDocument();
+
+    // Switch sub-tabs: Mensal -> Alpha Relativo -> Drawdown
+    fireEvent.click(screen.getByRole('tab', { name: /Mensal/i }));
+    expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-winrate-badge')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ibovespa' }));
+
+    fireEvent.click(screen.getByRole('tab', { name: /Alpha Relativo/i }));
+    expect(screen.getByTestId('area-alphaPos')).toBeInTheDocument();
+    expect(screen.getByTestId('area-alphaNeg')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Drawdown/i }));
+    expect(screen.getByTestId('area-portfolioDD')).toBeInTheDocument();
+    expect(screen.getByTestId('area-benchmarkDD')).toBeInTheDocument();
   });
 
-  it('renders with light theme, multi-year span labels and handles inactive tooltip', () => {
-    // Render inside ThemeProvider
+  it('renders with light theme, multi-year span labels and handles corrupted localStorage', () => {
     localStorage.setItem('stockpulse_theme', 'light');
+    localStorage.setItem('stockpulse_benchmark_visibility', '{bad-json');
 
     const mockData = [
       {
         date: '2024-01-01',
-        return_pct: 5,
+        return_pct: -2,
       },
       {
         date: '2025-02-01',
@@ -108,10 +163,34 @@ describe('PerformanceBenchmarkSection', () => {
 
     render(
       <ThemeProvider>
-        <PerformanceBenchmarkSection performanceData={mockData as any} />
+        <PerformanceBenchmarkSection performanceData={mockData as any} includeDividends={false} />
       </ThemeProvider>
     );
 
     expect(screen.getByText(/Comparação com Benchmarks/)).toBeInTheDocument();
+    expect(screen.getByText('📈 Apenas Cotações')).toBeInTheDocument();
+  });
+
+  it('loads valid stored visibility and handles localStorage.setItem error gracefully', () => {
+    localStorage.setItem('stockpulse_benchmark_visibility', JSON.stringify({ cdi: false }));
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded');
+    });
+
+    render(
+      <PerformanceBenchmarkSection
+        performanceData={[
+          { date: '2024-01-01', return_pct: 2, cdi_return_pct: 1 },
+          { date: '2024-02-01', return_pct: 4, cdi_return_pct: 2 },
+        ] as any}
+      />
+    );
+
+    const cdiChip = screen.getByRole('button', { name: 'CDI' });
+    expect(cdiChip).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(cdiChip);
+    expect(cdiChip).toHaveAttribute('aria-pressed', 'true');
+
+    setItemSpy.mockRestore();
   });
 });

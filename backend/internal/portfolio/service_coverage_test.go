@@ -618,10 +618,53 @@ func TestServiceCoverage_GetPortfolioPerformance_Benchmarks_Errors(t *testing.T)
 	fiService.On("GetIndexRates", mock.Anything, "IFIX", mock.Anything, mock.Anything).Return(([]fixedincome.IndexRate)(nil), errors.New("ifix err"))
 	fiService.On("GetIndexRates", mock.Anything, "IBOV", mock.Anything, mock.Anything).Return(([]fixedincome.IndexRate)(nil), errors.New("ibov err"))
 	fiService.On("GetIndexRates", mock.Anything, "SP500", mock.Anything, mock.Anything).Return(([]fixedincome.IndexRate)(nil), errors.New("sp500 err"))
+	fiService.On("GetIndexRates", mock.Anything, "USDBRL", mock.Anything, mock.Anything).Return(([]fixedincome.IndexRate)(nil), errors.New("usdbrl err"))
 
 	pts, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", nil)
 	assert.NoError(t, err)
 	assert.NotEmpty(t, pts)
+}
+
+func TestServiceCoverage_GetPortfolioPerformance_Benchmarks_USDBRLFallback(t *testing.T) {
+	repo := new(MockPortfolioRepo)
+	ms := new(MockMarketService)
+	mp := new(MockMarketProvider)
+	fiService := new(MockFixedIncomeService)
+	uow := &dummyUOW{}
+	s := NewService(repo, ms, mp, fiService, uow)
+
+	now := time.Now().Truncate(24 * time.Hour)
+	startDate := now.AddDate(0, 0, -5)
+
+	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
+	repo.On("GetAssetByTicker", mock.Anything, "USDBRL=X").Return("", errors.New("not found")).Maybe()
+	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{
+		{AssetID: "a1", Ticker: "PETR4", Type: "BUY", Quantity: 100, UnitPrice: 30.0, TotalCost: 3000.0, ExchangeRate: 1.0, Currency: "BRL", ExecutedAt: startDate},
+	}, nil)
+	repo.On("GetDailyPrices", mock.Anything, "a1", mock.Anything, mock.Anything).Return([]DailyPrice{
+		{AssetID: "a1", PriceDate: startDate, ClosePrice: 30.0},
+		{AssetID: "a1", PriceDate: now, ClosePrice: 33.0},
+	}, nil)
+
+	fiService.On("GetIndexRates", mock.Anything, "CDI", mock.Anything, mock.Anything).Return([]fixedincome.IndexRate{}, nil)
+	fiService.On("GetIndexRates", mock.Anything, "IPCA", mock.Anything, mock.Anything).Return([]fixedincome.IndexRate{}, nil)
+	fiService.On("GetIndexRates", mock.Anything, "IFIX", mock.Anything, mock.Anything).Return([]fixedincome.IndexRate{}, nil)
+	fiService.On("GetIndexRates", mock.Anything, "IBOV", mock.Anything, mock.Anything).Return([]fixedincome.IndexRate{}, nil)
+	fiService.On("GetIndexRates", mock.Anything, "SP500", mock.Anything, mock.Anything).Return([]fixedincome.IndexRate{
+		{Date: startDate, Rate: 5000.0},
+		{Date: now, Rate: 5100.0},
+	}, nil)
+	fiService.On("GetIndexRates", mock.Anything, "USDBRL", mock.Anything, mock.Anything).Return([]fixedincome.IndexRate{
+		{Date: startDate, Rate: 5.0},
+		{Date: now, Rate: 5.5},
+	}, nil)
+
+	pts, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", nil)
+	assert.NoError(t, err)
+	assert.NotEmpty(t, pts)
+	lastPt := pts[len(pts)-1]
+	// (5100 * 5.5) / (5000 * 5.0) - 1 = 28050 / 25000 - 1 = 12.2%
+	assert.InDelta(t, 12.2, lastPt.Sp500ReturnPct, 1e-4)
 }
 
 func TestServiceCoverage_GetPortfolioPerformance_FutureTxAllPeriod(t *testing.T) {

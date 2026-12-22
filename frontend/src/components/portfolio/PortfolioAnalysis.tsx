@@ -600,6 +600,13 @@ export default function PortfolioAnalysis({
         <PerformanceBenchmarkSection
           performanceData={consolidatedPerformance}
           periodLabel={activePeriodLabel}
+          activePeriod={analysisPeriod}
+          onPeriodChange={setAnalysisPeriod}
+          includeDividends={includeDividends}
+          onToggleDividends={() => setIncludeDividends(v => !v)}
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
         />
       )}
 

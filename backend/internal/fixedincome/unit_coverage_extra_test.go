@@ -164,6 +164,7 @@ func TestService_CoverageExtra_PerformanceAndYields(t *testing.T) {
 		mockRepo.On("GetIndexRates", ctx, "CDI", mock.Anything, mock.Anything).Return([]IndexRate{
 			{Date: subDate, Rate: 0.05},
 		}, nil)
+		mockRepo.On("GetIndexRates", ctx, mock.Anything, mock.Anything, mock.Anything).Return([]IndexRate{}, nil).Maybe()
 
 		pts, err := svc.GetPortfolioPerformance(ctx, "p1", p)
 		assert.NoError(t, err)
@@ -713,6 +714,7 @@ func TestService_CoverageExtra_Deep(t *testing.T) {
 	mockRepo.On("GetAssetsByPortfolio", ctx, "p1").Return([]Asset{perfAsset}, nil).Once()
 	mockRepo.On("GetAssetByID", ctx, "a_perf").Return(&perfAsset, nil).Once()
 	mockRepo.On("GetTransactionsByAsset", ctx, "a_perf").Return([]Transaction{perfTx}, nil).Twice()
+	mockRepo.On("GetIndexRates", ctx, mock.Anything, mock.Anything, mock.Anything).Return([]IndexRate{}, nil).Maybe()
 	perfRes, err := svc.GetPortfolioPerformance(ctx, "p1", "1M")
 	assert.NoError(t, err)
 	assert.NotNil(t, perfRes)

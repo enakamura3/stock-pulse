@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PerformanceBenchmarkSection from '../analysis/PerformanceBenchmarkSection';
 import { PerformancePoint } from '../types';
 
@@ -17,10 +17,15 @@ vi.mock('recharts', async () => {
     Line: ({ dataKey, name }: any) => (
       <div data-testid={`line-${dataKey}`} data-name={name} />
     ),
+    ReferenceLine: () => <div data-testid="ref-line" />,
   };
 });
 
 describe('PerformanceBenchmarkSection', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   const mockPerformanceData: PerformancePoint[] = [
     {
       date: '2024-01-01',
