@@ -129,6 +129,24 @@ describe('consolidatedPerformance', () => {
     });
     expect(fiOnlyBench[1].cdi_return_pct).toBe(0.5);
     expect(fiOnlyBench[1].ibov_return_pct).toBe(1.2);
+
+    // 100% Treasury-only portfolio uses Treasury benchmarks and rebases extended fields
+    const tdOnlyBench = consolidateAndRebasePerformance({
+      rvPerf: [],
+      fiPerf: [],
+      tdPerf: [
+        { date: '2025-01-01', value: 1000, total_invested: 1000, cdi_return_pct: 0, sp500_tr_return_pct: 0, idiv_return_pct: 0, usd_return_pct: 0 },
+        { date: '2026-01-01', value: 1120, total_invested: 1000, cdi_return_pct: 10, sp500_tr_return_pct: 20, idiv_return_pct: 15, usd_return_pct: 5 },
+        { date: '2026-06-15', value: 1200, total_invested: 1000, cdi_return_pct: 21, sp500_tr_return_pct: 32, idiv_return_pct: 26.5, usd_return_pct: 10.25 },
+      ],
+      period: '6M',
+      includeDividends: false,
+      now: refNow,
+    });
+    expect(tdOnlyBench[1].cdi_return_pct).toBeCloseTo(10, 2);
+    expect(tdOnlyBench[1].sp500_tr_return_pct).toBeCloseTo(10, 2);
+    expect(tdOnlyBench[1].idiv_return_pct).toBeCloseTo(10, 2);
+    expect(tdOnlyBench[1].usd_return_pct).toBeCloseTo(5, 2);
   });
 
   it('computes period summary, downsampled evolution curve, young-history truncation and empty series fallbacks', () => {

@@ -138,6 +138,7 @@ func TestTreasury_GetTreasuryPerformance(t *testing.T) {
 	}, nil).Once()
 	mockRepo.On("GetAnbimaHolidays", ctx).Return(map[string]bool{}, nil).Maybe()
 	mockRepo.On("GetSelicRates", ctx).Return(map[string]float64{}, nil).Maybe()
+	mockRepo.On("GetIndexRates", ctx, mock.Anything, mock.Anything, mock.Anything).Return([]IndexRate{}, nil).Maybe()
 	mockRepo.On("GetTreasuryPerformancePoints", ctx, "p1").Return([]TreasuryPerfPoint{
 		{Date: "2026-01-01", Value: 1000},
 	}, nil).Once()

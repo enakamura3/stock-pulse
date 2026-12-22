@@ -49,7 +49,7 @@ classDiagram
 ### Provedores e Regras de Fallback:
 1. **CDI / SELIC / IPCA:** Provedor oficial é o `BCBSGSProvider` (SGS do Banco Central). Não possui fallback.
 2. **IFIX e Ibovespa (IBOV):** Provedor primário é a `BrapiProvider`. Se a requisição for para um período superior a 3 meses (limitação da conta gratuita) ou se a chamada falhar, o `IndexRegistry` aciona automaticamente o fallback `YahooFinanceIndexProvider` (usando os tickers `IFIX.SA` e `^BVSP`).
-3. **S&P 500 (SP500) e Dólar (USDBRL):** Provedor oficial é o `YahooFinanceIndexProvider` (tickers `^GSPC` e `BRL=X`), sincronizados pelo `fixedincome.Worker` e consultados com janela retroativa de 2 meses (`lookback`) para garantir LOCF em fins de semana/feriados e IPCA do mês inicial. Tanto a série de Renda Variável quanto a de Renda Fixa compartilham o motor `fixedincome.ComputeBenchmarkSeries`.
+3. **S&P 500 (`SP500`), S&P 500 Total Return (`SP500TR`), IDIV (`IDIV`) e Dólar (`USDBRL`):** Provedor oficial é o `YahooFinanceIndexProvider` (tickers `^GSPC`, `^SP500TR`, `DIVO11.SA` e `BRL=X`), sincronizados pelo `fixedincome.Worker` e consultados com janela retroativa de 2 meses (`lookback`) para garantir LOCF em fins de semana/feriados e IPCA do mês inicial. `SP500TR` e `IDIV` são mantidos como indexadores isolados para evitar mistura de escala. As séries de Renda Variável, Renda Fixa Privada (curva diária líquida de IOF/IR) e Tesouro Direto compartilham o motor `fixedincome.ComputeBenchmarkSeries`.
 
 ---
 

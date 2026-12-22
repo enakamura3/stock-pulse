@@ -18,7 +18,7 @@ func TestComputeBenchmarkSeries_EdgeCases(t *testing.T) {
 }
 
 func TestComputeBenchmarkSeries_LookbackWeekendAndMidMonth(t *testing.T) {
-	// Janela inicia no sábado (2026-01-17) no meio do mês e termina na quarta (2026-02-04).
+	// Janela inicia no sábado (2026-01-17) no meio do mês e termina na segunda (2026-02-02).
 	// Os dados de referência existem na sexta anterior (2026-01-16) e no dia 01 do mês (2026-01-01).
 	dates := []string{
 		"2026-01-17", // sábado
@@ -50,10 +50,20 @@ func TestComputeBenchmarkSeries_LookbackWeekendAndMidMonth(t *testing.T) {
 			{Date: mon, Rate: 101000.0},
 			{Date: feb, Rate: 103000.0},
 		},
+		"IDIV": {
+			{Date: fri, Rate: 100.0},
+			{Date: mon, Rate: 101.0},
+			{Date: feb, Rate: 104.0},
+		},
 		"SP500": {
 			{Date: fri, Rate: 5000.0},
 			{Date: mon, Rate: 5050.0},
 			{Date: feb, Rate: 5100.0},
+		},
+		"SP500TR": {
+			{Date: fri, Rate: 10000.0},
+			{Date: mon, Rate: 10100.0},
+			{Date: feb, Rate: 10250.0},
 		},
 		"USDBRL": {
 			{Date: fri, Rate: 5.0},
@@ -75,7 +85,10 @@ func TestComputeBenchmarkSeries_LookbackWeekendAndMidMonth(t *testing.T) {
 	assert.InDelta(t, 0.0, res[0].CdiReturnPct, 1e-6)
 	assert.InDelta(t, 0.0, res[0].IfixReturnPct, 1e-6)
 	assert.InDelta(t, 0.0, res[0].IbovReturnPct, 1e-6)
+	assert.InDelta(t, 0.0, res[0].IdivReturnPct, 1e-6)
 	assert.InDelta(t, 0.0, res[0].Sp500ReturnPct, 1e-6)
+	assert.InDelta(t, 0.0, res[0].Sp500TrReturnPct, 1e-6)
+	assert.InDelta(t, 0.0, res[0].UsdReturnPct, 1e-6)
 
 	// Domingo mantém valores sem acumular CDI/IPCA
 	assert.InDelta(t, 0.0, res[1].CdiReturnPct, 1e-6)
@@ -87,8 +100,12 @@ func TestComputeBenchmarkSeries_LookbackWeekendAndMidMonth(t *testing.T) {
 	assert.True(t, last.IpcaReturnPct > 0)
 	assert.InDelta(t, 3.0, last.IfixReturnPct, 1e-4)
 	assert.InDelta(t, 3.0, last.IbovReturnPct, 1e-4)
+	assert.InDelta(t, 4.0, last.IdivReturnPct, 1e-4)
+	assert.InDelta(t, 4.0, last.UsdReturnPct, 1e-4)
 	// SP500 em BRL: (5100 * 5.2) / (5000 * 5.0) - 1 = 26520 / 25000 - 1 = 6.08%
 	assert.InDelta(t, 6.08, last.Sp500ReturnPct, 1e-4)
+	// SP500TR em BRL: (10250 * 5.2) / (10000 * 5.0) - 1 = 53300 / 50000 - 1 = 6.60%
+	assert.InDelta(t, 6.60, last.Sp500TrReturnPct, 1e-4)
 }
 
 func TestComputeBenchmarkSeries_UsdAndMissingFxFallback(t *testing.T) {
@@ -101,17 +118,23 @@ func TestComputeBenchmarkSeries_UsdAndMissingFxFallback(t *testing.T) {
 			{Date: d1, Rate: 5000.0},
 			{Date: d2, Rate: 5100.0},
 		},
+		"SP500TR": {
+			{Date: d1, Rate: 10000.0},
+			{Date: d2, Rate: 10300.0},
+		},
 	}
 
 	// Em BRL sem nenhum dado de câmbio -> não distorce multiplicando por 1.0 depois
 	resBrlNoFx := ComputeBenchmarkSeries(dates, "BRL", rates, nil)
 	require.Len(t, resBrlNoFx, 2)
 	assert.InDelta(t, 2.0, resBrlNoFx[1].Sp500ReturnPct, 1e-4)
+	assert.InDelta(t, 3.0, resBrlNoFx[1].Sp500TrReturnPct, 1e-4)
 
 	// Em USD -> retorno puro do índice
 	resUsd := ComputeBenchmarkSeries(dates, "USD", rates, nil)
 	require.Len(t, resUsd, 2)
 	assert.InDelta(t, 2.0, resUsd[1].Sp500ReturnPct, 1e-4)
+	assert.InDelta(t, 3.0, resUsd[1].Sp500TrReturnPct, 1e-4)
 
 	// Em BRL quando há câmbio inicial mas getRateLOCF retorna 0 no ponto futuro (gap > 100 dias)
 	farDates := []string{"2026-01-19", "2026-06-01"}

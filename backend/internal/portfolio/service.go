@@ -570,15 +570,18 @@ func (s *Service) DeletePortfolio(ctx context.Context, id, userID string) error 
 
 // PerformancePoint representa o saldo consolidado de um portfólio em uma data histórica com retornos e benchmarks.
 type PerformancePoint struct {
-	Date           string  `json:"date"`
-	Value          float64 `json:"value"`
-	TotalInvested  float64 `json:"total_invested"`
-	ReturnPct      float64 `json:"return_pct"`
-	CdiReturnPct   float64 `json:"cdi_return_pct"`
-	IpcaReturnPct  float64 `json:"ipca_return_pct"`
-	IfixReturnPct  float64 `json:"ifix_return_pct"`
-	IbovReturnPct  float64 `json:"ibov_return_pct"`
-	Sp500ReturnPct float64 `json:"sp500_return_pct"`
+	Date             string  `json:"date"`
+	Value            float64 `json:"value"`
+	TotalInvested    float64 `json:"total_invested"`
+	ReturnPct        float64 `json:"return_pct"`
+	CdiReturnPct     float64 `json:"cdi_return_pct"`
+	IpcaReturnPct    float64 `json:"ipca_return_pct"`
+	IfixReturnPct    float64 `json:"ifix_return_pct"`
+	IbovReturnPct    float64 `json:"ibov_return_pct"`
+	Sp500ReturnPct   float64 `json:"sp500_return_pct"`
+	Sp500TrReturnPct float64 `json:"sp500_tr_return_pct,omitempty"`
+	IdivReturnPct    float64 `json:"idiv_return_pct,omitempty"`
+	UsdReturnPct     float64 `json:"usd_return_pct,omitempty"`
 }
 
 

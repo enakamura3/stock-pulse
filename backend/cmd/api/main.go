@@ -133,6 +133,8 @@ func main() {
 	indexRegistry.Register(fixedincome.IndexerConfig{Name: "IFIX", PrimaryProvider: brapiProvider, FallbackProvider: yahooProvider})
 	indexRegistry.Register(fixedincome.IndexerConfig{Name: "IBOV", PrimaryProvider: brapiProvider, FallbackProvider: yahooProvider})
 	indexRegistry.Register(fixedincome.IndexerConfig{Name: "SP500", PrimaryProvider: yahooProvider})
+	indexRegistry.Register(fixedincome.IndexerConfig{Name: "SP500TR", PrimaryProvider: yahooProvider})
+	indexRegistry.Register(fixedincome.IndexerConfig{Name: "IDIV", PrimaryProvider: yahooProvider})
 	indexRegistry.Register(fixedincome.IndexerConfig{Name: "USDBRL", PrimaryProvider: yahooProvider})
 
 	fiWorker := fixedincome.NewWorker(fiRepo, indexRegistry)

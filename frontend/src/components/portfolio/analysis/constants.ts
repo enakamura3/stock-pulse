@@ -29,7 +29,9 @@ export const BENCHMARK_COLORS = {
   ipcaPlus: '#a78bfa',
   ifix: 'var(--color-info)',
   ibov: '#ec4899',
+  idiv: '#f59e0b',
   sp500: 'var(--color-success)',
+  usd: '#22d3ee',
   mix: '#38bdf8',
 };
 

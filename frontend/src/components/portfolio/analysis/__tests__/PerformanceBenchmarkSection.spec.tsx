@@ -56,7 +56,10 @@ describe('PerformanceBenchmarkSection', () => {
         ipca_return_pct: 1,
         ifix_return_pct: 3,
         ibov_return_pct: 2,
+        idiv_return_pct: 2.5,
         sp500_return_pct: 6,
+        sp500_tr_return_pct: 7,
+        usd_return_pct: 1.5,
       },
       {
         date: '2024-02-01',
@@ -65,16 +68,34 @@ describe('PerformanceBenchmarkSection', () => {
         ipca_return_pct: 2,
         ifix_return_pct: 7,
         ibov_return_pct: 5,
+        idiv_return_pct: 6,
         sp500_return_pct: 12,
+        sp500_tr_return_pct: 13.5,
+        usd_return_pct: 3,
       },
       {
-        date: '2024-03-01',
+        date: '2024-06-01',
         return_pct: 15,
         cdi_return_pct: 12,
         ipca_return_pct: -100, // triggers Math.abs(ipcaFactor) < 1e-6
         ifix_return_pct: 9,
         ibov_return_pct: 8,
+        idiv_return_pct: 10,
         sp500_return_pct: 15,
+        sp500_tr_return_pct: 17,
+        usd_return_pct: 4.5,
+      },
+      {
+        date: '2024-09-01',
+        return_pct: 12,
+        cdi_return_pct: 15,
+        ipca_return_pct: 4,
+        ifix_return_pct: 10,
+        ibov_return_pct: 11,
+        idiv_return_pct: 12,
+        sp500_return_pct: 18,
+        sp500_tr_return_pct: 20,
+        usd_return_pct: 5,
       },
     ];
 
@@ -117,9 +138,18 @@ describe('PerformanceBenchmarkSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Meta IPCA + 8%' }));
     expect(screen.getByRole('button', { name: 'IPCA + 8%' })).toBeInTheDocument();
 
-    // Toggle Mix da Carteira chip
+    // Toggle Mix da Carteira, IDIV and Dólar chips
     fireEvent.click(screen.getByRole('button', { name: /Mix da Carteira/i }));
     expect(screen.getByTestId('line-mix')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /IDIV/i }));
+    expect(screen.getByTestId('line-idiv')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Dólar/i }));
+    expect(screen.getByTestId('line-usd')).toBeInTheDocument();
+
+    // Uses S&P 500 Total Return when includeDividends is true and sp500_tr data exists
+    expect(screen.getByText(/S&P 500 Total Return \(\^SP500TR/)).toBeInTheDocument();
 
     // Toggle to real return
     fireEvent.click(screen.getByText('📊 Retorno Nominal'));
@@ -131,15 +161,23 @@ describe('PerformanceBenchmarkSection', () => {
     fireEvent.click(screen.getByText('📊 Retorno Real (IPCA)'));
     expect(screen.getByText('📊 Retorno Nominal')).toBeInTheDocument();
 
-    // Switch sub-tabs: Mensal -> Alpha Relativo -> Drawdown
+    // Switch sub-tabs: Mensal (Barras & Heatmap) -> Alpha Relativo (Acumulado & Móvel) -> Drawdown
     fireEvent.click(screen.getByRole('tab', { name: /Mensal/i }));
     expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
     expect(screen.getByTestId('benchmark-winrate-badge')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ibovespa' }));
+    fireEvent.click(screen.getByRole('button', { name: /Heatmap/i }));
+    expect(screen.getByTestId('benchmark-monthly-heatmap')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Barras/i }));
+    expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Alpha Relativo/i }));
     expect(screen.getByTestId('area-alphaPos')).toBeInTheDocument();
     expect(screen.getByTestId('area-alphaNeg')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Móvel 3M/i }));
+    expect(screen.getByTestId('area-alphaPos')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Móvel 12M/i }));
+    expect(screen.getByTestId('rolling-alpha-empty')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Drawdown/i }));
     expect(screen.getByTestId('area-portfolioDD')).toBeInTheDocument();

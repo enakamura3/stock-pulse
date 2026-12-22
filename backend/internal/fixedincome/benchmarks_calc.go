@@ -9,12 +9,15 @@ import (
 
 // BenchmarkSeriesPoint representa os retornos acumulados (%) dos benchmarks para uma data.
 type BenchmarkSeriesPoint struct {
-	Date           string
-	CdiReturnPct   float64
-	IpcaReturnPct  float64
-	IfixReturnPct  float64
-	IbovReturnPct  float64
-	Sp500ReturnPct float64
+	Date             string
+	CdiReturnPct     float64
+	IpcaReturnPct    float64
+	IfixReturnPct    float64
+	IbovReturnPct    float64
+	Sp500ReturnPct   float64
+	Sp500TrReturnPct float64
+	IdivReturnPct    float64
+	UsdReturnPct     float64
 }
 
 func indexRatesToMap(rates []IndexRate) map[string]float64 {
@@ -49,8 +52,20 @@ func countBusinessDaysInMonth(year int, month time.Month) int {
 	return days
 }
 
-// ComputeBenchmarkSeries calcula o retorno acumulado (%) de CDI, IPCA, IFIX, IBOV e S&P 500
-// para uma sequência ordenada de datas (YYYY-MM-DD), iniciando em 0.0% na primeira data.
+func calcFxAdjustedReturn(val, initVal, usdVal, usdInit float64, useBrlFx bool) float64 {
+	if useBrlFx {
+		fx := usdVal
+		if fx <= calculator.FinancialEpsilon {
+			fx = usdInit
+		}
+		initBrl := initVal * usdInit
+		return ((val*fx - initBrl) / initBrl) * 100.0
+	}
+	return ((val - initVal) / initVal) * 100.0
+}
+
+// ComputeBenchmarkSeries calcula o retorno acumulado (%) de CDI, IPCA, IFIX, IBOV, IDIV, S&P 500,
+// S&P 500 Total Return e USD/BRL para uma sequência ordenada de datas (YYYY-MM-DD), iniciando em 0.0%.
 func ComputeBenchmarkSeries(
 	dates []string,
 	baseCurrency string,
@@ -73,7 +88,9 @@ func ComputeBenchmarkSeries(
 	cdiMap := indexRatesToMap(ratesByIndexer["CDI"])
 	ifixMap := indexRatesToMap(ratesByIndexer["IFIX"])
 	ibovMap := indexRatesToMap(ratesByIndexer["IBOV"])
+	idivMap := indexRatesToMap(ratesByIndexer["IDIV"])
 	sp500Map := indexRatesToMap(ratesByIndexer["SP500"])
+	sp500TrMap := indexRatesToMap(ratesByIndexer["SP500TR"])
 
 	ipcaMap := make(map[string]float64)
 	var latestIpcaRate float64
@@ -101,14 +118,12 @@ func ComputeBenchmarkSeries(
 
 	ifixInit := getRateLOCF(startT, ifixMap)
 	ibovInit := getRateLOCF(startT, ibovMap)
+	idivInit := getRateLOCF(startT, idivMap)
 	sp500Init := getRateLOCF(startT, sp500Map)
+	sp500TrInit := getRateLOCF(startT, sp500TrMap)
 
-	usdInit := 0.0
-	if baseCurrency == "BRL" {
-		usdInit = getRateLOCF(startT, usdBrlMap)
-	}
+	usdInit := getRateLOCF(startT, usdBrlMap)
 	useBrlFx := baseCurrency == "BRL" && usdInit > calculator.FinancialEpsilon
-	sp500InitBrl := sp500Init * usdInit
 
 	cdiCumulativeFactor := 1.0
 	ipcaCumulativeFactor := 1.0
@@ -151,17 +166,29 @@ func ComputeBenchmarkSeries(
 			}
 		}
 
+		if idivInit > calculator.FinancialEpsilon {
+			if idivVal := getRateLOCF(d, idivMap); idivVal > calculator.FinancialEpsilon {
+				pt.IdivReturnPct = ((idivVal - idivInit) / idivInit) * 100.0
+			}
+		}
+
+		usdVal := 0.0
+		if usdInit > calculator.FinancialEpsilon {
+			usdVal = getRateLOCF(d, usdBrlMap)
+			if usdVal > calculator.FinancialEpsilon {
+				pt.UsdReturnPct = ((usdVal - usdInit) / usdInit) * 100.0
+			}
+		}
+
 		if sp500Init > calculator.FinancialEpsilon {
 			if sp500Val := getRateLOCF(d, sp500Map); sp500Val > calculator.FinancialEpsilon {
-				if useBrlFx {
-					usdVal := getRateLOCF(d, usdBrlMap)
-					if usdVal <= calculator.FinancialEpsilon {
-						usdVal = usdInit
-					}
-					pt.Sp500ReturnPct = ((sp500Val*usdVal - sp500InitBrl) / sp500InitBrl) * 100.0
-				} else {
-					pt.Sp500ReturnPct = ((sp500Val - sp500Init) / sp500Init) * 100.0
-				}
+				pt.Sp500ReturnPct = calcFxAdjustedReturn(sp500Val, sp500Init, usdVal, usdInit, useBrlFx)
+			}
+		}
+
+		if sp500TrInit > calculator.FinancialEpsilon {
+			if sp500TrVal := getRateLOCF(d, sp500TrMap); sp500TrVal > calculator.FinancialEpsilon {
+				pt.Sp500TrReturnPct = calcFxAdjustedReturn(sp500TrVal, sp500TrInit, usdVal, usdInit, useBrlFx)
 			}
 		}
 

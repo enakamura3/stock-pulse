@@ -233,6 +233,8 @@ func TestYahooProvider_MapIndexerToTicker(t *testing.T) {
 		{"IFIX", "IFIX.SA"},
 		{"IBOV", "^BVSP"}, // Yahoo Finance usa "^BVSP" para o Ibovespa
 		{"SP500", "^GSPC"},
+		{"SP500TR", "^SP500TR"},
+		{"IDIV", "DIVO11.SA"},
 		{"USDBRL", "BRL=X"},
 		{"CDI", ""}, // não suportado pelo YahooProvider
 	}

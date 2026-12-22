@@ -114,6 +114,10 @@ func (p *YahooFinanceIndexProvider) mapIndexerToTicker(indexer string) string {
 		return "^BVSP"
 	case "SP500":
 		return "^GSPC"
+	case "SP500TR":
+		return "^SP500TR"
+	case "IDIV":
+		return "DIVO11.SA"
 	case "USDBRL":
 		return "BRL=X"
 	default:

@@ -22,7 +22,7 @@ import {
   TreasuryPosition,
 } from '../types';
 import { AnalysisPeriod } from './consolidatedPerformance';
-import { BENCHMARK_COLORS } from './constants';
+import { BENCHMARK_COLORS, MONTHS_LABEL } from './constants';
 import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
 import {
   BENCHMARK_META,
@@ -32,7 +32,10 @@ import {
   computeBenchmarkScorecard,
   computeDrawdownSeries,
   computeMonthlyComparison,
+  computeMonthlyHeatmap,
   computePortfolioMixWeights,
+  computeRollingAlphaSeries,
+  RollingWindowMonths,
 } from './benchmarkAnalytics';
 
 interface PerformanceBenchmarkSectionProps {
@@ -48,12 +51,21 @@ interface PerformanceBenchmarkSectionProps {
 }
 
 type BenchmarkViewTab = 'cumulative' | 'monthly' | 'alpha' | 'drawdown';
+type MonthlyMode = 'bars' | 'heatmap';
+type AlphaMode = 'cumulative' | 'rolling3' | 'rolling6' | 'rolling12';
 
 const VIEW_TABS: { id: BenchmarkViewTab; label: string }[] = [
   { id: 'cumulative', label: '📈 Acumulado' },
   { id: 'monthly', label: '📅 Mensal' },
   { id: 'alpha', label: '⚡ Alpha Relativo' },
   { id: 'drawdown', label: '📉 Drawdown' },
+];
+
+const ALPHA_MODE_OPTIONS: { id: AlphaMode; label: string; windowMonths?: RollingWindowMonths }[] = [
+  { id: 'cumulative', label: '⚡ Acumulado' },
+  { id: 'rolling3', label: '🔄 Móvel 3M', windowMonths: 3 },
+  { id: 'rolling6', label: '🔄 Móvel 6M', windowMonths: 6 },
+  { id: 'rolling12', label: '🔄 Móvel 12M', windowMonths: 12 },
 ];
 
 const PERIOD_OPTIONS: { id: AnalysisPeriod; label: string }[] = [
@@ -74,7 +86,9 @@ const DEFAULT_VISIBILITY: Record<BenchmarkKey, boolean> = {
   ipcaPlus: false,
   ifix: true,
   ibov: true,
+  idiv: false,
   sp500: true,
+  usd: false,
   mix: false,
 };
 
@@ -114,6 +128,8 @@ export default function PerformanceBenchmarkSection({
 }: PerformanceBenchmarkSectionProps) {
   const [showReal, setShowReal] = useState(false);
   const [activeView, setActiveView] = useState<BenchmarkViewTab>('cumulative');
+  const [monthlyMode, setMonthlyMode] = useState<MonthlyMode>('bars');
+  const [alphaMode, setAlphaMode] = useState<AlphaMode>('cumulative');
   const [ipcaSpreadAnnual, setIpcaSpreadAnnual] = useState<number>(6);
   const [referenceBench, setReferenceBench] = useState<BenchmarkKey>('cdi');
   const [visibleBenchmarks, setVisibleBenchmarks] = useState<Record<BenchmarkKey, boolean>>(
@@ -131,14 +147,15 @@ export default function PerformanceBenchmarkSection({
     [positions, fiPositions, treasuryPositions]
   );
 
-  const { fullSeries, displaySeries, availableBenchmarks, spanDays } = useMemo(
+  const { fullSeries, displaySeries, availableBenchmarks, spanDays, usingSp500Tr } = useMemo(
     () =>
       buildBenchmarkSeries(performanceData, {
         showReal,
         ipcaSpreadAnnual,
         mixWeights,
+        preferSp500TotalReturn: includeDividends ?? true,
       }),
-    [performanceData, showReal, ipcaSpreadAnnual, mixWeights]
+    [performanceData, showReal, ipcaSpreadAnnual, mixWeights, includeDividends]
   );
 
   const toggleBenchmarkVisibility = (key: BenchmarkKey) => {
@@ -150,7 +167,7 @@ export default function PerformanceBenchmarkSection({
   };
 
   const refOptions = useMemo(() => {
-    const base: BenchmarkKey[] = ['cdi', 'ibov', 'ifix', 'sp500'];
+    const base: BenchmarkKey[] = ['cdi', 'ibov', 'idiv', 'ifix', 'sp500', 'usd'];
     if (mixWeights.hasWeights) base.push('mix');
     return base;
   }, [mixWeights.hasWeights]);
@@ -163,9 +180,19 @@ export default function PerformanceBenchmarkSection({
     [fullSeries, effectiveRefBench]
   );
 
+  const heatmapRows = useMemo(
+    () => computeMonthlyHeatmap(fullSeries, effectiveRefBench),
+    [fullSeries, effectiveRefBench]
+  );
+
+  const activeRollingWindow = ALPHA_MODE_OPTIONS.find(o => o.id === alphaMode)?.windowMonths;
+
   const alphaSeries = useMemo(
-    () => computeAlphaSeries(displaySeries, effectiveRefBench),
-    [displaySeries, effectiveRefBench]
+    () =>
+      activeRollingWindow
+        ? computeRollingAlphaSeries(fullSeries, effectiveRefBench, activeRollingWindow)
+        : computeAlphaSeries(displaySeries, effectiveRefBench),
+    [activeRollingWindow, fullSeries, displaySeries, effectiveRefBench]
   );
 
   const drawdownSeries = useMemo(
@@ -177,7 +204,7 @@ export default function PerformanceBenchmarkSection({
     const keys: BenchmarkKey[] = ['cdi'];
     if (!showReal) keys.push('ipca');
     if (visibleBenchmarks.ipcaPlus) keys.push('ipcaPlus');
-    keys.push('ifix', 'ibov', 'sp500');
+    keys.push('ifix', 'ibov', 'idiv', 'sp500', 'usd');
     if (mixWeights.hasWeights) keys.push('mix');
     return keys;
   }, [showReal, visibleBenchmarks.ipcaPlus, mixWeights.hasWeights]);
@@ -197,7 +224,7 @@ export default function PerformanceBenchmarkSection({
   const chipKeys = useMemo(() => {
     const keys: BenchmarkKey[] = ['cdi'];
     if (!showReal) keys.push('ipca');
-    keys.push('ipcaPlus', 'ifix', 'ibov', 'sp500');
+    keys.push('ipcaPlus', 'ifix', 'ibov', 'idiv', 'sp500', 'usd');
     if (mixWeights.hasWeights) keys.push('mix');
     return keys;
   }, [showReal, mixWeights.hasWeights]);
@@ -296,20 +323,79 @@ export default function PerformanceBenchmarkSection({
         })}
       </div>
 
-      {activeView === 'monthly' && monthlyResult.winRatePct !== null && (
-        <span
-          data-testid="benchmark-winrate-badge"
-          className="font-mono text-xs font-semibold"
-          style={{
-            padding: '0.25rem 0.65rem',
-            borderRadius: '6px',
-            background: 'var(--input-bg)',
-            border: '1px solid var(--panel-border)',
-            color: monthlyResult.winRatePct >= 50 ? 'var(--color-success)' : 'var(--color-warning)',
-          }}
-        >
-          Bateu {BENCHMARK_META[effectiveRefBench].name} em {monthlyResult.wins} de {monthlyResult.total} meses ({monthlyResult.winRatePct.toFixed(0)}%)
-        </span>
+      {activeView === 'monthly' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {monthlyResult.winRatePct !== null && (
+            <span
+              data-testid="benchmark-winrate-badge"
+              className="font-mono text-xs font-semibold"
+              style={{
+                padding: '0.25rem 0.65rem',
+                borderRadius: '6px',
+                background: 'var(--input-bg)',
+                border: '1px solid var(--panel-border)',
+                color: monthlyResult.winRatePct >= 50 ? 'var(--color-success)' : 'var(--color-warning)',
+              }}
+            >
+              Bateu {BENCHMARK_META[effectiveRefBench].name} em {monthlyResult.wins} de {monthlyResult.total} meses ({monthlyResult.winRatePct.toFixed(0)}%)
+            </span>
+          )}
+          <div style={{ display: 'inline-flex', gap: '0.2rem', background: 'var(--input-bg)', padding: '0.18rem', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+            <button
+              type="button"
+              onClick={() => setMonthlyMode('bars')}
+              className="font-mono text-xs font-bold"
+              style={{
+                padding: '0.2rem 0.5rem',
+                borderRadius: '5px',
+                border: 'none',
+                cursor: 'pointer',
+                background: monthlyMode === 'bars' ? 'var(--accent-gradient)' : 'transparent',
+                color: monthlyMode === 'bars' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+              }}
+            >
+              📊 Barras
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonthlyMode('heatmap')}
+              className="font-mono text-xs font-bold"
+              style={{
+                padding: '0.2rem 0.5rem',
+                borderRadius: '5px',
+                border: 'none',
+                cursor: 'pointer',
+                background: monthlyMode === 'heatmap' ? 'var(--accent-gradient)' : 'transparent',
+                color: monthlyMode === 'heatmap' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+              }}
+            >
+              🗓️ Heatmap
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeView === 'alpha' && (
+        <div style={{ display: 'inline-flex', gap: '0.2rem', flexWrap: 'wrap', background: 'var(--input-bg)', padding: '0.18rem', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+          {ALPHA_MODE_OPTIONS.map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setAlphaMode(opt.id)}
+              className="font-mono text-xs font-bold"
+              style={{
+                padding: '0.2rem 0.5rem',
+                borderRadius: '5px',
+                border: 'none',
+                cursor: 'pointer',
+                background: alphaMode === opt.id ? 'var(--accent-gradient)' : 'transparent',
+                color: alphaMode === opt.id ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -594,8 +680,14 @@ export default function PerformanceBenchmarkSection({
                 {visibleBenchmarks.ibov && (
                   <Line type="monotone" dataKey="ibov" name="Ibovespa" stroke={BENCHMARK_COLORS.ibov} strokeWidth={1.2} dot={false} strokeDasharray="5 5" opacity={0.7} />
                 )}
+                {visibleBenchmarks.idiv && (
+                  <Line type="monotone" dataKey="idiv" name="IDIV" stroke={BENCHMARK_COLORS.idiv} strokeWidth={1.2} dot={false} strokeDasharray="6 4" opacity={0.75} />
+                )}
                 {visibleBenchmarks.sp500 && (
-                  <Line type="monotone" dataKey="sp500" name="S&P 500" stroke={BENCHMARK_COLORS.sp500} strokeWidth={1.2} dot={false} strokeDasharray="3 6" opacity={0.7} />
+                  <Line type="monotone" dataKey="sp500" name={usingSp500Tr ? 'S&P 500 TR' : 'S&P 500'} stroke={BENCHMARK_COLORS.sp500} strokeWidth={1.2} dot={false} strokeDasharray="3 6" opacity={0.7} />
+                )}
+                {visibleBenchmarks.usd && (
+                  <Line type="monotone" dataKey="usd" name="Dólar" stroke={BENCHMARK_COLORS.usd} strokeWidth={1.2} dot={false} strokeDasharray="4 3" opacity={0.75} />
                 )}
                 {mixWeights.hasWeights && visibleBenchmarks.mix && (
                   <Line type="monotone" dataKey="mix" name="Mix da Carteira" stroke={BENCHMARK_COLORS.mix} strokeWidth={1.6} dot={false} strokeDasharray="7 3" opacity={0.9} />
@@ -607,35 +699,116 @@ export default function PerformanceBenchmarkSection({
           {activeView === 'monthly' && (
             <div>
               {renderRefSelector()}
-              <ResponsiveContainer width="100%" height={310}>
-                <BarChart data={monthlyResult.points} margin={{ top: 10, right: 15, left: 5, bottom: 16 }}>
-                  <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
-                  <ReferenceLine y={0} stroke={refZeroColor} />
-                  <XAxis dataKey="label" stroke={strokeColor} fontSize={11} axisLine={false} tickLine={false} />
-                  <YAxis stroke={strokeColor} fontSize={11} tickFormatter={(v) => `${v}%`} axisLine={false} tickLine={false} />
-                  <Tooltip content={<BenchmarkTooltip />} />
-                  <Legend wrapperStyle={{ paddingTop: '12px', fontSize: '0.75rem', fontFamily: 'var(--font-mono)' }} />
-                  <Bar dataKey="portfolio" name="Carteira" fill={BENCHMARK_COLORS.portfolio} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="benchmark" name={BENCHMARK_META[effectiveRefBench].name} fill={BENCHMARK_META[effectiveRefBench].color} radius={[4, 4, 0, 0]} opacity={0.8} />
-                </BarChart>
-              </ResponsiveContainer>
+              {monthlyMode === 'bars' ? (
+                <ResponsiveContainer width="100%" height={310}>
+                  <BarChart data={monthlyResult.points} margin={{ top: 10, right: 15, left: 5, bottom: 16 }}>
+                    <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
+                    <ReferenceLine y={0} stroke={refZeroColor} />
+                    <XAxis dataKey="label" stroke={strokeColor} fontSize={11} axisLine={false} tickLine={false} />
+                    <YAxis stroke={strokeColor} fontSize={11} tickFormatter={(v) => `${v}%`} axisLine={false} tickLine={false} />
+                    <Tooltip content={<BenchmarkTooltip />} />
+                    <Legend wrapperStyle={{ paddingTop: '12px', fontSize: '0.75rem', fontFamily: 'var(--font-mono)' }} />
+                    <Bar dataKey="portfolio" name="Carteira" fill={BENCHMARK_COLORS.portfolio} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="benchmark" name={BENCHMARK_META[effectiveRefBench].name} fill={BENCHMARK_META[effectiveRefBench].color} radius={[4, 4, 0, 0]} opacity={0.8} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div data-testid="benchmark-monthly-heatmap" style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: '3px', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+                    <thead>
+                      <tr style={{ color: 'var(--text-secondary)' }}>
+                        <th style={{ textAlign: 'left', padding: '0.35rem 0.4rem' }}>Ano</th>
+                        {MONTHS_LABEL.map(m => (
+                          <th key={m} style={{ textAlign: 'center', padding: '0.35rem 0.25rem' }}>{m}</th>
+                        ))}
+                        <th style={{ textAlign: 'right', padding: '0.35rem 0.4rem' }}>Ano</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {heatmapRows.map(row => (
+                        <tr key={row.year}>
+                          <td style={{ fontWeight: 700, color: 'var(--text-primary)', padding: '0.35rem 0.4rem' }}>{row.year}</td>
+                          {row.months.map((cell, idx) => {
+                            if (!cell) {
+                              return (
+                                <td key={idx} style={{ textAlign: 'center', padding: '0.35rem 0.2rem', color: 'var(--text-secondary)', opacity: 0.35 }}>
+                                  —
+                                </td>
+                              );
+                            }
+                            const intensity = Math.min(0.45, Math.max(0.12, Math.abs(cell.portfolio) / 12));
+                            const bg = cell.portfolio >= 0
+                              ? `rgba(74, 222, 128, ${intensity.toFixed(2)})`
+                              : `rgba(248, 113, 113, ${intensity.toFixed(2)})`;
+                            return (
+                              <td
+                                key={idx}
+                                title={`${MONTHS_LABEL[idx]}/${row.year} · Carteira: ${cell.portfolio >= 0 ? '+' : ''}${cell.portfolio.toFixed(2)}% vs ${BENCHMARK_META[effectiveRefBench].name}: ${cell.benchmark >= 0 ? '+' : ''}${cell.benchmark.toFixed(2)}%`}
+                                style={{
+                                  textAlign: 'center',
+                                  padding: '0.35rem 0.25rem',
+                                  background: bg,
+                                  borderRadius: '6px',
+                                  color: 'var(--text-primary)',
+                                  fontWeight: 600,
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {cell.portfolio >= 0 ? '+' : ''}{cell.portfolio.toFixed(1)}%{' '}
+                                <span style={{ color: cell.beat ? 'var(--color-success)' : 'var(--color-danger)', fontSize: '0.62rem' }}>
+                                  {cell.beat ? '▲' : '▼'}
+                                </span>
+                              </td>
+                            );
+                          })}
+                          <td style={{ textAlign: 'right', padding: '0.35rem 0.4rem', fontWeight: 700, color: row.yearPortfolio >= 0 ? 'var(--color-success)' : 'var(--color-danger)', whiteSpace: 'nowrap' }}>
+                            {row.yearPortfolio >= 0 ? '+' : ''}{row.yearPortfolio.toFixed(1)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
           {activeView === 'alpha' && (
             <div>
               {renderRefSelector()}
-              <ResponsiveContainer width="100%" height={310}>
-                <AreaChart data={alphaSeries} margin={{ top: 10, right: 15, left: 5, bottom: 16 }}>
-                  <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
-                  <ReferenceLine y={0} stroke={refZeroColor} strokeDasharray="3 3" />
-                  <XAxis dataKey="label" stroke={strokeColor} fontSize={11} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-                  <YAxis stroke={strokeColor} fontSize={11} tickFormatter={(v) => `${v}pp`} axisLine={false} tickLine={false} />
-                  <Tooltip content={<BenchmarkTooltip />} />
-                  <Area type="monotone" dataKey="alphaPos" name="Alpha Positivo (pp)" stroke="var(--color-success)" fill="rgba(74, 222, 128, 0.22)" strokeWidth={1.8} />
-                  <Area type="monotone" dataKey="alphaNeg" name="Alpha Negativo (pp)" stroke="var(--color-danger)" fill="rgba(248, 113, 113, 0.22)" strokeWidth={1.8} />
-                </AreaChart>
-              </ResponsiveContainer>
+              {activeRollingWindow && alphaSeries.length < 2 ? (
+                <div
+                  data-testid="rolling-alpha-empty"
+                  style={{
+                    height: '240px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: '1px dashed var(--panel-border)',
+                    borderRadius: '10px',
+                    color: 'var(--text-secondary)',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.8rem',
+                    textAlign: 'center',
+                    padding: '1rem',
+                  }}
+                >
+                  Histórico insuficiente na janela atual para calcular o Alpha móvel de {activeRollingWindow} meses.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height={310}>
+                  <AreaChart data={alphaSeries} margin={{ top: 10, right: 15, left: 5, bottom: 16 }}>
+                    <CartesianGrid strokeDasharray="2 2" stroke={gridColor} vertical={false} />
+                    <ReferenceLine y={0} stroke={refZeroColor} strokeDasharray="3 3" />
+                    <XAxis dataKey="label" stroke={strokeColor} fontSize={11} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+                    <YAxis stroke={strokeColor} fontSize={11} tickFormatter={(v) => `${v}pp`} axisLine={false} tickLine={false} />
+                    <Tooltip content={<BenchmarkTooltip />} />
+                    <Area type="monotone" dataKey="alphaPos" name="Alpha Positivo (pp)" stroke="var(--color-success)" fill="rgba(74, 222, 128, 0.22)" strokeWidth={1.8} />
+                    <Area type="monotone" dataKey="alphaNeg" name="Alpha Negativo (pp)" stroke="var(--color-danger)" fill="rgba(248, 113, 113, 0.22)" strokeWidth={1.8} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
             </div>
           )}
 
@@ -718,7 +891,8 @@ export default function PerformanceBenchmarkSection({
               lineHeight: 1.5,
             }}
           >
-            <strong style={{ color: 'var(--text-primary)' }}>[NOTA]</strong> Os benchmarks utilizam séries reais da B3 (IFIX e Ibovespa Total Return), Banco Central (CDI e IPCA) e S&P 500 (^GSPC, ajustado pelo câmbio USD/BRL quando a moeda base é Real).{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>[NOTA]</strong> Os benchmarks utilizam séries reais da B3 (IFIX, Ibovespa Total Return e IDIV via ETF DIVO11.SA), Banco Central (CDI e IPCA), Dólar (USD/BRL) e{' '}
+            {usingSp500Tr ? 'S&P 500 Total Return (^SP500TR' : 'S&P 500 (^GSPC'}, ajustado pelo câmbio USD/BRL quando a moeda base é Real).{' '}
             {showReal && 'No modo Retorno Real, os valores são deflacionados pelo IPCA acumulado do período. '}
             {mixWeights.hasWeights && `Mix da Carteira ponderado pela alocação atual (${mixWeights.summary}).`}
           </div>

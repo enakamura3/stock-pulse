@@ -489,6 +489,24 @@ func (s *service) GetTreasuryPerformance(ctx context.Context, portfolioID string
 		currDate = currDate.AddDate(0, 0, 1)
 	}
 
+	if len(points) > 0 {
+		dates := make([]string, len(points))
+		for i, pt := range points {
+			dates[i] = pt.Date
+		}
+		benchSeries := s.computePortfolioBenchmarks(ctx, startDate, today, dates)
+		for i, b := range benchSeries {
+			points[i].CdiReturnPct = b.CdiReturnPct
+			points[i].IpcaReturnPct = b.IpcaReturnPct
+			points[i].IfixReturnPct = b.IfixReturnPct
+			points[i].IbovReturnPct = b.IbovReturnPct
+			points[i].Sp500ReturnPct = b.Sp500ReturnPct
+			points[i].Sp500TrReturnPct = b.Sp500TrReturnPct
+			points[i].IdivReturnPct = b.IdivReturnPct
+			points[i].UsdReturnPct = b.UsdReturnPct
+		}
+	}
+
 	return points, nil
 }
 

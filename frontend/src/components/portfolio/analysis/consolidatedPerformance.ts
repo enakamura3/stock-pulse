@@ -168,14 +168,17 @@ function buildReceivedDividendByDate(
   return { byDate, allTimeTotal };
 }
 
-function hasBenchmarkData(series: PerformancePoint[]): boolean {
+function hasBenchmarkData(series: Array<PerformancePoint | TreasuryPerfPoint>): boolean {
   return series.some(
     p =>
       typeof p.cdi_return_pct === 'number' ||
       typeof p.ipca_return_pct === 'number' ||
       typeof p.ifix_return_pct === 'number' ||
       typeof p.ibov_return_pct === 'number' ||
-      typeof p.sp500_return_pct === 'number'
+      typeof p.sp500_return_pct === 'number' ||
+      typeof p.sp500_tr_return_pct === 'number' ||
+      typeof p.idiv_return_pct === 'number' ||
+      typeof p.usd_return_pct === 'number'
   );
 }
 
@@ -193,11 +196,12 @@ function buildFullConsolidatedSeries(params: {
     return rvPerf.map(p => ({ ...p }));
   }
 
-  const rvHasBench = hasBenchmarkData(rvPerf);
-  const fiHasBench = hasBenchmarkData(fiPerf);
-  const rvFirstDate = rvPerf.length > 0 ? rvPerf[0].date.split('T')[0] : '';
-  const fiFirstDate = fiPerf.length > 0 ? fiPerf[0].date.split('T')[0] : '';
-  const useFiBenchmarks = fiHasBench && (!rvHasBench || fiFirstDate < rvFirstDate);
+  const candidates: Array<{ key: 'rv' | 'fi' | 'td'; firstDate: string }> = [];
+  if (hasBenchmarkData(rvPerf)) candidates.push({ key: 'rv', firstDate: rvPerf[0].date.split('T')[0] });
+  if (hasBenchmarkData(fiPerf)) candidates.push({ key: 'fi', firstDate: fiPerf[0].date.split('T')[0] });
+  if (hasBenchmarkData(tdPerf)) candidates.push({ key: 'td', firstDate: tdPerf[0].date.split('T')[0] });
+  candidates.sort((a, b) => a.firstDate.localeCompare(b.firstDate));
+  const benchSource = candidates[0]?.key ?? 'rv';
 
   const rvMap = new Map<string, PerformancePoint>();
   const fiMap = new Map<string, PerformancePoint>();
@@ -284,7 +288,8 @@ function buildFullConsolidatedSeries(params: {
     prevTdVal = tdVal;
     prevTdInv = tdInv;
 
-    const benchSrc = useFiBenchmarks ? lastFi : lastRv;
+    const benchSrc: PerformancePoint | TreasuryPerfPoint | null =
+      benchSource === 'td' ? lastTd : benchSource === 'fi' ? lastFi : lastRv;
 
     combined.push({
       date: dateKey,
@@ -296,6 +301,9 @@ function buildFullConsolidatedSeries(params: {
       ifix_return_pct: benchSrc?.ifix_return_pct,
       ibov_return_pct: benchSrc?.ibov_return_pct,
       sp500_return_pct: benchSrc?.sp500_return_pct,
+      sp500_tr_return_pct: benchSrc?.sp500_tr_return_pct,
+      idiv_return_pct: benchSrc?.idiv_return_pct,
+      usd_return_pct: benchSrc?.usd_return_pct,
     });
   });
 
@@ -337,6 +345,9 @@ function sliceAndRebase(
     ifix_return_pct: rebasePct(pt.ifix_return_pct, base.ifix_return_pct),
     ibov_return_pct: rebasePct(pt.ibov_return_pct, base.ibov_return_pct),
     sp500_return_pct: rebasePct(pt.sp500_return_pct, base.sp500_return_pct),
+    sp500_tr_return_pct: rebasePct(pt.sp500_tr_return_pct, base.sp500_tr_return_pct),
+    idiv_return_pct: rebasePct(pt.idiv_return_pct, base.idiv_return_pct),
+    usd_return_pct: rebasePct(pt.usd_return_pct, base.usd_return_pct),
   }));
 
   return { rebasedSeries, cutoffStr, isTruncatedByHistory };
