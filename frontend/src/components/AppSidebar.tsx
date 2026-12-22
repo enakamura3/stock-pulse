@@ -66,6 +66,7 @@ export default function AppSidebar({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowShortcuts(false);
+        setIsOpen(false);
         return;
       }
 
@@ -149,7 +150,7 @@ export default function AppSidebar({
           position: 'fixed',
           top: '1rem',
           left: '1rem',
-          zIndex: 'var(--z-drawer)',
+          zIndex: 'calc(var(--z-drawer) + 1)',
           background: 'var(--panel-bg)',
           border: '1px solid var(--panel-border)',
           color: 'var(--text-primary)',
@@ -194,7 +195,7 @@ export default function AppSidebar({
           justifyContent: 'space-between',
           padding: collapsed ? '1rem 0.45rem' : '1.25rem 0.85rem',
           transition: 'width 0.2s ease, padding 0.2s ease, transform var(--transition-normal)',
-          zIndex: 'var(--z-header)',
+          zIndex: isOpen ? 'var(--z-drawer)' : 'var(--z-header)',
         }}
       >
         <div className="flex-col gap-md">
