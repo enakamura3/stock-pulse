@@ -82,12 +82,6 @@ func TestPipeline_Functions(t *testing.T) {
 		assert.Equal(t, time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC), PreviousBusinessDay(thu))
 	})
 
-	t.Run("ResolveEventType", func(t *testing.T) {
-		assert.Equal(t, "JCP", ResolveEventType("JCP", "Dividendo"))
-		assert.Equal(t, "JCP", ResolveEventType("Dividendo", "JCP"))
-		assert.Equal(t, "Dividendo", ResolveEventType("Dividendo", "Dividendo"))
-	})
-
 	t.Run("ProcessPipeline: Normalize -> Deduplicate -> Validate", func(t *testing.T) {
 		cum1 := time.Date(2026, 2, 10, 14, 0, 0, 0, time.UTC)
 		pay1 := time.Date(2026, 2, 25, 10, 0, 0, 0, time.UTC)
@@ -95,8 +89,10 @@ func TestPipeline_Functions(t *testing.T) {
 		pay2 := time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)
 
 		raw := []Event{
-			// Valid Dividendo followed by duplicate JCP -> should deduplicate and upgrade type to JCP
+			// Exact duplicate of same type -> deduplicates to 1
 			{Date: cum1, PaymentDate: pay1, Amount: 0.50, Type: "DIVIDENDO"},
+			{Date: cum1, PaymentDate: pay1, Amount: 0.50, Type: "DIVIDENDO"},
+			// Same date and amount but different type (JCP) -> preserved as distinct event
 			{Date: cum1, PaymentDate: pay1, Amount: 0.50, Type: "JCP"},
 			// Valid second event (later date, should sort first)
 			{Date: cum2, PaymentDate: pay2, Amount: 1.00, Type: "DIVIDENDO"},
@@ -109,11 +105,13 @@ func TestPipeline_Functions(t *testing.T) {
 		}
 
 		res := ProcessPipeline(raw, "STOCK_BR")
-		assert.Len(t, res, 2)
+		assert.Len(t, res, 3)
 		assert.Equal(t, NormalizeDate(cum2), res[0].Date)
 		assert.Equal(t, "Dividendo", res[0].Type)
 		assert.Equal(t, NormalizeDate(cum1), res[1].Date)
-		assert.Equal(t, "JCP", res[1].Type)
+		assert.Equal(t, "Dividendo", res[1].Type)
+		assert.Equal(t, NormalizeDate(cum1), res[2].Date)
+		assert.Equal(t, "JCP", res[2].Type)
 	})
 
 	t.Run("Resolve Fuzzy Match", func(t *testing.T) {
@@ -139,8 +137,8 @@ func TestPipeline_Functions(t *testing.T) {
 			{Date: cum1, PaymentDate: pay1, Amount: 1.00, Type: "Dividendo"},
 			// 2. Fuzzy match same type within threshold (1.08 vs 1.00, diff 0.08 <= 0.10) -> Update e2
 			{Date: cum2, PaymentDate: pay2, Amount: 1.08, Type: "Dividendo"},
-			// 3. Cross-type match (JCP 0.59 vs Dividendo 0.50, diff 0.09 <= 0.10, e2 already matched) -> Update e3 to JCP
-			{Date: cum2, PaymentDate: pay2, Amount: 0.59, Type: "JCP"},
+			// 3. Different type (JCP 0.45 vs existing Dividendo 0.50, diff 0.05 <= 0.10) -> Insert as distinct JCP event
+			{Date: cum2, PaymentDate: pay2, Amount: 0.45, Type: "JCP"},
 			// 4. Exact boundary match (1.10 vs 1.00, diff 0.10 <= 0.10 + epsilon) -> Update e4
 			{Date: cum3, PaymentDate: pay3, Amount: 1.10, Type: "Dividendo"},
 			// 5. Difference > 0.10 against unmatched e5 (1.25 vs 1.00, diff 0.25 > 0.10) -> Insert
@@ -149,15 +147,16 @@ func TestPipeline_Functions(t *testing.T) {
 
 		plan := Resolve("a1", incoming, existing)
 		assert.Equal(t, 1, plan.Skips)
-		assert.Len(t, plan.Updates, 3)
+		assert.Len(t, plan.Updates, 2)
 		assert.Equal(t, "e2", plan.Updates[0].ID)
-		assert.Equal(t, 1.08, plan.Updates[0].GrossAmount)
-		assert.Equal(t, "e3", plan.Updates[1].ID)
-		assert.Equal(t, "JCP", plan.Updates[1].Type)
-		assert.Equal(t, "e4", plan.Updates[2].ID)
-		assert.Equal(t, 1.10, plan.Updates[2].GrossAmount)
-		assert.Len(t, plan.Inserts, 1)
-		assert.Equal(t, 1.25, plan.Inserts[0].GrossAmount)
+		assert.InDelta(t, 1.08, plan.Updates[0].GrossAmount, 1e-6)
+		assert.Equal(t, "e4", plan.Updates[1].ID)
+		assert.InDelta(t, 1.10, plan.Updates[1].GrossAmount, 1e-6)
+		assert.Len(t, plan.Inserts, 2)
+		assert.Equal(t, "JCP", plan.Inserts[0].Type)
+		assert.InDelta(t, 0.45, plan.Inserts[0].GrossAmount, 1e-6)
+		assert.Equal(t, "Dividendo", plan.Inserts[1].Type)
+		assert.InDelta(t, 1.25, plan.Inserts[1].GrossAmount, 1e-6)
 	})
 }
 

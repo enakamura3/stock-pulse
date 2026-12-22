@@ -53,9 +53,9 @@ func TestDividendWorker_SyncAllDividends_FuzzyMatch(t *testing.T) {
 		},
 	}
 
-	repo.On("GetAssetEventsByDate", mock.Anything, "asset-1", exDate).Return(existingEvents, nil)
+	repo.On("GetAssetEvents", mock.Anything, "asset-1").Return(existingEvents, nil)
 
-	// Should update since 1.54 - 1.50 = 0.04 <= 0.05
+	// Should update since 1.54 - 1.50 = 0.04 <= 0.10
 	repo.On("UpdateAssetEventValueByID", mock.Anything, "evt-1", "Dividendo", 1.54, 1.54, payDate).Return(nil)
 
 	worker.SyncAllDividends(ctx)
@@ -103,9 +103,9 @@ func TestDividendWorker_SyncAllDividends_NoMatch(t *testing.T) {
 		},
 	}
 
-	repo.On("GetAssetEventsByDate", mock.Anything, "asset-1", exDate).Return(existingEvents, nil)
+	repo.On("GetAssetEvents", mock.Anything, "asset-1").Return(existingEvents, nil)
 
-	// Difference is 0.50 (> 0.05), so it should INSERT
+	// Difference is 0.50 (> 0.10), so it should INSERT
 	repo.On("UpsertAssetEvent", mock.Anything, mock.AnythingOfType("AssetEvent")).Return(nil)
 
 	worker.SyncAllDividends(ctx)
@@ -153,7 +153,7 @@ func TestDividendWorker_SyncAllDividends_ExactMatchSkip(t *testing.T) {
 		},
 	}
 
-	repo.On("GetAssetEventsByDate", mock.Anything, "asset-1", exDate).Return(existingEvents, nil)
+	repo.On("GetAssetEvents", mock.Anything, "asset-1").Return(existingEvents, nil)
 
 	// Should not update or upsert
 	worker.SyncAllDividends(ctx)
@@ -192,41 +192,53 @@ func TestDividendWorker_SyncAllDividends_ErrorScenariosAndBranches(t *testing.T)
 		ms.AssertExpectations(t)
 	})
 
-	t.Run("GetAssetEventsByDate Error and Different Types and DB Write Errors", func(t *testing.T) {
+	t.Run("GetAssetEvents Error", func(t *testing.T) {
 		repo := new(MockPortfolioRepo)
 		ms := new(MockMarketService)
 		worker := NewDividendWorker(repo, ms)
 
 		assets := []AssetCompact{
-			{ID: "asset-1", Ticker: "ITUB4.SA", AssetType: "STOCK_BR"},
+			{ID: "asset-1", Ticker: "ITUB4", AssetType: "STOCK_BR"},
+		}
+		repo.On("GetAllAssets", mock.Anything).Return(assets, nil)
+		ms.On("GetDividends", mock.Anything, "ITUB4", "STOCK_BR").Return([]dividend.Event{
+			{Date: time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC), Type: "Dividendo", Amount: 1.0, PaymentDate: time.Date(2024, 4, 10, 0, 0, 0, 0, time.UTC)},
+		}, nil)
+		repo.On("GetAssetEvents", mock.Anything, "asset-1").Return(([]AssetEvent)(nil), assert.AnError)
+
+		worker.SyncAllDividends(context.Background())
+		repo.AssertExpectations(t)
+		ms.AssertExpectations(t)
+	})
+
+	t.Run("Different Types and DB Write Errors", func(t *testing.T) {
+		repo := new(MockPortfolioRepo)
+		ms := new(MockMarketService)
+		worker := NewDividendWorker(repo, ms)
+
+		assets := []AssetCompact{
+			{ID: "asset-1", Ticker: "ITUB4", AssetType: "STOCK_BR"},
 		}
 		repo.On("GetAllAssets", mock.Anything).Return(assets, nil)
 
-		exDate1 := time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC)
 		exDate2 := time.Date(2024, 2, 10, 0, 0, 0, 0, time.UTC)
 		exDate3 := time.Date(2024, 3, 10, 0, 0, 0, 0, time.UTC)
 		payDate := time.Date(2024, 4, 10, 0, 0, 0, 0, time.UTC)
 
 		scrapedEvents := []dividend.Event{
-			{Date: exDate1, Type: "Dividendo", Amount: 1.0, PaymentDate: payDate},
 			{Date: exDate2, Type: "JCP", Amount: 2.0, PaymentDate: payDate},
 			{Date: exDate3, Type: "Rendimento", Amount: 3.0, PaymentDate: payDate},
 		}
-		ms.On("GetDividends", mock.Anything, "ITUB4.SA", "STOCK_BR").Return(scrapedEvents, nil)
+		ms.On("GetDividends", mock.Anything, "ITUB4", "STOCK_BR").Return(scrapedEvents, nil)
 
-		// 1. GetAssetEventsByDate error for exDate1
-		repo.On("GetAssetEventsByDate", mock.Anything, "asset-1", exDate1).Return(([]AssetEvent)(nil), assert.AnError)
-
-		// 2. Existing event has different type ("Dividendo" != "JCP"), falls through to Insert, which fails
-		repo.On("GetAssetEventsByDate", mock.Anything, "asset-1", exDate2).Return([]AssetEvent{
-			{ID: "diff-type", Type: "Dividendo", GrossAmount: 2.0, CumDate: exDate2},
-		}, nil)
-		repo.On("UpsertAssetEvent", mock.Anything, mock.AnythingOfType("AssetEvent")).Return(assert.AnError)
-
-		// 3. Update existing with matching type but different amount (diff <= 0.05), and Update fails
-		repo.On("GetAssetEventsByDate", mock.Anything, "asset-1", exDate3).Return([]AssetEvent{
+		// Existing events loaded once per asset:
+		// 1. exDate2 has Dividendo 2.0 != incoming JCP 2.0 -> Insert (fails)
+		// 2. exDate3 has Rendimento 2.98 vs incoming Rendimento 3.0 -> Update (fails)
+		repo.On("GetAssetEvents", mock.Anything, "asset-1").Return([]AssetEvent{
+			{ID: "diff-type", Type: "Dividendo", GrossAmount: 2.0, CumDate: exDate2, PaymentDate: payDate},
 			{ID: "update-err", Type: "Rendimento", GrossAmount: 2.98, CumDate: exDate3, PaymentDate: payDate},
 		}, nil)
+		repo.On("UpsertAssetEvent", mock.Anything, mock.AnythingOfType("AssetEvent")).Return(assert.AnError)
 		repo.On("UpdateAssetEventValueByID", mock.Anything, "update-err", "Rendimento", 3.0, 3.0, payDate).Return(assert.AnError)
 
 		worker.SyncAllDividends(context.Background())
@@ -234,78 +246,69 @@ func TestDividendWorker_SyncAllDividends_ErrorScenariosAndBranches(t *testing.T)
 		ms.AssertExpectations(t)
 	})
 
-	t.Run("Cross-type reconciliation (Dividendo vs JCP) and matchedIDs tracking", func(t *testing.T) {
+	t.Run("Same CumDate Dividendo and JCP within 0.10 and same-type batch are all inserted without overwriting", func(t *testing.T) {
 		repo := new(MockPortfolioRepo)
 		ms := new(MockMarketService)
 		worker := NewDividendWorker(repo, ms)
 
 		assets := []AssetCompact{
-			{ID: "asset-itsa", Ticker: "ITSA4.SA", AssetType: "STOCK_BR"},
+			{ID: "asset-batch", Ticker: "PETR4", AssetType: "STOCK_BR"},
+		}
+		repo.On("GetAllAssets", mock.Anything).Return(assets, nil)
+
+		cumDate1 := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC)
+		payDate1 := time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)
+		cumDate2 := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+		payDate2 := time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
+
+		// Batch contains:
+		// - Dividendo 0.50 and JCP 0.45 on cumDate1 (diff 0.05 <= 0.10, different types) -> both inserted
+		// - Two Dividendos (0.50 and 0.45) on cumDate2 (diff 0.05 <= 0.10, same type in same batch) -> both inserted
+		scrapedEvents := []dividend.Event{
+			{Date: cumDate1, Type: "Dividendo", Amount: 0.50, PaymentDate: payDate1},
+			{Date: cumDate1, Type: "JCP", Amount: 0.45, PaymentDate: payDate1},
+			{Date: cumDate2, Type: "Dividendo", Amount: 0.50, PaymentDate: payDate2},
+			{Date: cumDate2, Type: "Dividendo", Amount: 0.45, PaymentDate: payDate2},
+		}
+		ms.On("GetDividends", mock.Anything, "PETR4", "STOCK_BR").Return(scrapedEvents, nil)
+		repo.On("GetAssetEvents", mock.Anything, "asset-batch").Return([]AssetEvent{}, nil)
+		repo.On("UpsertAssetEvent", mock.Anything, mock.AnythingOfType("AssetEvent")).Return(nil).Times(4)
+
+		worker.SyncAllDividends(context.Background())
+		repo.AssertExpectations(t)
+		repo.AssertNotCalled(t, "UpdateAssetEventValueByID")
+		ms.AssertExpectations(t)
+	})
+
+	t.Run("Second sync skips matching Dividendo and JCP on same CumDate without cross-type overwrite", func(t *testing.T) {
+		repo := new(MockPortfolioRepo)
+		ms := new(MockMarketService)
+		worker := NewDividendWorker(repo, ms)
+
+		assets := []AssetCompact{
+			{ID: "asset-itsa", Ticker: "ITSA4", AssetType: "STOCK_BR"},
 		}
 		repo.On("GetAllAssets", mock.Anything).Return(assets, nil)
 
 		cumDate := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC)
 		payDate := time.Date(2026, 2, 25, 0, 0, 0, 0, time.UTC)
 
-		// Event 1: incoming JCP matches existing Dividendo on same CumDate & PaymentDate -> upgrades existing to JCP
-		// Event 2: incoming Dividendo (e.g. fallback) matches existing JCP on same CumDate & PaymentDate -> skips to preserve JCP
 		scrapedEvents := []dividend.Event{
-			{Date: cumDate, Type: "JCP", Amount: 0.02, PaymentDate: payDate},
-			{Date: cumDate, Type: "Dividendo", Amount: 0.02, PaymentDate: payDate},
+			{Date: cumDate, Type: "Dividendo", Amount: 0.50, PaymentDate: payDate},
+			{Date: cumDate, Type: "JCP", Amount: 0.45, PaymentDate: payDate},
 		}
-		ms.On("GetDividends", mock.Anything, "ITSA4.SA", "STOCK_BR").Return(scrapedEvents, nil)
+		ms.On("GetDividends", mock.Anything, "ITSA4", "STOCK_BR").Return(scrapedEvents, nil)
 
 		existingEvents := []AssetEvent{
-			{ID: "evt-div", AssetID: "asset-itsa", Type: "Dividendo", GrossAmount: 0.02, CumDate: cumDate, PaymentDate: payDate},
-			{ID: "evt-jcp", AssetID: "asset-itsa", Type: "JCP", GrossAmount: 0.02, CumDate: cumDate, PaymentDate: payDate},
+			{ID: "evt-div", AssetID: "asset-itsa", Type: "Dividendo", GrossAmount: 0.50, CumDate: cumDate, PaymentDate: payDate},
+			{ID: "evt-jcp", AssetID: "asset-itsa", Type: "JCP", GrossAmount: 0.45, CumDate: cumDate, PaymentDate: payDate},
 		}
-		repo.On("GetAssetEventsByDate", mock.Anything, "asset-itsa", cumDate).Return(existingEvents, nil)
+		repo.On("GetAssetEvents", mock.Anything, "asset-itsa").Return(existingEvents, nil)
 
-		// First event (JCP) matches evt-jcp (Pass 1 exact match -> skip).
-		// Second event (Dividendo) matches evt-div (Pass 1 exact match -> skip).
 		worker.SyncAllDividends(context.Background())
 		repo.AssertExpectations(t)
 		repo.AssertNotCalled(t, "UpdateAssetEventValueByID")
 		repo.AssertNotCalled(t, "UpsertAssetEvent")
-	})
-
-	t.Run("Cross-type pass 2 upgrade Dividendo to JCP and preserve JCP against Dividendo", func(t *testing.T) {
-		repo := new(MockPortfolioRepo)
-		ms := new(MockMarketService)
-		worker := NewDividendWorker(repo, ms)
-
-		assets := []AssetCompact{
-			{ID: "asset-itsa", Ticker: "ITSA4.SA", AssetType: "STOCK_BR"},
-		}
-		repo.On("GetAllAssets", mock.Anything).Return(assets, nil)
-
-		cumDate1 := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC)
-		cumDate2 := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
-		payDate1 := time.Date(2026, 2, 25, 0, 0, 0, 0, time.UTC)
-		payDate2 := time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)
-
-		scrapedEvents := []dividend.Event{
-			// First on cumDate1: matches evt-already-matched in Pass 1 (marking it in matchedIDs)
-			{Date: cumDate1, Type: "JCP", Amount: 0.50, PaymentDate: payDate1},
-			// Second on cumDate1: incoming JCP, skips evt-already-matched in Pass 2, matches Dividendo (evt-1) -> upgrades DB row to JCP
-			{Date: cumDate1, Type: "JCP", Amount: 0.02, PaymentDate: payDate1},
-			// On cumDate2: incoming Dividendo, DB has JCP -> skips update and preserves JCP
-			{Date: cumDate2, Type: "Dividendo", Amount: 0.05, PaymentDate: payDate2},
-		}
-		ms.On("GetDividends", mock.Anything, "ITSA4.SA", "STOCK_BR").Return(scrapedEvents, nil)
-
-		repo.On("GetAssetEventsByDate", mock.Anything, "asset-itsa", cumDate1).Return([]AssetEvent{
-			{ID: "evt-already-matched", AssetID: "asset-itsa", Type: "JCP", GrossAmount: 0.50, CumDate: cumDate1, PaymentDate: payDate1},
-			{ID: "evt-1", AssetID: "asset-itsa", Type: "Dividendo", GrossAmount: 0.02, CumDate: cumDate1, PaymentDate: payDate1},
-		}, nil)
-		repo.On("UpdateAssetEventValueByID", mock.Anything, "evt-1", "JCP", 0.02, 0.02, payDate1).Return(nil)
-
-		repo.On("GetAssetEventsByDate", mock.Anything, "asset-itsa", cumDate2).Return([]AssetEvent{
-			{ID: "evt-2", AssetID: "asset-itsa", Type: "JCP", GrossAmount: 0.05, CumDate: cumDate2, PaymentDate: payDate2},
-		}, nil)
-
-		worker.SyncAllDividends(context.Background())
-		repo.AssertExpectations(t)
 		ms.AssertExpectations(t)
 	})
 }

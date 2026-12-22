@@ -97,15 +97,6 @@ func SameCalendarDate(a, b time.Time) bool {
 	return a.Format("2006-01-02") == b.Format("2006-01-02")
 }
 
-// ResolveEventType preserva o tipo mais específico quando uma fonte informa "Dividendo" genérico
-// e outra fonte (ou o banco) já possui "JCP", "Rendimento" ou "Amortização".
-func ResolveEventType(existingType, incomingType string) string {
-	if existingType != "Dividendo" && incomingType == "Dividendo" {
-		return existingType
-	}
-	return incomingType
-}
-
 // Normalize padroniza os tipos e trunca as datas para UTC em todos os eventos.
 func Normalize(events []Event, assetType string) []Event {
 	out := make([]Event, 0, len(events))
@@ -121,22 +112,21 @@ func Normalize(events []Event, assetType string) []Event {
 }
 
 // Deduplicate remove eventos duplicados dentro da própria lista entregue pelo provedor
-// (mesma CumDate, mesma PaymentDate e mesmo Amount dentro de FinancialEpsilon),
-// preservando o tipo mais específico caso um seja "Dividendo" e outro seja "JCP".
+// (mesma CumDate, mesma PaymentDate, mesmo Type e mesmo Amount dentro de FinancialEpsilon).
 func Deduplicate(events []Event) []Event {
 	deduped := make([]Event, 0, len(events))
 	for _, ev := range events {
-		dupIdx := -1
-		for idx, existing := range deduped {
+		isDup := false
+		for _, existing := range deduped {
 			if SameCalendarDate(ev.Date, existing.Date) &&
 				SameCalendarDate(ev.PaymentDate, existing.PaymentDate) &&
+				ev.Type == existing.Type &&
 				math.Abs(ev.Amount-existing.Amount) < calculator.FinancialEpsilon {
-				dupIdx = idx
+				isDup = true
 				break
 			}
 		}
-		if dupIdx >= 0 {
-			deduped[dupIdx].Type = ResolveEventType(deduped[dupIdx].Type, ev.Type)
+		if isDup {
 			continue
 		}
 		deduped = append(deduped, ev)
@@ -194,12 +184,10 @@ func Resolve(assetID string, incoming []Event, existing []AssetEvent) Plan {
 		}
 
 		matchedIDs[bestMatch.ID] = true
-		resolvedType := ResolveEventType(bestMatch.Type, ev.Type)
 		diff := math.Abs(bestMatch.GrossAmount - ev.Amount)
 
 		if diff < calculator.FinancialEpsilon &&
-			SameCalendarDate(bestMatch.PaymentDate, ev.PaymentDate) &&
-			bestMatch.Type == resolvedType {
+			SameCalendarDate(bestMatch.PaymentDate, ev.PaymentDate) {
 			plan.Skips++
 			continue
 		}
@@ -207,7 +195,7 @@ func Resolve(assetID string, incoming []Event, existing []AssetEvent) Plan {
 		plan.Updates = append(plan.Updates, AssetEvent{
 			ID:          bestMatch.ID,
 			AssetID:     assetID,
-			Type:        resolvedType,
+			Type:        ev.Type,
 			GrossAmount: ev.Amount,
 			NetAmount:   ev.Amount,
 			CumDate:     bestMatch.CumDate,
@@ -222,7 +210,8 @@ func findBestMatch(ev Event, existingEvents []AssetEvent, matchedIDs map[string]
 	var bestMatch *AssetEvent
 	var minDiff float64 = -1
 
-	// 1. Mesmo CumDate e mesmo Type com diferença <= R$ 0,10
+	// Exige mesma CumDate, mesmo Type e diferença <= R$ 0,10
+	// (tipos distintos, como Dividendo e JCP, são eventos separados e nunca sobrescrevem um ao outro).
 	for i := range existingEvents {
 		existing := &existingEvents[i]
 		if matchedIDs[existing.ID] || !SameCalendarDate(existing.CumDate, ev.Date) {
@@ -236,29 +225,6 @@ func findBestMatch(ev Event, existingEvents []AssetEvent, matchedIDs map[string]
 			if minDiff == -1 || diff < minDiff {
 				minDiff = diff
 				bestMatch = existing
-			}
-		}
-	}
-
-	if bestMatch != nil {
-		return bestMatch
-	}
-
-	// 2. Conciliação entre tipo genérico ("Dividendo") e específico ("JCP", etc.)
-	// quando possuem mesma CumDate, mesma PaymentDate e diferença <= R$ 0,10
-	for i := range existingEvents {
-		existing := &existingEvents[i]
-		if matchedIDs[existing.ID] || !SameCalendarDate(existing.CumDate, ev.Date) {
-			continue
-		}
-		if (existing.Type == "Dividendo" || ev.Type == "Dividendo") &&
-			SameCalendarDate(existing.PaymentDate, ev.PaymentDate) {
-			diff := math.Abs(existing.GrossAmount - ev.Amount)
-			if diff <= calculator.FuzzyMatchGrossAmountThreshold+calculator.FinancialEpsilon {
-				if minDiff == -1 || diff < minDiff {
-					minDiff = diff
-					bestMatch = existing
-				}
 			}
 		}
 	}

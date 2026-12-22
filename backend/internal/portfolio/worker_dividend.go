@@ -118,69 +118,43 @@ func (w *DividendWorker) SyncAllDividends(ctx context.Context) {
 			continue
 		}
 
-		var successCount int
-		matchedIDs := make(map[string]bool)
-		for i, ev := range events {
-			existingEvents, err := w.repo.GetAssetEventsByDate(assetCtx, asset.ID, ev.Date)
-			if err != nil {
-				slog.ErrorContext(assetCtx, "erro ao buscar dividendos existentes", slog.String("ticker", asset.Ticker), slog.Time("date", ev.Date), slog.Any("error", err))
-				continue
-			}
+		existingEvents, err := w.repo.GetAssetEvents(assetCtx, asset.ID)
+		if err != nil {
+			slog.ErrorContext(assetCtx, "erro ao buscar dividendos existentes", slog.String("ticker", asset.Ticker), slog.Any("error", err))
+			cancel()
+			continue
+		}
 
-			var available []AssetEvent
-			for _, ex := range existingEvents {
-				if !matchedIDs[ex.ID] {
-					available = append(available, ex)
-				}
-			}
+		plan := dividend.Resolve(asset.ID, events, existingEvents)
+		successCount := plan.Skips
 
-			plan := dividend.Resolve(asset.ID, []dividend.Event{ev}, available)
-
-			if plan.Skips > 0 {
-				for _, ex := range available {
-					if dividend.SameCalendarDate(ex.CumDate, ev.Date) {
-						matchedIDs[ex.ID] = true
-						break
-					}
-				}
+		for i, upd := range plan.Updates {
+			if err := w.repo.UpdateAssetEventValueByID(assetCtx, upd.ID, upd.Type, upd.GrossAmount, upd.NetAmount, upd.PaymentDate); err != nil {
+				slog.ErrorContext(assetCtx, "erro ao atualizar dividendo (Fuzzy Match)",
+					slog.Int("current", i+1),
+					slog.Int("total", len(plan.Updates)),
+					slog.String("id", upd.ID),
+					slog.String("ticker", asset.Ticker),
+					slog.Any("error", err),
+				)
+			} else {
 				successCount++
-				continue
 			}
+		}
 
-			if len(plan.Updates) > 0 {
-				upd := plan.Updates[0]
-				matchedIDs[upd.ID] = true
-				err = w.repo.UpdateAssetEventValueByID(assetCtx, upd.ID, upd.Type, upd.GrossAmount, upd.NetAmount, upd.PaymentDate)
-				if err != nil {
-					slog.ErrorContext(assetCtx, "erro ao atualizar dividendo (Fuzzy Match)",
-						slog.Int("current", i+1),
-						slog.Int("total", len(events)),
-						slog.String("id", upd.ID),
-						slog.String("ticker", asset.Ticker),
-						slog.Any("error", err),
-					)
-				} else {
-					successCount++
-				}
-				continue
-			}
-
-			if len(plan.Inserts) > 0 {
-				ins := plan.Inserts[0]
-				err = w.repo.UpsertAssetEvent(assetCtx, ins)
-				if err != nil {
-					slog.ErrorContext(assetCtx, "erro ao salvar novo dividendo",
-						slog.Int("current", i+1),
-						slog.Int("total", len(events)),
-						slog.String("cum_date", ins.CumDate.Format("2006-01-02")),
-						slog.String("type", ins.Type),
-						slog.Float64("amount", ins.GrossAmount),
-						slog.String("ticker", asset.Ticker),
-						slog.Any("error", err),
-					)
-				} else {
-					successCount++
-				}
+		for i, ins := range plan.Inserts {
+			if err := w.repo.UpsertAssetEvent(assetCtx, ins); err != nil {
+				slog.ErrorContext(assetCtx, "erro ao salvar novo dividendo",
+					slog.Int("current", i+1),
+					slog.Int("total", len(plan.Inserts)),
+					slog.String("cum_date", ins.CumDate.Format("2006-01-02")),
+					slog.String("type", ins.Type),
+					slog.Float64("amount", ins.GrossAmount),
+					slog.String("ticker", asset.Ticker),
+					slog.Any("error", err),
+				)
+			} else {
+				successCount++
 			}
 		}
 
