@@ -896,7 +896,7 @@ export default function PerformanceBenchmarkSection({
               lineHeight: 1.5,
             }}
           >
-            <strong style={{ color: 'var(--text-primary)' }}>[NOTA]</strong> Os benchmarks utilizam séries reais da B3 (IFIX, Ibovespa Total Return e IDIV via ETF DIVO11.SA), Banco Central (CDI e IPCA), Dólar (USD/BRL) e{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>[NOTA]</strong> Os benchmarks utilizam séries reais da B3 (IFIX, Ibovespa Total Return e IDIV via ETF DIVO11), Banco Central (CDI e IPCA), Dólar (USD/BRL) e{' '}
             {usingSp500Tr ? 'S&P 500 Total Return (^SP500TR' : 'S&P 500 (^GSPC'}, ajustado pelo câmbio USD/BRL quando a moeda base é Real).{' '}
             {showReal && 'No modo Retorno Real, os valores são deflacionados pelo IPCA acumulado do período. '}
             {mixWeights.hasWeights && `Mix da Carteira ponderado pela alocação atual (${mixWeights.summary}).`}
