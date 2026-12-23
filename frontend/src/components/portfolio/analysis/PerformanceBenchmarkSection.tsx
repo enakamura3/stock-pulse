@@ -35,6 +35,7 @@ import {
   computeMonthlyHeatmap,
   computePortfolioMixWeights,
   computeRollingAlphaSeries,
+  getBenchmarkDisplayName,
   RollingWindowMonths,
 } from './benchmarkAnalytics';
 
@@ -158,6 +159,9 @@ export default function PerformanceBenchmarkSection({
     [performanceData, showReal, ipcaSpreadAnnual, mixWeights, includeDividends]
   );
 
+  const getBenchName = (key: BenchmarkKey) =>
+    getBenchmarkDisplayName(key, ipcaSpreadAnnual, usingSp500Tr);
+
   const toggleBenchmarkVisibility = (key: BenchmarkKey) => {
     setVisibleBenchmarks(prev => {
       const next = { ...prev, [key]: !prev[key] };
@@ -216,9 +220,10 @@ export default function PerformanceBenchmarkSection({
         availableBenchmarks,
         scorecardKeys,
         spanDays,
-        ipcaSpreadAnnual
+        ipcaSpreadAnnual,
+        usingSp500Tr
       ),
-    [fullSeries, availableBenchmarks, scorecardKeys, spanDays, ipcaSpreadAnnual]
+    [fullSeries, availableBenchmarks, scorecardKeys, spanDays, ipcaSpreadAnnual, usingSp500Tr]
   );
 
   const chipKeys = useMemo(() => {
@@ -317,7 +322,7 @@ export default function PerformanceBenchmarkSection({
                 cursor: 'pointer',
               }}
             >
-              {BENCHMARK_META[key].name}
+              {getBenchName(key)}
             </button>
           );
         })}
@@ -337,7 +342,7 @@ export default function PerformanceBenchmarkSection({
                 color: monthlyResult.winRatePct >= 50 ? 'var(--color-success)' : 'var(--color-warning)',
               }}
             >
-              Bateu {BENCHMARK_META[effectiveRefBench].name} em {monthlyResult.wins} de {monthlyResult.total} meses ({monthlyResult.winRatePct.toFixed(0)}%)
+              Bateu {getBenchName(effectiveRefBench)} em {monthlyResult.wins} de {monthlyResult.total} meses ({monthlyResult.winRatePct.toFixed(0)}%)
             </span>
           )}
           <div style={{ display: 'inline-flex', gap: '0.2rem', background: 'var(--input-bg)', padding: '0.18rem', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
@@ -574,7 +579,7 @@ export default function PerformanceBenchmarkSection({
               {chipKeys.map(key => {
                 const active = visibleBenchmarks[key];
                 const hasData = availableBenchmarks[key];
-                const label = key === 'ipcaPlus' ? `IPCA + ${ipcaSpreadAnnual}%` : BENCHMARK_META[key].name;
+                const label = getBenchName(key);
                 return (
                   <button
                     key={key}
@@ -684,7 +689,7 @@ export default function PerformanceBenchmarkSection({
                   <Line type="monotone" dataKey="idiv" name="IDIV" stroke={BENCHMARK_COLORS.idiv} strokeWidth={1.2} dot={false} strokeDasharray="6 4" opacity={0.75} />
                 )}
                 {visibleBenchmarks.sp500 && (
-                  <Line type="monotone" dataKey="sp500" name={usingSp500Tr ? 'S&P 500 TR' : 'S&P 500'} stroke={BENCHMARK_COLORS.sp500} strokeWidth={1.2} dot={false} strokeDasharray="3 6" opacity={0.7} />
+                  <Line type="monotone" dataKey="sp500" name={getBenchName('sp500')} stroke={BENCHMARK_COLORS.sp500} strokeWidth={1.2} dot={false} strokeDasharray="3 6" opacity={0.7} />
                 )}
                 {visibleBenchmarks.usd && (
                   <Line type="monotone" dataKey="usd" name="Dólar" stroke={BENCHMARK_COLORS.usd} strokeWidth={1.2} dot={false} strokeDasharray="4 3" opacity={0.75} />
@@ -709,7 +714,7 @@ export default function PerformanceBenchmarkSection({
                     <Tooltip content={<BenchmarkTooltip />} />
                     <Legend wrapperStyle={{ paddingTop: '12px', fontSize: '0.75rem', fontFamily: 'var(--font-mono)' }} />
                     <Bar dataKey="portfolio" name="Carteira" fill={BENCHMARK_COLORS.portfolio} radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="benchmark" name={BENCHMARK_META[effectiveRefBench].name} fill={BENCHMARK_META[effectiveRefBench].color} radius={[4, 4, 0, 0]} opacity={0.8} />
+                    <Bar dataKey="benchmark" name={getBenchName(effectiveRefBench)} fill={BENCHMARK_META[effectiveRefBench].color} radius={[4, 4, 0, 0]} opacity={0.8} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -743,7 +748,7 @@ export default function PerformanceBenchmarkSection({
                             return (
                               <td
                                 key={idx}
-                                title={`${MONTHS_LABEL[idx]}/${row.year} · Carteira: ${cell.portfolio >= 0 ? '+' : ''}${cell.portfolio.toFixed(2)}% vs ${BENCHMARK_META[effectiveRefBench].name}: ${cell.benchmark >= 0 ? '+' : ''}${cell.benchmark.toFixed(2)}%`}
+                                title={`${MONTHS_LABEL[idx]}/${row.year} · Carteira: ${cell.portfolio >= 0 ? '+' : ''}${cell.portfolio.toFixed(2)}% vs ${getBenchName(effectiveRefBench)}: ${cell.benchmark >= 0 ? '+' : ''}${cell.benchmark.toFixed(2)}%`}
                                 style={{
                                   textAlign: 'center',
                                   padding: '0.35rem 0.25rem',
@@ -824,7 +829,7 @@ export default function PerformanceBenchmarkSection({
                   <Tooltip content={<BenchmarkTooltip />} />
                   <Legend wrapperStyle={{ paddingTop: '12px', fontSize: '0.75rem', fontFamily: 'var(--font-mono)' }} />
                   <Area type="monotone" dataKey="portfolioDD" name="Drawdown Carteira" stroke={BENCHMARK_COLORS.portfolio} fill="rgba(255, 107, 0, 0.16)" strokeWidth={2} />
-                  <Area type="monotone" dataKey="benchmarkDD" name={`Drawdown ${BENCHMARK_META[effectiveRefBench].name}`} stroke={BENCHMARK_META[effectiveRefBench].color} fill="rgba(148, 163, 184, 0.12)" strokeWidth={1.4} />
+                  <Area type="monotone" dataKey="benchmarkDD" name={`Drawdown ${getBenchName(effectiveRefBench)}`} stroke={BENCHMARK_META[effectiveRefBench].color} fill="rgba(148, 163, 184, 0.12)" strokeWidth={1.4} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>

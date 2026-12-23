@@ -147,6 +147,26 @@ describe('consolidatedPerformance', () => {
     expect(tdOnlyBench[1].sp500_tr_return_pct).toBeCloseTo(10, 2);
     expect(tdOnlyBench[1].idiv_return_pct).toBeCloseTo(10, 2);
     expect(tdOnlyBench[1].usd_return_pct).toBeCloseTo(5, 2);
+
+    // Earlier RV series with all-zero benchmarks (missing omitempty) must not mask real FI benchmarks
+    const rvZeroMasked = consolidateAndRebasePerformance({
+      rvPerf: [
+        { date: '2026-06-10', value: 1000, total_invested: 1000, return_pct: 0, cdi_return_pct: 0, ipca_return_pct: 0, ifix_return_pct: 0, ibov_return_pct: 0, sp500_return_pct: 0 },
+        { date: '2026-06-15', value: 1020, total_invested: 1000, return_pct: 2, cdi_return_pct: 0, ipca_return_pct: 0, ifix_return_pct: 0, ibov_return_pct: 0, sp500_return_pct: 0 },
+      ],
+      fiPerf: [
+        { date: '2026-06-12', value: 500, total_invested: 500, cdi_return_pct: 0, ipca_return_pct: 0, ifix_return_pct: 0, ibov_return_pct: 0, sp500_return_pct: 0 },
+        { date: '2026-06-15', value: 505, total_invested: 500, cdi_return_pct: 0.4, ipca_return_pct: 0.1, ifix_return_pct: 0.8, ibov_return_pct: 1.5, sp500_return_pct: 2.2 },
+      ],
+      period: 'ALL',
+      includeDividends: false,
+      now: refNow,
+    });
+    expect(rvZeroMasked[2].cdi_return_pct).toBeCloseTo(0.4, 2);
+    expect(rvZeroMasked[2].ipca_return_pct).toBeCloseTo(0.1, 2);
+    expect(rvZeroMasked[2].ifix_return_pct).toBeCloseTo(0.8, 2);
+    expect(rvZeroMasked[2].ibov_return_pct).toBeCloseTo(1.5, 2);
+    expect(rvZeroMasked[2].sp500_return_pct).toBeCloseTo(2.2, 2);
   });
 
   it('computes period summary, downsampled evolution curve, young-history truncation and empty series fallbacks', () => {
