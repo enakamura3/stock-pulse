@@ -19,6 +19,8 @@ export interface BenchmarkPoint {
   ipcaPlus: number;
   ifix: number;
   ibov: number;
+  idiv: number;
   sp500: number;
+  usd: number;
   mix: number;
 }

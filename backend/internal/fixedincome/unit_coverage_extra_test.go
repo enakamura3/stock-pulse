@@ -927,6 +927,7 @@ func TestTreasury_PositionsAndPerformance_Deep(t *testing.T) {
 	mockRepo.On("GetTreasuryTransactionsList", ctx, "p_perf_full").Return(perfTxs, nil).Once()
 	mockRepo.On("GetAnbimaHolidays", ctx).Return(map[string]bool{}, nil).Once()
 	mockRepo.On("GetSelicRates", ctx).Return(map[string]float64{day1: 11.25, day2: 11.25, day3: 11.25}, nil).Once()
+	mockRepo.On("GetIndexRates", ctx, mock.Anything, mock.Anything, mock.Anything).Return([]IndexRate{}, nil).Maybe()
 
 	points, err := svc.GetTreasuryPerformance(ctx, "p_perf_full")
 	assert.NoError(t, err)

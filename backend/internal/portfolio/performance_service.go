@@ -343,7 +343,7 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 			ratesByIndexer := make(map[string][]fixedincome.IndexRate)
 
 			if s.fiService != nil {
-				for _, idxName := range []string{"CDI", "IPCA", "IFIX", "IBOV", "SP500"} {
+				for _, idxName := range []string{"CDI", "IPCA", "IFIX", "IBOV", "SP500", "SP500TR", "IDIV"} {
 					rates, errIdx := s.fiService.GetIndexRates(ctx, idxName, lookbackStartT, endT)
 					if errIdx != nil {
 						slog.WarnContext(ctx, "portfolio performance: benchmark indisponível — execute o sync de índices",
@@ -385,6 +385,9 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 				finalPoints[idx].IfixReturnPct = b.IfixReturnPct
 				finalPoints[idx].IbovReturnPct = b.IbovReturnPct
 				finalPoints[idx].Sp500ReturnPct = b.Sp500ReturnPct
+				finalPoints[idx].Sp500TrReturnPct = b.Sp500TrReturnPct
+				finalPoints[idx].IdivReturnPct = b.IdivReturnPct
+				finalPoints[idx].UsdReturnPct = b.UsdReturnPct
 			}
 		}
 	}

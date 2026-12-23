@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/history"
 )
 
@@ -180,6 +181,29 @@ func calculateIRRate(days int) float64 {
 	return 0.15
 }
 
+func calculateNetFixedIncomeValue(grossValue, totalInvested float64, daysHeld int, isTaxExempt bool) (netValue float64, taxes float64) {
+	profit := grossValue - totalInvested
+	if profit <= calculator.FinancialEpsilon || isTaxExempt {
+		return grossValue, 0.0
+	}
+	iofAmount := profit * calculateIOF(daysHeld)
+	remainingProfit := profit - iofAmount
+	irAmount := remainingProfit * calculateIRRate(daysHeld)
+	taxes = iofAmount + irAmount
+	return grossValue - taxes, taxes
+}
+
+func (s *service) computePortfolioBenchmarks(ctx context.Context, startDate, endDate time.Time, dates []string) []BenchmarkSeriesPoint {
+	lookbackStart := startDate.AddDate(0, -2, 0)
+	ratesByIndexer := make(map[string][]IndexRate)
+	for _, idxName := range []string{"CDI", "IPCA", "IFIX", "IBOV", "SP500", "SP500TR", "IDIV", "USDBRL"} {
+		if rates, errIdx := s.repo.GetIndexRates(ctx, idxName, lookbackStart, endDate); errIdx == nil {
+			ratesByIndexer[idxName] = rates
+		}
+	}
+	return ComputeBenchmarkSeries(dates, "BRL", ratesByIndexer, nil)
+}
+
 func (s *service) GetPortfolioPositions(ctx context.Context, portfolioID string) ([]Position, error) {
 	assets, err := s.repo.GetAssetsByPortfolio(ctx, portfolioID)
 	if err != nil {
@@ -254,6 +278,7 @@ func (s *service) getAssetPositionWithHistory(ctx context.Context, assetID strin
 	}
 
 	// Simulação dia a dia (Simplificada para iterar sobre os dias corridos)
+	isTaxExempt := asset.Type == "LCI" || asset.Type == "LCA"
 	currDate := startDate
 	txIndex := 0
 
@@ -319,30 +344,16 @@ func (s *service) getAssetPositionWithHistory(ctx context.Context, assetID strin
 		}
 
 		dateStr := currDate.Format("2006-01-02")
+		daysHeldOnDay := int(currDate.Sub(startDate).Hours() / 24)
+		netOnDay, _ := calculateNetFixedIncomeValue(grossValue, totalInvested, daysHeldOnDay, isTaxExempt)
 		dailyInv[dateStr] = totalInvested
-		dailyNet[dateStr] = grossValue // using gross value in history for simplicity, taxes calculated at the end.
+		dailyNet[dateStr] = netOnDay
 
 		currDate = currDate.AddDate(0, 0, 1)
 	}
 
-	profit := grossValue - totalInvested
-	if profit < 0 {
-		profit = 0
-	}
-
 	daysHeld := int(limitDate.Sub(startDate).Hours() / 24)
-
-	// IR e IOF
-	taxes := 0.0
-	isTaxExempt := asset.Type == "LCI" || asset.Type == "LCA"
-	if !isTaxExempt && profit > 0 {
-		iofAmount := profit * calculateIOF(daysHeld)
-		remainingProfit := profit - iofAmount
-		irAmount := remainingProfit * calculateIRRate(daysHeld)
-		taxes = iofAmount + irAmount
-	}
-
-	netValue := grossValue - taxes
+	netValue, taxes := calculateNetFixedIncomeValue(grossValue, totalInvested, daysHeld, isTaxExempt)
 
 	netReturnPercent := 0.0
 	if totalInvested > 0 {
@@ -434,25 +445,20 @@ func (s *service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 	}
 
 	if len(points) > 0 {
-		lookbackStart := startDate.AddDate(0, -2, 0)
-		ratesByIndexer := make(map[string][]IndexRate)
-		for _, idxName := range []string{"CDI", "IPCA", "IFIX", "IBOV", "SP500", "USDBRL"} {
-			if rates, errIdx := s.repo.GetIndexRates(ctx, idxName, lookbackStart, endDate); errIdx == nil {
-				ratesByIndexer[idxName] = rates
-			}
-		}
-
 		dates := make([]string, len(points))
 		for i, pt := range points {
 			dates[i] = pt.Date
 		}
-		benchSeries := ComputeBenchmarkSeries(dates, "BRL", ratesByIndexer, nil)
+		benchSeries := s.computePortfolioBenchmarks(ctx, startDate, endDate, dates)
 		for i, b := range benchSeries {
 			points[i].CdiReturnPct = b.CdiReturnPct
 			points[i].IpcaReturnPct = b.IpcaReturnPct
 			points[i].IfixReturnPct = b.IfixReturnPct
 			points[i].IbovReturnPct = b.IbovReturnPct
 			points[i].Sp500ReturnPct = b.Sp500ReturnPct
+			points[i].Sp500TrReturnPct = b.Sp500TrReturnPct
+			points[i].IdivReturnPct = b.IdivReturnPct
+			points[i].UsdReturnPct = b.UsdReturnPct
 		}
 	}
 

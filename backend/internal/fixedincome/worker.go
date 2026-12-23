@@ -22,7 +22,7 @@ func NewWorker(repo Repository, registry *IndexRegistry) *Worker {
 
 // SyncRates sincroniza as séries históricas de todos os indexadores configurados
 func (w *Worker) SyncRates(ctx context.Context) {
-	indexers := []string{"CDI", "SELIC", "IPCA", "IFIX", "IBOV", "SP500", "USDBRL"}
+	indexers := []string{"CDI", "SELIC", "IPCA", "IFIX", "IBOV", "SP500", "SP500TR", "IDIV", "USDBRL"}
 	endDate := time.Now()
 
 	for _, indexer := range indexers {

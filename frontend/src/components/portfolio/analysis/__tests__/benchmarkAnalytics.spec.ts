@@ -5,7 +5,9 @@ import {
   computeBenchmarkScorecard,
   computeDrawdownSeries,
   computeMonthlyComparison,
+  computeMonthlyHeatmap,
   computePortfolioMixWeights,
+  computeRollingAlphaSeries,
 } from '../benchmarkAnalytics';
 import { PerformancePoint } from '../../types';
 
@@ -42,7 +44,7 @@ describe('benchmarkAnalytics', () => {
     expect(mix.summary).toBe('40% CDI · 30% IBOV · 20% IFIX · 10% S&P 500');
   });
 
-  it('builds benchmark series in nominal and real modes, handles empty/invalid dates and downsampling', () => {
+  it('builds benchmark series including IDIV, Dólar and S&P 500 Total Return preference', () => {
     const emptyMix = computePortfolioMixWeights([], [], []);
     expect(buildBenchmarkSeries([], { showReal: false, ipcaSpreadAnnual: 6, mixWeights: emptyMix }).fullSeries).toEqual([]);
 
@@ -52,6 +54,7 @@ describe('benchmarkAnalytics', () => {
     );
     expect(singleInvalid.spanDays).toBe(0);
     expect(singleInvalid.availableBenchmarks.ipcaPlus).toBe(false);
+    expect(singleInvalid.usingSp500Tr).toBe(false);
 
     const mix = { cdi: 0.5, ibov: 0.25, ifix: 0.15, sp500: 0.1, hasWeights: true, summary: '50% CDI · 25% IBOV · 15% IFIX · 10% S&P 500' };
     const perf: PerformancePoint[] = [];
@@ -64,58 +67,83 @@ describe('benchmarkAnalytics', () => {
         total_invested: 1000,
         return_pct: i * 0.2,
         cdi_return_pct: i * 0.1,
-        ipca_return_pct: i === 159 ? -100 : i * 0.04, // covers ipcaFactor ~ 0 guard
+        ipca_return_pct: i === 159 ? -100 : i * 0.04,
         ifix_return_pct: i * 0.08,
         ibov_return_pct: i % 10 === 0 ? i * 0.15 - 3 : i * 0.15,
+        idiv_return_pct: i * 0.11,
         sp500_return_pct: i * 0.12,
+        sp500_tr_return_pct: i * 0.14,
+        usd_return_pct: i * 0.03,
       });
     }
 
-    const nominal = buildBenchmarkSeries(perf, { showReal: false, ipcaSpreadAnnual: 6, mixWeights: mix });
-    expect(nominal.fullSeries).toHaveLength(160);
-    expect(nominal.displaySeries.length).toBeLessThan(160);
-    expect(nominal.availableBenchmarks.mix).toBe(true);
-    expect(nominal.availableBenchmarks.ipcaPlus).toBe(true);
+    const nominalPrice = buildBenchmarkSeries(perf, { showReal: false, ipcaSpreadAnnual: 6, mixWeights: mix, preferSp500TotalReturn: false });
+    expect(nominalPrice.usingSp500Tr).toBe(false);
+    expect(nominalPrice.availableBenchmarks.idiv).toBe(true);
+    expect(nominalPrice.availableBenchmarks.usd).toBe(true);
+    expect(nominalPrice.fullSeries).toHaveLength(160);
+    expect(nominalPrice.displaySeries.length).toBeLessThan(160);
 
-    const real = buildBenchmarkSeries(perf, { showReal: true, ipcaSpreadAnnual: 6, mixWeights: mix });
-    expect(real.fullSeries[1].cdi).toBeLessThan(nominal.fullSeries[1].cdi);
-    // When ipca === -100, deflatePct returns nominal unchanged
-    expect(real.fullSeries[159].portfolio).toBe(nominal.fullSeries[159].portfolio);
+    const nominalTr = buildBenchmarkSeries(perf, { showReal: false, ipcaSpreadAnnual: 6, mixWeights: mix, preferSp500TotalReturn: true });
+    expect(nominalTr.usingSp500Tr).toBe(true);
+    expect(nominalTr.fullSeries[10].sp500).toBeGreaterThan(nominalPrice.fullSeries[10].sp500);
+
+    const real = buildBenchmarkSeries(perf, { showReal: true, ipcaSpreadAnnual: 6, mixWeights: mix, preferSp500TotalReturn: true });
+    expect(real.fullSeries[1].cdi).toBeLessThan(nominalTr.fullSeries[1].cdi);
+    expect(real.fullSeries[1].idiv).toBeLessThan(nominalTr.fullSeries[1].idiv);
+    expect(real.fullSeries[1].usd).toBeLessThan(nominalTr.fullSeries[1].usd);
+    expect(real.fullSeries[159].portfolio).toBe(nominalTr.fullSeries[159].portfolio);
   });
 
-  it('computes scorecard, monthly comparison, alpha series and drawdown series', () => {
+  it('computes scorecard, monthly comparison, heatmap, alpha, rolling alpha and drawdown', () => {
     const mix = { cdi: 0.5, ibov: 0.5, ifix: 0, sp500: 0, hasWeights: true, summary: '50% CDI · 50% IBOV' };
     const perf: PerformancePoint[] = [
-      { date: '2026-01-05', value: 1000, total_invested: 1000, return_pct: 0, cdi_return_pct: 0, ipca_return_pct: 0, ibov_return_pct: 0, ifix_return_pct: 0, sp500_return_pct: 0 },
-      { date: '2026-01-15', value: 1100, total_invested: 1000, return_pct: 10, cdi_return_pct: 0.5, ipca_return_pct: 0.2, ibov_return_pct: 5, ifix_return_pct: 2, sp500_return_pct: 4 },
-      { date: '2026-02-10', value: 990, total_invested: 1000, return_pct: -1, cdi_return_pct: 1.2, ipca_return_pct: 0.5, ibov_return_pct: 8, ifix_return_pct: 3, sp500_return_pct: 6 },
-      { date: '2026-03-10', value: 1080, total_invested: 1000, return_pct: 8, cdi_return_pct: 2.0, ipca_return_pct: 0.8, ibov_return_pct: 6, ifix_return_pct: 4, sp500_return_pct: 7 },
-      { date: '2026-04-10', value: 1150, total_invested: 1000, return_pct: 15, cdi_return_pct: 2.8, ipca_return_pct: 1.1, ibov_return_pct: 10, ifix_return_pct: 5, sp500_return_pct: 9 },
-      { date: '2026-05-10', value: 1120, total_invested: 1000, return_pct: 12, cdi_return_pct: 3.5, ipca_return_pct: 1.4, ibov_return_pct: 11, ifix_return_pct: 6, sp500_return_pct: 10 },
-      { date: '2026-06-10', value: 1200, total_invested: 1000, return_pct: 20, cdi_return_pct: 4.2, ipca_return_pct: 1.7, ibov_return_pct: 12, ifix_return_pct: 7, sp500_return_pct: 11 },
+      { date: '2025-11-05', value: 1000, total_invested: 1000, return_pct: 0, cdi_return_pct: 0, ipca_return_pct: 0, ibov_return_pct: 0, idiv_return_pct: 0, ifix_return_pct: 0, sp500_return_pct: 0, usd_return_pct: 0 },
+      { date: '2025-12-15', value: 1050, total_invested: 1000, return_pct: 5, cdi_return_pct: 0.5, ipca_return_pct: 0.2, ibov_return_pct: 3, idiv_return_pct: 4, ifix_return_pct: 1, sp500_return_pct: 2, usd_return_pct: 1 },
+      { date: '2026-01-15', value: 1100, total_invested: 1000, return_pct: 10, cdi_return_pct: 1.0, ipca_return_pct: 0.4, ibov_return_pct: 5, idiv_return_pct: 6, ifix_return_pct: 2, sp500_return_pct: 4, usd_return_pct: 1.5 },
+      { date: '2026-02-10', value: 990, total_invested: 1000, return_pct: -1, cdi_return_pct: 1.6, ipca_return_pct: 0.6, ibov_return_pct: 8, idiv_return_pct: 7, ifix_return_pct: 3, sp500_return_pct: 6, usd_return_pct: 2 },
+      { date: '2026-03-10', value: 1080, total_invested: 1000, return_pct: 8, cdi_return_pct: 2.2, ipca_return_pct: 0.9, ibov_return_pct: 6, idiv_return_pct: 8, ifix_return_pct: 4, sp500_return_pct: 7, usd_return_pct: 2.5 },
+      { date: '2026-04-10', value: 1150, total_invested: 1000, return_pct: 15, cdi_return_pct: 2.9, ipca_return_pct: 1.2, ibov_return_pct: 10, idiv_return_pct: 11, ifix_return_pct: 5, sp500_return_pct: 9, usd_return_pct: 3 },
+      { date: '2026-05-10', value: 1120, total_invested: 1000, return_pct: 12, cdi_return_pct: 3.6, ipca_return_pct: 1.5, ibov_return_pct: 11, idiv_return_pct: 10, ifix_return_pct: 6, sp500_return_pct: 10, usd_return_pct: 3.5 },
+      { date: '2026-06-10', value: 1200, total_invested: 1000, return_pct: 20, cdi_return_pct: 4.3, ipca_return_pct: 1.8, ibov_return_pct: 12, idiv_return_pct: 13, ifix_return_pct: 7, sp500_return_pct: 11, usd_return_pct: 4 },
     ];
 
     const built = buildBenchmarkSeries(perf, { showReal: false, ipcaSpreadAnnual: 6, mixWeights: mix });
     const scorecard = computeBenchmarkScorecard(
       built.fullSeries,
       built.availableBenchmarks,
-      ['cdi', 'ipca', 'ipcaPlus', 'ibov', 'mix'],
+      ['cdi', 'ipca', 'ipcaPlus', 'ibov', 'idiv', 'usd', 'mix'],
       built.spanDays,
       6
     );
     expect(scorecard[0].key).toBe('portfolio');
     expect(scorecard.find(r => r.key === 'ipcaPlus')?.name).toBe('IPCA + 6%');
-    expect(scorecard.find(r => r.key === 'cdi')?.annualizedVolPct).not.toBeNull();
+    expect(scorecard.find(r => r.key === 'idiv')?.annualizedVolPct).not.toBeNull();
+    expect(scorecard.find(r => r.key === 'usd')?.annualizedVolPct).not.toBeNull();
     expect(scorecard[0].maxDrawdownPct).toBeLessThan(0);
 
     const monthly = computeMonthlyComparison(built.fullSeries, 'ibov');
-    expect(monthly.total).toBe(6);
+    expect(monthly.total).toBe(8);
     expect(monthly.wins).toBeGreaterThan(0);
     expect(monthly.winRatePct).not.toBeNull();
+
+    const heatmap = computeMonthlyHeatmap(built.fullSeries, 'ibov');
+    expect(heatmap).toHaveLength(2);
+    expect(heatmap[0].year).toBe('2026');
+    expect(heatmap[1].year).toBe('2025');
+    expect(heatmap[0].months[0]).not.toBeNull();
+    expect(heatmap[0].months[11]).toBeNull();
 
     const alpha = computeAlphaSeries(built.displaySeries, 'ibov');
     expect(alpha.some(a => a.alphaPos > 0)).toBe(true);
     expect(alpha.some(a => a.alphaNeg < 0)).toBe(true);
+
+    const roll3 = computeRollingAlphaSeries(built.fullSeries, 'ibov', 3);
+    expect(roll3.length).toBeGreaterThan(0);
+    expect(roll3.some(r => r.alphaPos > 0)).toBe(true);
+    expect(roll3.some(r => r.alphaNeg < 0)).toBe(true);
+    const roll12 = computeRollingAlphaSeries(built.fullSeries, 'ibov', 12);
+    expect(roll12).toEqual([]);
 
     const dd = computeDrawdownSeries(built.fullSeries, 'ibov');
     expect(dd.some(d => d.portfolioDD < 0)).toBe(true);
@@ -123,6 +151,8 @@ describe('benchmarkAnalytics', () => {
     // Edge cases for empty/single-point inputs
     expect(computeBenchmarkScorecard([], built.availableBenchmarks, ['cdi'], 0, 6)).toEqual([]);
     expect(computeMonthlyComparison([], 'cdi')).toEqual({ points: [], wins: 0, total: 0, winRatePct: null });
+    expect(computeMonthlyHeatmap([], 'cdi')).toEqual([]);
+    expect(computeRollingAlphaSeries([], 'cdi', 3)).toEqual([]);
     expect(computeDrawdownSeries([], 'cdi')).toEqual([]);
   });
 });

@@ -73,6 +73,9 @@ export interface PerformancePoint {
   ifix_return_pct?: number;
   ibov_return_pct?: number;
   sp500_return_pct?: number;
+  sp500_tr_return_pct?: number;
+  idiv_return_pct?: number;
+  usd_return_pct?: number;
 }
 
 export interface CalculatedDividend {
@@ -202,4 +205,12 @@ export interface TreasuryPerfPoint {
   date: string;
   value: number;
   total_invested: number;
+  cdi_return_pct?: number;
+  ipca_return_pct?: number;
+  ifix_return_pct?: number;
+  ibov_return_pct?: number;
+  sp500_return_pct?: number;
+  sp500_tr_return_pct?: number;
+  idiv_return_pct?: number;
+  usd_return_pct?: number;
 }

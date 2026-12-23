@@ -13,8 +13,9 @@ import {
 import { formatIsoDateBr } from './consolidatedPerformance';
 import { BenchmarkPoint } from './types';
 
-export type BenchmarkKey = 'cdi' | 'ipca' | 'ipcaPlus' | 'ifix' | 'ibov' | 'sp500' | 'mix';
+export type BenchmarkKey = 'cdi' | 'ipca' | 'ipcaPlus' | 'ifix' | 'ibov' | 'idiv' | 'sp500' | 'usd' | 'mix';
 export type MixBucketKey = 'cdi' | 'ibov' | 'ifix' | 'sp500';
+export type RollingWindowMonths = 3 | 6 | 12;
 
 export interface PortfolioMixWeights {
   cdi: number;
@@ -30,6 +31,7 @@ export interface BenchmarkSeriesResult {
   displaySeries: BenchmarkPoint[];
   availableBenchmarks: Record<BenchmarkKey, boolean>;
   spanDays: number;
+  usingSp500Tr: boolean;
 }
 
 export interface BenchmarkScorecardRow {
@@ -61,6 +63,13 @@ export interface MonthlyComparisonResult {
   winRatePct: number | null;
 }
 
+export interface MonthlyHeatmapYearRow {
+  year: string;
+  months: Array<{ portfolio: number; benchmark: number; beat: boolean } | null>;
+  yearPortfolio: number;
+  yearBenchmark: number;
+}
+
 export interface AlphaPoint {
   date: string;
   label: string;
@@ -86,7 +95,9 @@ export const BENCHMARK_META: Record<BenchmarkKey, { name: string; color: string;
   ipcaPlus: { name: 'IPCA + 6%', color: BENCHMARK_COLORS.ipcaPlus, dash: '3 3' },
   ifix: { name: 'IFIX', color: BENCHMARK_COLORS.ifix, dash: '8 4' },
   ibov: { name: 'Ibovespa', color: BENCHMARK_COLORS.ibov, dash: '5 5' },
+  idiv: { name: 'IDIV', color: BENCHMARK_COLORS.idiv, dash: '6 4' },
   sp500: { name: 'S&P 500', color: BENCHMARK_COLORS.sp500, dash: '3 6' },
+  usd: { name: 'Dólar', color: BENCHMARK_COLORS.usd, dash: '4 3' },
   mix: { name: 'Mix da Carteira', color: BENCHMARK_COLORS.mix, dash: '7 3' },
 };
 
@@ -171,6 +182,7 @@ export function buildBenchmarkSeries(
     showReal: boolean;
     ipcaSpreadAnnual: number;
     mixWeights: PortfolioMixWeights;
+    preferSp500TotalReturn?: boolean;
   }
 ): BenchmarkSeriesResult {
   const emptyAvail: Record<BenchmarkKey, boolean> = {
@@ -179,15 +191,23 @@ export function buildBenchmarkSeries(
     ipcaPlus: false,
     ifix: false,
     ibov: false,
+    idiv: false,
     sp500: false,
+    usd: false,
     mix: false,
   };
 
   if (!performanceData || performanceData.length === 0) {
-    return { fullSeries: [], displaySeries: [], availableBenchmarks: emptyAvail, spanDays: 0 };
+    return {
+      fullSeries: [],
+      displaySeries: [],
+      availableBenchmarks: emptyAvail,
+      spanDays: 0,
+      usingSp500Tr: false,
+    };
   }
 
-  const { showReal, ipcaSpreadAnnual, mixWeights } = options;
+  const { showReal, ipcaSpreadAnnual, mixWeights, preferSp500TotalReturn = false } = options;
   const firstIso = performanceData[0].date.split('T')[0];
   const lastIso = performanceData[performanceData.length - 1].date.split('T')[0];
   const firstMs = Date.parse(firstIso);
@@ -200,11 +220,17 @@ export function buildBenchmarkSeries(
   const hasNonZero = (getter: (p: PerformancePoint) => number | undefined): boolean =>
     performanceData.some(p => Math.abs(getter(p) ?? 0) > EPS);
 
+  const availSp500Tr = hasNonZero(p => p.sp500_tr_return_pct);
+  const usingSp500Tr = preferSp500TotalReturn && availSp500Tr;
+  const getSp500Pct = (p: PerformancePoint) => (usingSp500Tr ? p.sp500_tr_return_pct : p.sp500_return_pct);
+
   const availCdi = hasNonZero(p => p.cdi_return_pct);
   const availIpca = hasNonZero(p => p.ipca_return_pct);
   const availIfix = hasNonZero(p => p.ifix_return_pct);
   const availIbov = hasNonZero(p => p.ibov_return_pct);
-  const availSp500 = hasNonZero(p => p.sp500_return_pct);
+  const availIdiv = hasNonZero(p => p.idiv_return_pct);
+  const availSp500 = hasNonZero(getSp500Pct);
+  const availUsd = hasNonZero(p => p.usd_return_pct);
 
   const bucketAvail: Record<MixBucketKey, boolean> = {
     cdi: availCdi,
@@ -240,7 +266,9 @@ export function buildBenchmarkSeries(
     const ipcaNom = pt.ipca_return_pct ?? 0;
     const ifixNom = pt.ifix_return_pct ?? 0;
     const ibovNom = pt.ibov_return_pct ?? 0;
-    const sp500Nom = pt.sp500_return_pct ?? 0;
+    const idivNom = pt.idiv_return_pct ?? 0;
+    const sp500Nom = getSp500Pct(pt) ?? 0;
+    const usdNom = pt.usd_return_pct ?? 0;
 
     const spreadFactor = Math.pow(1 + ipcaSpreadAnnual / 100, daysElapsed / 365.25);
     const ipcaPlusNom = ((1 + ipcaNom / 100) * spreadFactor - 1) * 100;
@@ -250,7 +278,7 @@ export function buildBenchmarkSeries(
         (bucketAvail.cdi ? (mixWeights.cdi / activeMixWeightSum) * stepReturn(pt.cdi_return_pct, prevPoint.cdi_return_pct) : 0) +
         (bucketAvail.ibov ? (mixWeights.ibov / activeMixWeightSum) * stepReturn(pt.ibov_return_pct, prevPoint.ibov_return_pct) : 0) +
         (bucketAvail.ifix ? (mixWeights.ifix / activeMixWeightSum) * stepReturn(pt.ifix_return_pct, prevPoint.ifix_return_pct) : 0) +
-        (bucketAvail.sp500 ? (mixWeights.sp500 / activeMixWeightSum) * stepReturn(pt.sp500_return_pct, prevPoint.sp500_return_pct) : 0);
+        (bucketAvail.sp500 ? (mixWeights.sp500 / activeMixWeightSum) * stepReturn(getSp500Pct(pt), getSp500Pct(prevPoint)) : 0);
       cumMixFactor *= 1 + dailyMixRet;
     }
     prevPoint = pt;
@@ -266,7 +294,9 @@ export function buildBenchmarkSeries(
       ipcaPlus: showReal ? deflatePct(ipcaPlusNom, ipcaNom) : round2(ipcaPlusNom),
       ifix: showReal ? deflatePct(ifixNom, ipcaNom) : round2(ifixNom),
       ibov: showReal ? deflatePct(ibovNom, ipcaNom) : round2(ibovNom),
+      idiv: showReal ? deflatePct(idivNom, ipcaNom) : round2(idivNom),
       sp500: showReal ? deflatePct(sp500Nom, ipcaNom) : round2(sp500Nom),
+      usd: showReal ? deflatePct(usdNom, ipcaNom) : round2(usdNom),
       mix: showReal ? deflatePct(mixNom, ipcaNom) : round2(mixNom),
     };
   });
@@ -283,10 +313,13 @@ export function buildBenchmarkSeries(
       ipcaPlus: availIpcaPlus,
       ifix: availIfix,
       ibov: availIbov,
+      idiv: availIdiv,
       sp500: availSp500,
+      usd: availUsd,
       mix: availMix,
     },
     spanDays,
+    usingSp500Tr,
   };
 }
 
@@ -406,6 +439,49 @@ export function computeMonthlyComparison(
   };
 }
 
+export function computeMonthlyHeatmap(
+  fullSeries: BenchmarkPoint[],
+  benchmarkKey: BenchmarkKey
+): MonthlyHeatmapYearRow[] {
+  const monthly = computeMonthlyComparison(fullSeries, benchmarkKey);
+  if (monthly.points.length === 0) return [];
+
+  const byYear = new Map<string, {
+    months: Array<{ portfolio: number; benchmark: number; beat: boolean } | null>;
+    portFactor: number;
+    benchFactor: number;
+  }>();
+
+  monthly.points.forEach(pt => {
+    const year = pt.monthKey.slice(0, 4);
+    const monthIdx = Number(pt.monthKey.slice(5, 7)) - 1;
+    if (!byYear.has(year)) {
+      byYear.set(year, {
+        months: Array.from({ length: 12 }, () => null),
+        portFactor: 1,
+        benchFactor: 1,
+      });
+    }
+    const row = byYear.get(year)!;
+    row.months[monthIdx] = {
+      portfolio: pt.portfolio,
+      benchmark: pt.benchmark,
+      beat: pt.beat,
+    };
+    row.portFactor *= 1 + pt.portfolio / 100;
+    row.benchFactor *= 1 + pt.benchmark / 100;
+  });
+
+  return Array.from(byYear.entries())
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([year, row]) => ({
+      year,
+      months: row.months,
+      yearPortfolio: round2((row.portFactor - 1) * 100),
+      yearBenchmark: round2((row.benchFactor - 1) * 100),
+    }));
+}
+
 export function computeBenchmarkScorecard(
   fullSeries: BenchmarkPoint[],
   availableBenchmarks: Record<BenchmarkKey, boolean>,
@@ -468,6 +544,48 @@ export function computeAlphaSeries(
       benchmark: bench,
     };
   });
+}
+
+export function computeRollingAlphaSeries(
+  fullSeries: BenchmarkPoint[],
+  benchmarkKey: BenchmarkKey,
+  windowMonths: RollingWindowMonths
+): AlphaPoint[] {
+  if (fullSeries.length < 2) return [];
+
+  const windowMs = Math.round(windowMonths * 30.4375) * DAY_MS;
+  const timestamps = fullSeries.map(pt => Date.parse(pt.date));
+  const raw: AlphaPoint[] = [];
+
+  let j = 0;
+  for (let i = 1; i < fullSeries.length; i++) {
+    while (j + 1 < i && timestamps[i] - timestamps[j + 1] >= windowMs) {
+      j++;
+    }
+    if (timestamps[i] - timestamps[j] < windowMs) continue;
+
+    const basePt = fullSeries[j];
+    const currPt = fullSeries[i];
+    const basePortF = 1 + basePt.portfolio / 100;
+    const baseBenchF = 1 + basePt[benchmarkKey] / 100;
+    const portRoll = Math.abs(basePortF) > EPS ? ((1 + currPt.portfolio / 100) / basePortF - 1) * 100 : 0;
+    const benchRoll = Math.abs(baseBenchF) > EPS ? ((1 + currPt[benchmarkKey] / 100) / baseBenchF - 1) * 100 : 0;
+    const alpha = round2(portRoll - benchRoll);
+
+    raw.push({
+      date: currPt.date,
+      label: currPt.label,
+      fullDate: currPt.fullDate,
+      alpha,
+      alphaPos: alpha > 0 ? alpha : 0,
+      alphaNeg: alpha < 0 ? alpha : 0,
+      portfolio: round2(portRoll),
+      benchmark: round2(benchRoll),
+    });
+  }
+
+  const step = Math.max(1, Math.floor(raw.length / 75));
+  return raw.filter((_, idx) => idx === 0 || idx === raw.length - 1 || idx % step === 0);
 }
 
 export function computeDrawdownSeries(
