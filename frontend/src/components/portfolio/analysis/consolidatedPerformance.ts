@@ -168,17 +168,19 @@ function buildReceivedDividendByDate(
   return { byDate, allTimeTotal };
 }
 
+const BENCH_EPS = 1e-6;
+
 function hasBenchmarkData(series: Array<PerformancePoint | TreasuryPerfPoint>): boolean {
   return series.some(
     p =>
-      typeof p.cdi_return_pct === 'number' ||
-      typeof p.ipca_return_pct === 'number' ||
-      typeof p.ifix_return_pct === 'number' ||
-      typeof p.ibov_return_pct === 'number' ||
-      typeof p.sp500_return_pct === 'number' ||
-      typeof p.sp500_tr_return_pct === 'number' ||
-      typeof p.idiv_return_pct === 'number' ||
-      typeof p.usd_return_pct === 'number'
+      Math.abs(p.cdi_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.ipca_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.ifix_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.ibov_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.sp500_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.sp500_tr_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.idiv_return_pct ?? 0) > BENCH_EPS ||
+      Math.abs(p.usd_return_pct ?? 0) > BENCH_EPS
   );
 }
 

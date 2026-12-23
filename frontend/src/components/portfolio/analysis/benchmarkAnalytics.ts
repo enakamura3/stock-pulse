@@ -482,12 +482,23 @@ export function computeMonthlyHeatmap(
     }));
 }
 
+export function getBenchmarkDisplayName(
+  key: BenchmarkKey,
+  ipcaSpreadAnnual: number,
+  usingSp500Tr = false
+): string {
+  if (key === 'ipcaPlus') return `IPCA + ${ipcaSpreadAnnual}%`;
+  if (key === 'sp500' && usingSp500Tr) return 'S&P 500 TR';
+  return BENCHMARK_META[key].name;
+}
+
 export function computeBenchmarkScorecard(
   fullSeries: BenchmarkPoint[],
   availableBenchmarks: Record<BenchmarkKey, boolean>,
   keys: BenchmarkKey[],
   spanDays: number,
-  ipcaSpreadAnnual: number
+  ipcaSpreadAnnual: number,
+  usingSp500Tr = false
 ): BenchmarkScorecardRow[] {
   if (fullSeries.length === 0) return [];
 
@@ -509,7 +520,7 @@ export function computeBenchmarkScorecard(
     if (!availableBenchmarks[key]) return;
     const stats = computeSeriesRiskStats(fullSeries, key, spanDays);
     const monthly = computeMonthlyComparison(fullSeries, key);
-    const name = key === 'ipcaPlus' ? `IPCA + ${ipcaSpreadAnnual}%` : BENCHMARK_META[key].name;
+    const name = getBenchmarkDisplayName(key, ipcaSpreadAnnual, usingSp500Tr);
 
     rows.push({
       key,

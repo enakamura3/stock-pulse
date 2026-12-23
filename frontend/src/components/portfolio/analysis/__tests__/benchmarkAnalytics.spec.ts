@@ -8,6 +8,7 @@ import {
   computeMonthlyHeatmap,
   computePortfolioMixWeights,
   computeRollingAlphaSeries,
+  getBenchmarkDisplayName,
 } from '../benchmarkAnalytics';
 import { PerformancePoint } from '../../types';
 
@@ -108,19 +109,35 @@ describe('benchmarkAnalytics', () => {
       { date: '2026-06-10', value: 1200, total_invested: 1000, return_pct: 20, cdi_return_pct: 4.3, ipca_return_pct: 1.8, ibov_return_pct: 12, idiv_return_pct: 13, ifix_return_pct: 7, sp500_return_pct: 11, usd_return_pct: 4 },
     ];
 
+    expect(getBenchmarkDisplayName('ipcaPlus', 6)).toBe('IPCA + 6%');
+    expect(getBenchmarkDisplayName('sp500', 6, false)).toBe('S&P 500');
+    expect(getBenchmarkDisplayName('sp500', 6, true)).toBe('S&P 500 TR');
+    expect(getBenchmarkDisplayName('cdi', 6, true)).toBe('CDI');
+
     const built = buildBenchmarkSeries(perf, { showReal: false, ipcaSpreadAnnual: 6, mixWeights: mix });
     const scorecard = computeBenchmarkScorecard(
       built.fullSeries,
       built.availableBenchmarks,
-      ['cdi', 'ipca', 'ipcaPlus', 'ibov', 'idiv', 'usd', 'mix'],
+      ['cdi', 'ipca', 'ipcaPlus', 'ibov', 'idiv', 'sp500', 'usd', 'mix'],
       built.spanDays,
       6
     );
     expect(scorecard[0].key).toBe('portfolio');
     expect(scorecard.find(r => r.key === 'ipcaPlus')?.name).toBe('IPCA + 6%');
+    expect(scorecard.find(r => r.key === 'sp500')?.name).toBe('S&P 500');
     expect(scorecard.find(r => r.key === 'idiv')?.annualizedVolPct).not.toBeNull();
     expect(scorecard.find(r => r.key === 'usd')?.annualizedVolPct).not.toBeNull();
     expect(scorecard[0].maxDrawdownPct).toBeLessThan(0);
+
+    const scorecardTr = computeBenchmarkScorecard(
+      built.fullSeries,
+      built.availableBenchmarks,
+      ['sp500'],
+      built.spanDays,
+      6,
+      true
+    );
+    expect(scorecardTr.find(r => r.key === 'sp500')?.name).toBe('S&P 500 TR');
 
     const monthly = computeMonthlyComparison(built.fullSeries, 'ibov');
     expect(monthly.total).toBe(8);

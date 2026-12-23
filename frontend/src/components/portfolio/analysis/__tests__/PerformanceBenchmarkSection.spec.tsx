@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PerformanceBenchmarkSection from '../PerformanceBenchmarkSection';
 import { ThemeProvider } from '@/components/ThemeProvider';
@@ -148,7 +148,10 @@ describe('PerformanceBenchmarkSection', () => {
     fireEvent.click(screen.getByRole('button', { name: /Dólar/i }));
     expect(screen.getByTestId('line-usd')).toBeInTheDocument();
 
-    // Uses S&P 500 Total Return when includeDividends is true and sp500_tr data exists
+    // Uses S&P 500 Total Return consistently across chip, line, scorecard and footer note
+    expect(screen.getByRole('button', { name: 'S&P 500 TR' })).toBeInTheDocument();
+    expect(screen.getByTestId('line-sp500')).toHaveAttribute('data-name', 'S&P 500 TR');
+    expect(within(screen.getByTestId('benchmark-scorecard-table')).getByText('S&P 500 TR')).toBeInTheDocument();
     expect(screen.getByText(/S&P 500 Total Return \(\^SP500TR/)).toBeInTheDocument();
 
     // Toggle to real return
@@ -166,8 +169,13 @@ describe('PerformanceBenchmarkSection', () => {
     expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
     expect(screen.getByTestId('benchmark-winrate-badge')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ibovespa' }));
+    fireEvent.click(screen.getByRole('button', { name: 'S&P 500 TR' }));
+    expect(screen.getByTestId('benchmark-winrate-badge')).toHaveTextContent(/Bateu S&P 500 TR/);
+    expect(screen.getByTestId('bar-benchmark')).toHaveAttribute('data-name', 'S&P 500 TR');
     fireEvent.click(screen.getByRole('button', { name: /Heatmap/i }));
-    expect(screen.getByTestId('benchmark-monthly-heatmap')).toBeInTheDocument();
+    const heatmap = screen.getByTestId('benchmark-monthly-heatmap');
+    expect(heatmap).toBeInTheDocument();
+    expect(heatmap.querySelector('td[title*="vs S&P 500 TR"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Barras/i }));
     expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
 
@@ -181,7 +189,7 @@ describe('PerformanceBenchmarkSection', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Drawdown/i }));
     expect(screen.getByTestId('area-portfolioDD')).toBeInTheDocument();
-    expect(screen.getByTestId('area-benchmarkDD')).toBeInTheDocument();
+    expect(screen.getByTestId('area-benchmarkDD')).toHaveAttribute('data-name', 'Drawdown S&P 500 TR');
   });
 
   it('renders with light theme, multi-year span labels and handles corrupted localStorage', () => {
@@ -207,6 +215,9 @@ describe('PerformanceBenchmarkSection', () => {
 
     expect(screen.getByText(/Comparação com Benchmarks/)).toBeInTheDocument();
     expect(screen.getByText('📈 Apenas Cotações')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /S&P 500/i })).toHaveTextContent('S&P 500');
+    expect(screen.getByRole('button', { name: /S&P 500/i })).not.toHaveTextContent('S&P 500 TR');
+    expect(screen.getByTestId('line-sp500')).toHaveAttribute('data-name', 'S&P 500');
   });
 
   it('loads valid stored visibility and handles localStorage.setItem error gracefully', () => {
