@@ -3,10 +3,12 @@ import {
   buildBenchmarkSeries,
   computeAlphaSeries,
   computeBenchmarkScorecard,
+  computeCaptureRatios,
   computeDrawdownSeries,
   computeMonthlyComparison,
   computeMonthlyHeatmap,
   computePortfolioMixWeights,
+  computeRiskReturnScatter,
   computeRollingAlphaSeries,
   getBenchmarkDisplayName,
 } from '../benchmarkAnalytics';
@@ -122,12 +124,60 @@ describe('benchmarkAnalytics', () => {
       built.spanDays,
       6
     );
-    expect(scorecard[0].key).toBe('portfolio');
+    const portRow = scorecard[0];
+    expect(portRow.key).toBe('portfolio');
+    expect(portRow.sharpeRatio).not.toBeNull();
+    expect(portRow.sortinoRatio).not.toBeNull();
+    expect(portRow.betaVsBenchmark).toBeNull();
+    expect(portRow.correlation).toBeNull();
+    expect(portRow.upCapturePct).toBeNull();
+    expect(portRow.downCapturePct).toBeNull();
+
+    const cdiRow = scorecard.find(r => r.key === 'cdi');
+    expect(cdiRow?.sharpeRatio).toBeNull();
+    expect(cdiRow?.sortinoRatio).toBeNull();
+    expect(cdiRow?.betaVsBenchmark).toBeNull();
+    expect(cdiRow?.correlation).toBeNull();
+    expect(cdiRow?.upCapturePct).toBeNull();
+    expect(cdiRow?.downCapturePct).toBeNull();
+
+    const ibovRow = scorecard.find(r => r.key === 'ibov');
+    expect(typeof ibovRow?.betaVsBenchmark).toBe('number');
+    expect(ibovRow?.correlation).toBeGreaterThanOrEqual(-1);
+    expect(ibovRow?.correlation).toBeLessThanOrEqual(1);
+    expect(typeof ibovRow?.upCapturePct).toBe('number');
+    expect(typeof ibovRow?.downCapturePct).toBe('number');
+
     expect(scorecard.find(r => r.key === 'ipcaPlus')?.name).toBe('IPCA + 6%');
     expect(scorecard.find(r => r.key === 'sp500')?.name).toBe('S&P 500');
     expect(scorecard.find(r => r.key === 'idiv')?.annualizedVolPct).not.toBeNull();
     expect(scorecard.find(r => r.key === 'usd')?.annualizedVolPct).not.toBeNull();
-    expect(scorecard[0].maxDrawdownPct).toBeLessThan(0);
+    expect(portRow.maxDrawdownPct).toBeLessThan(0);
+
+    const scatter = computeRiskReturnScatter(scorecard);
+    expect(scatter.length).toBeGreaterThanOrEqual(2);
+    expect(scatter[0].isPortfolio).toBe(true);
+    expect(scatter.every(pt => typeof pt.volatilityPct === 'number')).toBe(true);
+
+    // Short series (< 6 points) and missing CDI fallback cover null branches
+    const shortPerf: PerformancePoint[] = [
+      { date: '2026-01-01', value: 1000, total_invested: 1000, return_pct: 0, ibov_return_pct: 0 },
+      { date: '2026-01-10', value: 1050, total_invested: 1000, return_pct: 5, ibov_return_pct: 2 },
+    ];
+    const shortBuilt = buildBenchmarkSeries(shortPerf, { showReal: false, ipcaSpreadAnnual: 6, mixWeights: mix });
+    const shortScorecard = computeBenchmarkScorecard(
+      shortBuilt.fullSeries,
+      shortBuilt.availableBenchmarks,
+      ['ibov'],
+      shortBuilt.spanDays,
+      6
+    );
+    expect(shortScorecard[0].sharpeRatio).toBeNull();
+    expect(shortScorecard[0].sortinoRatio).toBeNull();
+    expect(shortScorecard[1].betaVsBenchmark).toBeNull();
+    expect(shortScorecard[1].correlation).toBeNull();
+    expect(computeRiskReturnScatter(shortScorecard)).toEqual([]);
+    expect(computeCaptureRatios([])).toEqual({ upCapturePct: null, downCapturePct: null });
 
     const scorecardTr = computeBenchmarkScorecard(
       built.fullSeries,

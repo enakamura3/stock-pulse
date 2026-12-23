@@ -46,6 +46,25 @@ export interface BenchmarkScorecardRow {
   winRatePct: number | null;
   winsCount: number;
   totalMonths: number;
+  sharpeRatio: number | null;
+  sortinoRatio: number | null;
+  betaVsBenchmark: number | null;
+  correlation: number | null;
+  upCapturePct: number | null;
+  downCapturePct: number | null;
+}
+
+export interface RiskReturnPoint {
+  key: 'portfolio' | BenchmarkKey;
+  name: string;
+  color: string;
+  volatilityPct: number;
+  returnPct: number;
+  returnIsAnnualized: boolean;
+  sharpeRatio: number | null;
+  sortinoRatio: number | null;
+  maxDrawdownPct: number;
+  isPortfolio: boolean;
 }
 
 export interface MonthlyComparisonPoint {
@@ -103,6 +122,7 @@ export const BENCHMARK_META: Record<BenchmarkKey, { name: string; color: string;
 
 const EPS = 1e-6;
 const DAY_MS = 86400000;
+const NON_MARKET_RISK_KEYS = new Set<BenchmarkKey>(['cdi', 'ipca', 'ipcaPlus']);
 
 export function computePortfolioMixWeights(
   positions: Position[] = [],
@@ -327,15 +347,117 @@ function getSeriesMetricValue(pt: BenchmarkPoint, key: 'portfolio' | BenchmarkKe
   return pt[key];
 }
 
+function extractDailyReturns(
+  fullSeries: BenchmarkPoint[],
+  key: 'portfolio' | BenchmarkKey
+): number[] {
+  const returns: number[] = [];
+  for (let i = 1; i < fullSeries.length; i++) {
+    const prevVal = 1 + getSeriesMetricValue(fullSeries[i - 1], key) / 100;
+    const currVal = 1 + getSeriesMetricValue(fullSeries[i], key) / 100;
+    returns.push(prevVal > EPS ? currVal / prevVal - 1 : 0);
+  }
+  return returns;
+}
+
+function computeSharpeAndSortino(
+  seriesReturns: number[],
+  rfReturns: number[] | null
+): { sharpeRatio: number | null; sortinoRatio: number | null } {
+  const n = seriesReturns.length;
+  if (n < 5) {
+    return { sharpeRatio: null, sortinoRatio: null };
+  }
+
+  const excess = seriesReturns.map((r, i) => r - (rfReturns ? rfReturns[i] : 0));
+  const meanExcess = excess.reduce((s, r) => s + r, 0) / n;
+  const variance = excess.reduce((s, r) => s + Math.pow(r - meanExcess, 2), 0) / (n - 1);
+  const excessStd = Math.sqrt(variance);
+  const downsideDev = Math.sqrt(excess.reduce((s, r) => (r < -EPS ? s + r * r : s), 0) / n);
+  const sqrt252 = Math.sqrt(252);
+
+  return {
+    sharpeRatio: excessStd > 1e-8 ? round2((meanExcess / excessStd) * sqrt252) : null,
+    sortinoRatio: downsideDev > 1e-8 ? round2((meanExcess / downsideDev) * sqrt252) : null,
+  };
+}
+
+function computeBetaAndCorrelation(
+  portReturns: number[],
+  benchReturns: number[]
+): { beta: number | null; correlation: number | null } {
+  const n = Math.min(portReturns.length, benchReturns.length);
+  if (n < 5) {
+    return { beta: null, correlation: null };
+  }
+
+  let sumP = 0;
+  let sumB = 0;
+  for (let i = 0; i < n; i++) {
+    sumP += portReturns[i];
+    sumB += benchReturns[i];
+  }
+  const meanP = sumP / n;
+  const meanB = sumB / n;
+
+  let cov = 0;
+  let varP = 0;
+  let varB = 0;
+  for (let i = 0; i < n; i++) {
+    const dp = portReturns[i] - meanP;
+    const db = benchReturns[i] - meanB;
+    cov += dp * db;
+    varP += dp * dp;
+    varB += db * db;
+  }
+
+  const beta = varB > 1e-10 ? round2(cov / varB) : null;
+  const denom = Math.sqrt(varP * varB);
+  const correlation = denom > 1e-10 ? round2(Math.max(-1, Math.min(1, cov / denom))) : null;
+  return { beta, correlation };
+}
+
+function geometricMonthlyMean(valuesPct: number[]): number {
+  const prod = valuesPct.reduce((acc, v) => acc * Math.max(EPS, 1 + v / 100), 1);
+  return Math.pow(prod, 1 / valuesPct.length) - 1;
+}
+
+export function computeCaptureRatios(
+  monthlyPoints: MonthlyComparisonPoint[]
+): { upCapturePct: number | null; downCapturePct: number | null } {
+  const upMonths = monthlyPoints.filter(m => m.benchmark > EPS);
+  const downMonths = monthlyPoints.filter(m => m.benchmark < -EPS);
+
+  let upCapturePct: number | null = null;
+  if (upMonths.length > 0) {
+    const benchUp = geometricMonthlyMean(upMonths.map(m => m.benchmark));
+    const portUp = geometricMonthlyMean(upMonths.map(m => m.portfolio));
+    upCapturePct = Math.abs(benchUp) > EPS ? round2((portUp / benchUp) * 100) : null;
+  }
+
+  let downCapturePct: number | null = null;
+  if (downMonths.length > 0) {
+    const benchDown = geometricMonthlyMean(downMonths.map(m => m.benchmark));
+    const portDown = geometricMonthlyMean(downMonths.map(m => m.portfolio));
+    downCapturePct = Math.abs(benchDown) > EPS ? round2((portDown / benchDown) * 100) : null;
+  }
+
+  return { upCapturePct, downCapturePct };
+}
+
 function computeSeriesRiskStats(
   fullSeries: BenchmarkPoint[],
   key: 'portfolio' | BenchmarkKey,
-  spanDays: number
+  spanDays: number,
+  rfReturns: number[] | null
 ): {
   cumulativeReturnPct: number;
   annualizedReturnPct: number | null;
   annualizedVolPct: number | null;
   maxDrawdownPct: number;
+  sharpeRatio: number | null;
+  sortinoRatio: number | null;
+  dailyReturns: number[];
 } {
   const last = fullSeries[fullSeries.length - 1];
   const cumulativeReturnPct = getSeriesMetricValue(last, key);
@@ -346,7 +468,6 @@ function computeSeriesRiskStats(
     annualizedReturnPct = round2((Math.pow(endFactor, 365.25 / spanDays) - 1) * 100);
   }
 
-  const dailyReturns: number[] = [];
   let peak = 1 + getSeriesMetricValue(fullSeries[0], key) / 100;
   let maxDD = 0;
 
@@ -357,14 +478,9 @@ function computeSeriesRiskStats(
       const dd = ((val - peak) / peak) * 100;
       if (dd < maxDD) maxDD = dd;
     }
-
-    if (i > 0) {
-      const prevVal = 1 + getSeriesMetricValue(fullSeries[i - 1], key) / 100;
-      if (prevVal > EPS) {
-        dailyReturns.push(val / prevVal - 1);
-      }
-    }
   }
+
+  const dailyReturns = extractDailyReturns(fullSeries, key);
 
   let annualizedVolPct: number | null = null;
   if (dailyReturns.length >= 5) {
@@ -373,11 +489,16 @@ function computeSeriesRiskStats(
     annualizedVolPct = round2(Math.sqrt(variance) * Math.sqrt(252) * 100);
   }
 
+  const { sharpeRatio, sortinoRatio } = computeSharpeAndSortino(dailyReturns, rfReturns);
+
   return {
     cumulativeReturnPct: round2(cumulativeReturnPct),
     annualizedReturnPct,
     annualizedVolPct,
     maxDrawdownPct: round2(maxDD),
+    sharpeRatio,
+    sortinoRatio,
+    dailyReturns,
   };
 }
 
@@ -502,39 +623,84 @@ export function computeBenchmarkScorecard(
 ): BenchmarkScorecardRow[] {
   if (fullSeries.length === 0) return [];
 
-  const portStats = computeSeriesRiskStats(fullSeries, 'portfolio', spanDays);
+  const rfReturns = availableBenchmarks.cdi ? extractDailyReturns(fullSeries, 'cdi') : null;
+  const { dailyReturns: portDailyReturns, ...portPublicStats } = computeSeriesRiskStats(
+    fullSeries,
+    'portfolio',
+    spanDays,
+    rfReturns
+  );
   const rows: BenchmarkScorecardRow[] = [
     {
       key: 'portfolio',
       name: 'Carteira',
       color: BENCHMARK_COLORS.portfolio,
-      ...portStats,
+      ...portPublicStats,
       alphaVsPortfolioPp: null,
       winRatePct: null,
       winsCount: 0,
       totalMonths: 0,
+      betaVsBenchmark: null,
+      correlation: null,
+      upCapturePct: null,
+      downCapturePct: null,
     },
   ];
 
   keys.forEach(key => {
     if (!availableBenchmarks[key]) return;
-    const stats = computeSeriesRiskStats(fullSeries, key, spanDays);
+    const { dailyReturns: benchDailyReturns, ...publicStats } = computeSeriesRiskStats(
+      fullSeries,
+      key,
+      spanDays,
+      rfReturns
+    );
     const monthly = computeMonthlyComparison(fullSeries, key);
     const name = getBenchmarkDisplayName(key, ipcaSpreadAnnual, usingSp500Tr);
+    const isMarketBench = !NON_MARKET_RISK_KEYS.has(key);
+    const { beta, correlation } = isMarketBench
+      ? computeBetaAndCorrelation(portDailyReturns, benchDailyReturns)
+      : { beta: null, correlation: null };
+    const { upCapturePct, downCapturePct } = isMarketBench
+      ? computeCaptureRatios(monthly.points)
+      : { upCapturePct: null, downCapturePct: null };
 
     rows.push({
       key,
       name,
       color: BENCHMARK_META[key].color,
-      ...stats,
-      alphaVsPortfolioPp: round2(portStats.cumulativeReturnPct - stats.cumulativeReturnPct),
+      ...publicStats,
+      alphaVsPortfolioPp: round2(portPublicStats.cumulativeReturnPct - publicStats.cumulativeReturnPct),
       winRatePct: monthly.winRatePct,
       winsCount: monthly.wins,
       totalMonths: monthly.total,
+      betaVsBenchmark: beta,
+      correlation,
+      upCapturePct,
+      downCapturePct,
     });
   });
 
   return rows;
+}
+
+export function computeRiskReturnScatter(
+  scorecardRows: BenchmarkScorecardRow[]
+): RiskReturnPoint[] {
+  return scorecardRows
+    .filter(row => row.annualizedVolPct !== null)
+    .map(row => ({
+      key: row.key,
+      name: row.name,
+      color: row.color,
+      volatilityPct: row.annualizedVolPct as number,
+      returnPct: row.annualizedReturnPct ?? row.cumulativeReturnPct,
+      returnIsAnnualized: row.annualizedReturnPct !== null,
+      sharpeRatio: row.sharpeRatio,
+      sortinoRatio: row.sortinoRatio,
+      maxDrawdownPct: row.maxDrawdownPct,
+      isPortfolio: row.key === 'portfolio',
+    }));
 }
 
 export function computeAlphaSeries(

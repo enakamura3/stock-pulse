@@ -6,6 +6,8 @@ import {
   Bar,
   AreaChart,
   Area,
+  ScatterChart,
+  Scatter,
   ReferenceLine,
   XAxis,
   YAxis,
@@ -23,7 +25,7 @@ import {
 } from '../types';
 import { AnalysisPeriod } from './consolidatedPerformance';
 import { BENCHMARK_COLORS, MONTHS_LABEL } from './constants';
-import { SectionTitle, AnalysisCard, StatPill } from './sharedComponents';
+import { SectionTitle, AnalysisCard, StatPill, InfoTooltip } from './sharedComponents';
 import {
   BENCHMARK_META,
   BenchmarkKey,
@@ -34,8 +36,10 @@ import {
   computeMonthlyComparison,
   computeMonthlyHeatmap,
   computePortfolioMixWeights,
+  computeRiskReturnScatter,
   computeRollingAlphaSeries,
   getBenchmarkDisplayName,
+  RiskReturnPoint,
   RollingWindowMonths,
 } from './benchmarkAnalytics';
 
@@ -51,15 +55,17 @@ interface PerformanceBenchmarkSectionProps {
   treasuryPositions?: TreasuryPosition[];
 }
 
-type BenchmarkViewTab = 'cumulative' | 'monthly' | 'alpha' | 'drawdown';
+type BenchmarkViewTab = 'cumulative' | 'monthly' | 'alpha' | 'drawdown' | 'riskReturn';
 type MonthlyMode = 'bars' | 'heatmap';
 type AlphaMode = 'cumulative' | 'rolling3' | 'rolling6' | 'rolling12';
+type ScorecardMode = 'overview' | 'risk';
 
 const VIEW_TABS: { id: BenchmarkViewTab; label: string }[] = [
   { id: 'cumulative', label: '📈 Acumulado' },
   { id: 'monthly', label: '📅 Mensal' },
   { id: 'alpha', label: '⚡ Alpha Relativo' },
   { id: 'drawdown', label: '📉 Drawdown' },
+  { id: 'riskReturn', label: '🎯 Risco × Retorno' },
 ];
 
 const ALPHA_MODE_OPTIONS: { id: AlphaMode; label: string; windowMonths?: RollingWindowMonths }[] = [
@@ -131,6 +137,7 @@ export default function PerformanceBenchmarkSection({
   const [activeView, setActiveView] = useState<BenchmarkViewTab>('cumulative');
   const [monthlyMode, setMonthlyMode] = useState<MonthlyMode>('bars');
   const [alphaMode, setAlphaMode] = useState<AlphaMode>('cumulative');
+  const [scorecardMode, setScorecardMode] = useState<ScorecardMode>('overview');
   const [ipcaSpreadAnnual, setIpcaSpreadAnnual] = useState<number>(6);
   const [referenceBench, setReferenceBench] = useState<BenchmarkKey>('cdi');
   const [visibleBenchmarks, setVisibleBenchmarks] = useState<Record<BenchmarkKey, boolean>>(
@@ -226,6 +233,16 @@ export default function PerformanceBenchmarkSection({
     [fullSeries, availableBenchmarks, scorecardKeys, spanDays, ipcaSpreadAnnual, usingSp500Tr]
   );
 
+  const riskReturnPoints = useMemo(
+    () => computeRiskReturnScatter(scorecardRows),
+    [scorecardRows]
+  );
+
+  const portfolioScatterPt = riskReturnPoints.find(p => p.isPortfolio) ?? null;
+
+  const ratioColor = (val: number) =>
+    val >= 1 ? 'var(--color-success)' : val >= 0.5 ? 'var(--color-warning)' : 'var(--color-danger)';
+
   const chipKeys = useMemo(() => {
     const keys: BenchmarkKey[] = ['cdi'];
     if (!showReal) keys.push('ipca');
@@ -286,6 +303,42 @@ export default function PerformanceBenchmarkSection({
             </p>
           );
         })}
+      </div>
+    );
+  };
+
+  const RiskReturnTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ payload?: RiskReturnPoint }> }) => {
+    if (!active || !payload || payload.length === 0) return null;
+    const pt = payload[0]?.payload;
+    if (!pt || typeof pt.volatilityPct !== 'number' || typeof pt.returnPct !== 'number') return null;
+    const retSuffix = pt.returnIsAnnualized ? '% a.a.' : '%';
+
+    return (
+      <div
+        style={{
+          background: 'var(--panel-bg)',
+          border: '1px solid var(--panel-border-strong)',
+          padding: '0.75rem 1rem',
+          borderRadius: '10px',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+          fontFamily: 'var(--font-mono)',
+        }}
+      >
+        <p style={{ margin: '0 0 0.4rem 0', fontWeight: 700, color: pt.color, fontSize: '0.8rem' }}>
+          {pt.name}
+        </p>
+        <p style={{ margin: '0.2rem 0', fontSize: '0.76rem', color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+          Retorno: <strong>{pt.returnPct >= 0 ? '+' : ''}{pt.returnPct.toFixed(2)}{retSuffix}</strong>
+        </p>
+        <p style={{ margin: '0.2rem 0', fontSize: '0.76rem', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+          Volatilidade: <strong style={{ color: 'var(--text-primary)' }}>{pt.volatilityPct.toFixed(1)}% a.a.</strong>
+        </p>
+        <p style={{ margin: '0.2rem 0', fontSize: '0.76rem', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+          Sharpe: <strong style={{ color: 'var(--text-primary)' }}>{pt.sharpeRatio !== null ? pt.sharpeRatio.toFixed(2) : '—'}</strong> · Sortino: <strong style={{ color: 'var(--text-primary)' }}>{pt.sortinoRatio !== null ? pt.sortinoRatio.toFixed(2) : '—'}</strong>
+        </p>
+        <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.76rem', color: 'var(--color-danger)', fontVariantNumeric: 'tabular-nums' }}>
+          Max DD: <strong>{pt.maxDrawdownPct.toFixed(1)}%</strong>
+        </p>
       </div>
     );
   };
@@ -835,52 +888,207 @@ export default function PerformanceBenchmarkSection({
             </div>
           )}
 
+          {activeView === 'riskReturn' && (
+            <div>
+              {riskReturnPoints.length < 2 ? (
+                <div
+                  data-testid="risk-return-empty"
+                  style={{
+                    height: '240px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: '1px dashed var(--panel-border)',
+                    borderRadius: '10px',
+                    color: 'var(--text-secondary)',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.8rem',
+                    textAlign: 'center',
+                    padding: '1rem',
+                  }}
+                >
+                  Histórico insuficiente na janela atual para calcular o gráfico Risco × Retorno (mínimo de 6 pontos).
+                </div>
+              ) : (
+                <>
+                  <ResponsiveContainer width="100%" height={330}>
+                    <ScatterChart margin={{ top: 14, right: 20, left: 5, bottom: 16 }}>
+                      <CartesianGrid strokeDasharray="2 2" stroke={gridColor} />
+                      <XAxis type="number" dataKey="volatilityPct" name="Volatilidade" stroke={strokeColor} fontSize={11} tickFormatter={(v) => `${v}%`} axisLine={false} tickLine={false} />
+                      <YAxis type="number" dataKey="returnPct" name="Retorno" stroke={strokeColor} fontSize={11} tickFormatter={(v) => `${v}%`} axisLine={false} tickLine={false} />
+                      <ReferenceLine y={0} stroke={refZeroColor} strokeDasharray="3 3" />
+                      {portfolioScatterPt && (
+                        <>
+                          <ReferenceLine x={portfolioScatterPt.volatilityPct} stroke={BENCHMARK_COLORS.portfolio} strokeDasharray="4 4" opacity={0.45} />
+                          <ReferenceLine y={portfolioScatterPt.returnPct} stroke={BENCHMARK_COLORS.portfolio} strokeDasharray="4 4" opacity={0.45} />
+                        </>
+                      )}
+                      <Tooltip content={<RiskReturnTooltip />} />
+                      <Legend wrapperStyle={{ paddingTop: '12px', fontSize: '0.75rem', fontFamily: 'var(--font-mono)' }} />
+                      {riskReturnPoints.map(pt => (
+                        <Scatter key={pt.key} name={pt.name} data={[pt]} fill={pt.color} />
+                      ))}
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                  <p className="font-mono text-xs text-secondary" style={{ margin: '0.35rem 0 0 0', textAlign: 'center' }}>
+                    Quadrante superior esquerdo da carteira = maior retorno com menor volatilidade · inferior direito = menor retorno com maior risco.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
           {/* Tabela Scorecard Comparativa */}
-          <div data-testid="benchmark-scorecard-table" style={{ marginTop: '1rem', overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--panel-border)', color: 'var(--text-secondary)', textAlign: 'right' }}>
-                  <th style={{ textAlign: 'left', padding: '0.45rem 0.5rem' }}>Indicador</th>
-                  <th style={{ padding: '0.45rem 0.5rem' }}>Acumulado</th>
-                  <th style={{ padding: '0.45rem 0.5rem' }}>Anual (a.a.)</th>
-                  <th style={{ padding: '0.45rem 0.5rem' }}>Spread</th>
-                  <th style={{ padding: '0.45rem 0.5rem' }}>Volatilidade</th>
-                  <th style={{ padding: '0.45rem 0.5rem' }}>Max DD</th>
-                  <th style={{ padding: '0.45rem 0.5rem' }}>Win Rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {scorecardRows.map(row => (
-                  <tr key={row.key} style={{ borderBottom: '1px solid var(--panel-border)' }}>
-                    <td style={{ textAlign: 'left', padding: '0.45rem 0.5rem', fontWeight: row.key === 'portfolio' ? 700 : 600, color: row.color }}>
-                      {row.name}
-                    </td>
-                    <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', fontWeight: 700, color: row.cumulativeReturnPct >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
-                      {row.cumulativeReturnPct >= 0 ? '+' : ''}{row.cumulativeReturnPct.toFixed(2)}%
-                    </td>
-                    <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-primary)' }}>
-                      {row.annualizedReturnPct !== null ? `${row.annualizedReturnPct >= 0 ? '+' : ''}${row.annualizedReturnPct.toFixed(2)}%` : '—'}
-                    </td>
-                    <td style={{
-                      textAlign: 'right',
-                      padding: '0.45rem 0.5rem',
-                      color: row.alphaVsPortfolioPp === null ? 'var(--text-secondary)' : row.alphaVsPortfolioPp >= 0 ? 'var(--color-success)' : 'var(--color-danger)',
-                    }}>
-                      {row.alphaVsPortfolioPp !== null ? `${row.alphaVsPortfolioPp >= 0 ? '+' : ''}${row.alphaVsPortfolioPp.toFixed(2)} pp` : '—'}
-                    </td>
-                    <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-secondary)' }}>
-                      {row.annualizedVolPct !== null ? `${row.annualizedVolPct.toFixed(1)}%` : '—'}
-                    </td>
-                    <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--color-danger)' }}>
-                      {row.maxDrawdownPct.toFixed(1)}%
-                    </td>
-                    <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-secondary)' }}>
-                      {row.winRatePct !== null ? `${row.winsCount}/${row.totalMonths} (${row.winRatePct.toFixed(0)}%)` : '—'}
-                    </td>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginTop: '1rem', marginBottom: '0.45rem' }}>
+            <span className="font-mono text-xs font-bold text-secondary" style={{ textTransform: 'uppercase' }}>
+              Scorecard Comparativo
+            </span>
+            <div style={{ display: 'inline-flex', gap: '0.2rem', background: 'var(--input-bg)', padding: '0.18rem', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+              <button
+                type="button"
+                onClick={() => setScorecardMode('overview')}
+                className="font-mono text-xs font-bold"
+                style={{
+                  padding: '0.2rem 0.5rem',
+                  borderRadius: '5px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: scorecardMode === 'overview' ? 'var(--accent-gradient)' : 'transparent',
+                  color: scorecardMode === 'overview' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+                }}
+              >
+                📊 Retorno & Risco
+              </button>
+              <button
+                type="button"
+                onClick={() => setScorecardMode('risk')}
+                className="font-mono text-xs font-bold"
+                style={{
+                  padding: '0.2rem 0.5rem',
+                  borderRadius: '5px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: scorecardMode === 'risk' ? 'var(--accent-gradient)' : 'transparent',
+                  color: scorecardMode === 'risk' ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+                }}
+              >
+                🎯 Risco & Captura
+              </button>
+            </div>
+          </div>
+          <div data-testid="benchmark-scorecard-table" style={{ overflowX: 'auto' }}>
+            {scorecardMode === 'overview' ? (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--panel-border)', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                    <th style={{ textAlign: 'left', padding: '0.45rem 0.5rem' }}>Indicador</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>Acumulado</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>Anual (a.a.)</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>Spread</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>Volatilidade</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>Max DD</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>Win Rate</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {scorecardRows.map(row => (
+                    <tr key={row.key} style={{ borderBottom: '1px solid var(--panel-border)' }}>
+                      <td style={{ textAlign: 'left', padding: '0.45rem 0.5rem', fontWeight: row.key === 'portfolio' ? 700 : 600, color: row.color }}>
+                        {row.name}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', fontWeight: 700, color: row.cumulativeReturnPct >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                        {row.cumulativeReturnPct >= 0 ? '+' : ''}{row.cumulativeReturnPct.toFixed(2)}%
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-primary)' }}>
+                        {row.annualizedReturnPct !== null ? `${row.annualizedReturnPct >= 0 ? '+' : ''}${row.annualizedReturnPct.toFixed(2)}%` : '—'}
+                      </td>
+                      <td style={{
+                        textAlign: 'right',
+                        padding: '0.45rem 0.5rem',
+                        color: row.alphaVsPortfolioPp === null ? 'var(--text-secondary)' : row.alphaVsPortfolioPp >= 0 ? 'var(--color-success)' : 'var(--color-danger)',
+                      }}>
+                        {row.alphaVsPortfolioPp !== null ? `${row.alphaVsPortfolioPp >= 0 ? '+' : ''}${row.alphaVsPortfolioPp.toFixed(2)} pp` : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-secondary)' }}>
+                        {row.annualizedVolPct !== null ? `${row.annualizedVolPct.toFixed(1)}%` : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--color-danger)' }}>
+                        {row.maxDrawdownPct.toFixed(1)}%
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-secondary)' }}>
+                        {row.winRatePct !== null ? `${row.winsCount}/${row.totalMonths} (${row.winRatePct.toFixed(0)}%)` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--panel-border)', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                    <th style={{ textAlign: 'left', padding: '0.45rem 0.5rem' }}>Indicador</th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Sharpe <InfoTooltip ariaLabel="Ajuda Sharpe" text="Retorno excedente acima do CDI dividido pela volatilidade total (anualizado). Quanto maior, melhor a eficiência risco-retorno." />
+                      </span>
+                    </th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Sortino <InfoTooltip ariaLabel="Ajuda Sortino" text="Semelhante ao Sharpe, mas penaliza apenas a volatilidade negativa (quedas abaixo do CDI)." />
+                      </span>
+                    </th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Beta <InfoTooltip ariaLabel="Ajuda Beta" text="Sensibilidade da carteira às oscilações do benchmark (1,0 = acompanha igual; < 1 = mais defensiva; > 1 = mais agressiva)." />
+                      </span>
+                    </th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Corr (r) <InfoTooltip ariaLabel="Ajuda Correlação" text="Correlação de Pearson entre os retornos da carteira e o benchmark (−1 a +1)." />
+                      </span>
+                    </th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Up Capture <InfoTooltip ariaLabel="Ajuda Up Capture" text="Percentual da alta do benchmark capturada pela carteira nos meses positivos (> 100% é melhor)." />
+                      </span>
+                    </th>
+                    <th style={{ padding: '0.45rem 0.5rem' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Down Capture <InfoTooltip ariaLabel="Ajuda Down Capture" text="Percentual da queda do benchmark absorvida pela carteira nos meses negativos (< 100% é melhor)." />
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scorecardRows.map(row => (
+                    <tr key={row.key} style={{ borderBottom: '1px solid var(--panel-border)' }}>
+                      <td style={{ textAlign: 'left', padding: '0.45rem 0.5rem', fontWeight: row.key === 'portfolio' ? 700 : 600, color: row.color }}>
+                        {row.name}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', fontWeight: 700, color: row.sharpeRatio !== null ? ratioColor(row.sharpeRatio) : 'var(--text-secondary)' }}>
+                        {row.sharpeRatio !== null ? row.sharpeRatio.toFixed(2) : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', fontWeight: 700, color: row.sortinoRatio !== null ? ratioColor(row.sortinoRatio) : 'var(--text-secondary)' }}>
+                        {row.sortinoRatio !== null ? row.sortinoRatio.toFixed(2) : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-primary)' }}>
+                        {row.betaVsBenchmark !== null ? row.betaVsBenchmark.toFixed(2) : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: 'var(--text-secondary)' }}>
+                        {row.correlation !== null ? row.correlation.toFixed(2) : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: row.upCapturePct === null ? 'var(--text-secondary)' : row.upCapturePct >= 100 ? 'var(--color-success)' : 'var(--text-primary)' }}>
+                        {row.upCapturePct !== null ? `${row.upCapturePct.toFixed(0)}%` : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '0.45rem 0.5rem', color: row.downCapturePct === null ? 'var(--text-secondary)' : row.downCapturePct <= 100 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                        {row.downCapturePct !== null ? `${row.downCapturePct.toFixed(0)}%` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
 
           <div
