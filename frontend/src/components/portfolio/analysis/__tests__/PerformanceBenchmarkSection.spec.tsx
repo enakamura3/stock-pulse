@@ -12,9 +12,11 @@ vi.mock('recharts', async () => {
     LineChart: ({ children }: any) => <div data-testid="line-chart">{children}</div>,
     BarChart: ({ children }: any) => <div data-testid="bar-chart">{children}</div>,
     AreaChart: ({ children }: any) => <div data-testid="area-chart">{children}</div>,
+    ScatterChart: ({ children }: any) => <div data-testid="scatter-chart">{children}</div>,
     Line: ({ dataKey, name }: any) => <div data-testid={`line-${dataKey}`} data-name={name} />,
     Bar: ({ dataKey, name }: any) => <div data-testid={`bar-${dataKey}`} data-name={name} />,
     Area: ({ dataKey, name }: any) => <div data-testid={`area-${dataKey}`} data-name={name} />,
+    Scatter: ({ name }: any) => <div data-testid={`scatter-${name}`} />,
     ReferenceLine: () => <div data-testid="ref-line" />,
     XAxis: () => <div />,
     YAxis: ({ tickFormatter }: any) => <div>{tickFormatter ? tickFormatter(10) : ''}</div>,
@@ -26,7 +28,24 @@ vi.mock('recharts', async () => {
               active: true,
               label: 'Jan 24',
               payload: [
-                { dataKey: 'portfolio', name: 'Carteira', value: 12.34, color: '#00ffff', payload: { fullDate: '15/01/2024' } },
+                {
+                  dataKey: 'portfolio',
+                  name: 'Carteira',
+                  value: 12.34,
+                  color: '#00ffff',
+                  payload: {
+                    fullDate: '15/01/2024',
+                    name: 'Carteira',
+                    color: '#00ffff',
+                    volatilityPct: 12.5,
+                    returnPct: 15.2,
+                    returnIsAnnualized: true,
+                    sharpeRatio: 1.1,
+                    sortinoRatio: 1.4,
+                    maxDrawdownPct: -8.3,
+                    isPortfolio: true,
+                  },
+                },
                 { dataKey: 'cdi', name: 'CDI', value: 10.5, color: '#ffaa00', payload: { fullDate: '15/01/2024' } },
               ],
             })
@@ -190,6 +209,47 @@ describe('PerformanceBenchmarkSection', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Drawdown/i }));
     expect(screen.getByTestId('area-portfolioDD')).toBeInTheDocument();
     expect(screen.getByTestId('area-benchmarkDD')).toHaveAttribute('data-name', 'Drawdown S&P 500 TR');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Risco × Retorno/i }));
+    expect(screen.getByTestId('risk-return-empty')).toBeInTheDocument();
+
+    // Switch scorecard to Risk & Capture mode and back
+    fireEvent.click(screen.getByRole('button', { name: /Risco & Captura/i }));
+    const scorecardTable = screen.getByTestId('benchmark-scorecard-table');
+    expect(within(scorecardTable).getByText('Sharpe')).toBeInTheDocument();
+    expect(within(scorecardTable).getAllByText('—').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Retorno & Risco/i }));
+    expect(within(scorecardTable).getByText('Acumulado')).toBeInTheDocument();
+  });
+
+  it('renders Risk x Return scatter plot and populated Risk & Capture scorecard for 8-point series', () => {
+    const richData = [
+      { date: '2025-11-05', return_pct: 0, cdi_return_pct: 0, ipca_return_pct: 0, ibov_return_pct: 0, idiv_return_pct: 0, ifix_return_pct: 0, sp500_return_pct: 0, usd_return_pct: 0 },
+      { date: '2025-12-15', return_pct: 5, cdi_return_pct: 0.5, ipca_return_pct: 0.2, ibov_return_pct: 3, idiv_return_pct: 4, ifix_return_pct: 1, sp500_return_pct: 2, usd_return_pct: 1 },
+      { date: '2026-01-15', return_pct: 10, cdi_return_pct: 1.0, ipca_return_pct: 0.4, ibov_return_pct: 5, idiv_return_pct: 6, ifix_return_pct: 2, sp500_return_pct: 4, usd_return_pct: 1.5 },
+      { date: '2026-02-10', return_pct: -1, cdi_return_pct: 1.6, ipca_return_pct: 0.6, ibov_return_pct: 8, idiv_return_pct: 7, ifix_return_pct: 3, sp500_return_pct: 6, usd_return_pct: 2 },
+      { date: '2026-03-10', return_pct: 8, cdi_return_pct: 2.2, ipca_return_pct: 0.9, ibov_return_pct: 6, idiv_return_pct: 8, ifix_return_pct: 4, sp500_return_pct: 7, usd_return_pct: 2.5 },
+      { date: '2026-04-10', return_pct: 15, cdi_return_pct: 2.9, ipca_return_pct: 1.2, ibov_return_pct: 10, idiv_return_pct: 11, ifix_return_pct: 5, sp500_return_pct: 9, usd_return_pct: 3 },
+      { date: '2026-05-10', return_pct: 12, cdi_return_pct: 3.6, ipca_return_pct: 1.5, ibov_return_pct: 11, idiv_return_pct: 10, ifix_return_pct: 6, sp500_return_pct: 10, usd_return_pct: 3.5 },
+      { date: '2026-06-10', return_pct: 20, cdi_return_pct: 4.3, ipca_return_pct: 1.8, ibov_return_pct: 12, idiv_return_pct: 13, ifix_return_pct: 7, sp500_return_pct: 11, usd_return_pct: 4 },
+    ];
+
+    render(<PerformanceBenchmarkSection performanceData={richData as any} />);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Risco × Retorno/i }));
+    expect(screen.getByTestId('scatter-chart')).toBeInTheDocument();
+    expect(screen.getByTestId('scatter-Carteira')).toBeInTheDocument();
+    expect(screen.getByTestId('scatter-Ibovespa')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Risco & Captura/i }));
+    const table = screen.getByTestId('benchmark-scorecard-table');
+    expect(within(table).getByText('Sharpe')).toBeInTheDocument();
+    expect(within(table).getByText('Sortino')).toBeInTheDocument();
+    expect(within(table).getByText('Beta')).toBeInTheDocument();
+    expect(within(table).getByText('Corr (r)')).toBeInTheDocument();
+    expect(within(table).getByText('Up Capture')).toBeInTheDocument();
+    expect(within(table).getByText('Down Capture')).toBeInTheDocument();
+    expect(within(table).getAllByText(/%$/).length).toBeGreaterThanOrEqual(2);
   });
 
   it('renders with light theme, multi-year span labels and handles corrupted localStorage', () => {
