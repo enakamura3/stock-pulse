@@ -30,6 +30,8 @@ import {
 } from './analysis/consolidatedPerformance';
 import { computePortfolioProjections } from './analysis/projections';
 import PortfolioProjectionsSection from './analysis/PortfolioProjectionsSection';
+import FirePlanningSection from './analysis/FirePlanningSection';
+import { estimatePortfolioRealReturnPct } from './analysis/fireAnalytics';
 import WealthOriginXirrSection from './analysis/WealthOriginXirrSection';
 import MacroStressSection from './analysis/MacroStressSection';
 import CorrelationSection from './analysis/CorrelationSection';
@@ -63,11 +65,12 @@ const PERIOD_OPTIONS: { id: AnalysisPeriod; label: string }[] = [
   { id: 'ALL', label: 'Tudo' },
 ];
 
-type AnalysisTheme = 'all' | 'wealth' | 'risk_macro' | 'income_fundamentals';
+type AnalysisTheme = 'all' | 'wealth' | 'fire' | 'risk_macro' | 'income_fundamentals';
 
 const THEME_OPTIONS: { id: AnalysisTheme; label: string }[] = [
   { id: 'all', label: '🧭 Visão Completa' },
   { id: 'wealth', label: '📈 Patrimônio & Projeções' },
+  { id: 'fire', label: '🔥 Independência (FIRE)' },
   { id: 'risk_macro', label: '🛡️ Alocação, Risco & Macro' },
   { id: 'income_fundamentals', label: '💰 Renda, Valuation & Impostos' },
 ];
@@ -252,6 +255,13 @@ export default function PortfolioAnalysis({
     const forwardAnnualIncome = baselineProjection.shortTermCashFlow.totalProjectedDividends12m + fixedAnnualCarry;
     const forwardMonthlyIncome = forwardAnnualIncome / 12;
     const forwardYieldPct = currentTotalValue > 1e-6 ? (forwardAnnualIncome / currentTotalValue) * 100 : 0;
+    const estimatedRealReturnPct = estimatePortfolioRealReturnPct({
+      eqValue: eqVal,
+      fixedValue: fiVal + tdVal,
+      impliedRvDyAnnual: baselineProjection.impliedRvDyAnnual,
+      weightedRfNetAnnual: baselineProjection.weightedRfNetAnnual,
+      ipcaAnnual: macroRates.ipcaAnnual,
+    });
 
     return {
       currentTotalValue,
@@ -259,6 +269,7 @@ export default function PortfolioAnalysis({
       forwardAnnualIncome,
       forwardMonthlyIncome,
       forwardYieldPct,
+      estimatedRealReturnPct,
     };
   }, [positions, fiPositions, treasuryPositions, dividends, macroRates]);
 
@@ -307,6 +318,7 @@ export default function PortfolioAnalysis({
   const consolidatedPerformance = periodSummary.rebasedSeries;
   const activePeriodLabel = PERIOD_OPTIONS.find(opt => opt.id === analysisPeriod)!.label;
   const showWealth = analysisTheme === 'all' || analysisTheme === 'wealth';
+  const showFire = analysisTheme === 'all' || analysisTheme === 'wealth' || analysisTheme === 'fire';
   const showRiskMacro = analysisTheme === 'all' || analysisTheme === 'risk_macro';
   const showIncomeFund = analysisTheme === 'all' || analysisTheme === 'income_fundamentals';
 
@@ -592,6 +604,17 @@ export default function PortfolioAnalysis({
           rvPerf={baseRvPerformance}
           fiPerf={activeFiPerf}
           tdPerf={activeTdPerf}
+        />
+      )}
+
+      {/* 🔥 Independência Financeira (FIRE) */}
+      {showFire && (
+        <FirePlanningSection
+          currentTotalValue={overviewMetrics.currentTotalValue}
+          forwardMonthlyIncome={overviewMetrics.forwardMonthlyIncome}
+          forwardYieldPct={overviewMetrics.forwardYieldPct}
+          estimatedRealReturnPct={overviewMetrics.estimatedRealReturnPct}
+          kpiCurrency={currency}
         />
       )}
 

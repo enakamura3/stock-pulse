@@ -27,6 +27,7 @@ vi.mock('recharts', async () => {
       <div data-testid="yaxis-mock">{tickFormatter ? tickFormatter(1500) : ''}</div>
     ),
     CartesianGrid: () => <div />,
+    ReferenceLine: () => <div data-testid="ref-line" />,
     Tooltip: () => <div />,
     AreaChart: ({ children, data }: any) => (
       <div data-testid="area-chart" data-points={JSON.stringify(data || [])}>
@@ -298,8 +299,14 @@ describe('PortfolioAnalysis', () => {
     expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
     expect(screen.getByText(/Construção Patrimonial & TIR Pessoal/i)).toBeInTheDocument();
     expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
+    expect(screen.getByText(/Independência Financeira \(FIRE\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Comparação com Benchmarks/i)).toBeInTheDocument();
     expect(screen.queryByText(/Alocação Estratégica/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Prêmio de Risco vs\. Renda Fixa/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Independência \(FIRE\)/i }));
+    expect(screen.getByText(/Independência Financeira \(FIRE\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Visão Consolidada da Carteira/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Prêmio de Risco vs\. Renda Fixa/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Visão Completa/i }));
