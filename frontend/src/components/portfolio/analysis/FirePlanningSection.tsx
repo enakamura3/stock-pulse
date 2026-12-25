@@ -149,6 +149,7 @@ export default function FirePlanningSection({
   kpiCurrency,
 }: FirePlanningSectionProps) {
   const [prefs, setPrefs] = useState<StoredFirePrefs>(DEFAULT_PREFS);
+  const [showGuide, setShowGuide] = useState(false);
 
   const themeContext = useThemeOptional();
   const isLight = themeContext?.theme === 'light';
@@ -203,11 +204,69 @@ export default function FirePlanningSection({
 
   return (
     <AnalysisCard id="section-fire">
-      <SectionTitle
-        emoji="🔥"
-        title="Independência Financeira (FIRE)"
-        subtitle="Progresso em poder de compra real (acima do IPCA) para Lean, Padrão, Fat, Barista e Coast FIRE"
-      />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <SectionTitle
+          emoji="🔥"
+          title="Independência Financeira (FIRE)"
+          subtitle="Progresso em poder de compra real (acima do IPCA) para Lean, Padrão, Fat, Barista e Coast FIRE"
+        />
+        <button
+          type="button"
+          aria-expanded={showGuide}
+          onClick={() => setShowGuide(v => !v)}
+          className="font-mono text-xs font-semibold"
+          style={{
+            padding: '0.35rem 0.7rem',
+            borderRadius: '8px',
+            border: `1px solid ${showGuide ? 'var(--accent-color)' : 'var(--panel-border)'}`,
+            background: showGuide ? 'var(--accent-bg, rgba(255,107,0,0.12))' : 'var(--input-bg)',
+            color: showGuide ? 'var(--accent-color)' : 'var(--text-secondary)',
+            cursor: 'pointer',
+          }}
+        >
+          {showGuide ? '📖 Ocultar Guia FIRE' : '📖 Guia FIRE'}
+        </button>
+      </div>
+
+      {showGuide && (
+        <div
+          data-testid="fire-reading-guide"
+          style={{
+            background: 'var(--input-bg)',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '12px',
+            padding: '0.95rem 1.05rem',
+            marginBottom: '1rem',
+            fontSize: '0.76rem',
+            color: 'var(--text-secondary)',
+            lineHeight: 1.5,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.6rem',
+          }}
+        >
+          <div>
+            <strong style={{ color: 'var(--text-primary)' }}>O que é o Movimento FIRE:</strong>{' '}
+            <em>Financial Independence, Retire Early</em> — é o patrimônio necessário para sustentar seu custo de vida indefinidamente usando a fórmula{' '}
+            <strong className="font-mono" style={{ color: 'var(--accent-color)' }}>Número FIRE = Custo de Vida Anual ÷ SWR</strong>, sempre em{' '}
+            <strong>poder de compra real (acima do IPCA)</strong>.
+          </div>
+          <div>
+            <strong style={{ color: 'var(--text-primary)' }}>SWR vs. Renda Passiva Pura:</strong>{' '}
+            na <strong>SWR</strong>, você retira um percentual real anual do patrimônio total (combinando proventos e vendas graduais de cotas se necessário — ideal para carteiras com ações de crescimento ou ETFs de acumulação). Na <strong>Renda Passiva Pura</strong>, o foco é cobrir 100% das despesas apenas com dividendos e juros líquidos, sem vender cotas.
+          </div>
+          <div>
+            <strong style={{ color: 'var(--text-primary)' }}>As 5 variações de FIRE:</strong>
+            <ul style={{ margin: '0.3rem 0 0 1.1rem', padding: 0, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+              <li><strong style={{ color: VARIANT_COLORS.lean }}>🌱 Lean FIRE:</strong> independência com orçamento enxuto (75% do custo de vida alvo).</li>
+              <li><strong style={{ color: VARIANT_COLORS.regular }}>🔥 FIRE Padrão:</strong> cobre 100% do seu custo de vida mensal pela regra SWR.</li>
+              <li><strong style={{ color: VARIANT_COLORS.fat }}>👑 Fat FIRE:</strong> independência com folga e conforto elevado (150% do custo de vida alvo).</li>
+              <li><strong style={{ color: VARIANT_COLORS.barista }}>☕ Barista FIRE:</strong> a carteira cobre parte das despesas e o restante vem de uma renda complementar mais leve.</li>
+              <li><strong style={{ color: VARIANT_COLORS.coast }}>🏄 Coast FIRE:</strong> já ter hoje capital suficiente para parar de aportar (R$ 0/mês) e deixar os juros compostos atingirem o FIRE Padrão na idade-alvo.</li>
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Controles */}
       <div
@@ -223,8 +282,12 @@ export default function FirePlanningSection({
         }}
       >
         <div className="flex-col gap-xs">
-          <label htmlFor="fire-expenses" className="text-xs font-mono text-secondary">
-            Custo de vida / mês
+          <label htmlFor="fire-expenses" className="text-xs font-mono text-secondary flex-row items-center gap-xs">
+            <span>Custo de vida / mês</span>
+            <InfoTooltip
+              ariaLabel="Sobre custo de vida mensal"
+              text="Gasto mensal desejado na independência financeira em valores de hoje (poder de compra real, acima da inflação)."
+            />
           </label>
           <input
             id="fire-expenses"
@@ -239,8 +302,12 @@ export default function FirePlanningSection({
         </div>
 
         <div className="flex-col gap-xs">
-          <label htmlFor="fire-contribution" className="text-xs font-mono text-secondary">
-            Aporte real / mês
+          <label htmlFor="fire-contribution" className="text-xs font-mono text-secondary flex-row items-center gap-xs">
+            <span>Aporte real / mês</span>
+            <InfoTooltip
+              ariaLabel="Sobre aporte real mensal"
+              text="Dinheiro novo investido do bolso por mês, sem somar dividendos ou juros da carteira (que já entram no retorno real)."
+            />
           </label>
           <input
             id="fire-contribution"
@@ -256,7 +323,13 @@ export default function FirePlanningSection({
 
         <div className="flex-col gap-xs">
           <label htmlFor="fire-real-return" className="text-xs font-mono text-secondary flex-row items-center justify-between gap-xs">
-            <span>Retorno real a.a. (%)</span>
+            <span className="flex-row items-center gap-xs">
+              <span>Retorno real a.a. (%)</span>
+              <InfoTooltip
+                ariaLabel="Sobre retorno real anual"
+                text="Rentabilidade líquida anual esperada acima do IPCA. Por padrão usa a estimativa ponderada da sua carteira."
+              />
+            </span>
             {prefs.realReturnOverride !== null && (
               <button
                 type="button"
@@ -290,8 +363,12 @@ export default function FirePlanningSection({
         </div>
 
         <div className="flex-col gap-xs">
-          <label htmlFor="fire-barista" className="text-xs font-mono text-secondary">
-            Renda Barista / mês
+          <label htmlFor="fire-barista" className="text-xs font-mono text-secondary flex-row items-center gap-xs">
+            <span>Renda Barista / mês</span>
+            <InfoTooltip
+              ariaLabel="Sobre renda Barista"
+              text="Renda mensal de um trabalho parcial ou flexível usada para reduzir o patrimônio necessário no Barista FIRE."
+            />
           </label>
           <input
             id="fire-barista"
@@ -306,8 +383,12 @@ export default function FirePlanningSection({
         </div>
 
         <div className="flex-col gap-xs">
-          <label htmlFor="fire-current-age" className="text-xs font-mono text-secondary">
-            Idade atual
+          <label htmlFor="fire-current-age" className="text-xs font-mono text-secondary flex-row items-center gap-xs">
+            <span>Idade atual</span>
+            <InfoTooltip
+              ariaLabel="Sobre idade atual"
+              text="Sua idade hoje, usada para calcular quantos anos restam de capitalização até o objetivo do Coast FIRE."
+            />
           </label>
           <input
             id="fire-current-age"
@@ -322,8 +403,12 @@ export default function FirePlanningSection({
         </div>
 
         <div className="flex-col gap-xs">
-          <label htmlFor="fire-target-age" className="text-xs font-mono text-secondary">
-            Idade-alvo (Coast)
+          <label htmlFor="fire-target-age" className="text-xs font-mono text-secondary flex-row items-center gap-xs">
+            <span>Idade-alvo (Coast)</span>
+            <InfoTooltip
+              ariaLabel="Sobre idade alvo Coast"
+              text="Idade em que pretende usufruir da independência no Coast FIRE. Quanto maior o prazo, menor o capital exigido hoje."
+            />
           </label>
           <input
             id="fire-target-age"
@@ -483,8 +568,12 @@ export default function FirePlanningSection({
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
-          <span className="font-mono text-xs uppercase text-secondary font-bold">
-            Trajetória Patrimonial Real (Cenários Conservador, Base e Otimista)
+          <span className="font-mono text-xs uppercase text-secondary font-bold flex-row items-center gap-xs">
+            <span>Trajetória Patrimonial Real (Cenários Conservador, Base e Otimista)</span>
+            <InfoTooltip
+              ariaLabel="Sobre trajetória patrimonial real"
+              text="As 3 curvas simulam o patrimônio em poder de compra de hoje usando retorno real Base, Conservador (−1,5% a.a.) e Otimista (+1,5% a.a.)."
+            />
           </span>
           <span className="font-mono text-xs text-secondary">
             Linhas: Lean FIRE ({formatMoney(analysis.leanTargetWealth, currency)}) · FIRE Padrão ({formatMoney(analysis.regularTargetWealth, currency)})
@@ -515,8 +604,12 @@ export default function FirePlanningSection({
         }}
       >
         <div style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
-          <div className="font-mono text-xs font-bold text-secondary mb-xs" style={{ textTransform: 'uppercase' }}>
-            Sensibilidade por SWR
+          <div className="font-mono text-xs font-bold text-secondary mb-xs flex-row items-center gap-xs" style={{ textTransform: 'uppercase' }}>
+            <span>Sensibilidade por SWR</span>
+            <InfoTooltip
+              ariaLabel="Sobre sensibilidade por SWR"
+              text="Mostra como taxas de retirada mais conservadoras (3,5%) ou mais flexíveis (5,0%) alteram o patrimônio-alvo e o prazo estimado."
+            />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>
             {analysis.swrSensitivity.map(item => (
@@ -529,8 +622,12 @@ export default function FirePlanningSection({
         </div>
 
         <div style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
-          <div className="font-mono text-xs font-bold text-secondary mb-xs" style={{ textTransform: 'uppercase' }}>
-            Impacto de Aumentar o Aporte
+          <div className="font-mono text-xs font-bold text-secondary mb-xs flex-row items-center gap-xs" style={{ textTransform: 'uppercase' }}>
+            <span>Impacto de Aumentar o Aporte</span>
+            <InfoTooltip
+              ariaLabel="Sobre impacto de aumentar o aporte"
+              text="Simula quantos anos ou meses você antecipa o FIRE Padrão ao elevar o aporte mensal em +25% ou +50%."
+            />
           </div>
           {analysis.contribSensitivity.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>

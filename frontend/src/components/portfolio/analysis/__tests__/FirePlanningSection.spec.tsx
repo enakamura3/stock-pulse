@@ -99,6 +99,18 @@ describe('FirePlanningSection', () => {
     expect(screen.getByTestId('fire-trajectory-chart')).toBeInTheDocument();
     expect(screen.getByTestId('fire-sensitivity-panel')).toBeInTheDocument();
 
+    // Open and close collapsible FIRE reading guide
+    expect(screen.queryByTestId('fire-reading-guide')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Guia FIRE/i }));
+    const guide = screen.getByTestId('fire-reading-guide');
+    expect(guide).toBeInTheDocument();
+    expect(guide).toHaveTextContent(/O que é o Movimento FIRE:/);
+    expect(guide).toHaveTextContent(/SWR vs\. Renda Passiva Pura:/);
+    expect(guide).toHaveTextContent(/Lean FIRE:/);
+    expect(guide).toHaveTextContent(/Coast FIRE:/);
+    fireEvent.click(screen.getByRole('button', { name: /Ocultar Guia FIRE/i }));
+    expect(screen.queryByTestId('fire-reading-guide')).not.toBeInTheDocument();
+
     const expInput = screen.getByLabelText('Custo de vida mensal FIRE') as HTMLInputElement;
     expect(expInput.value).toBe('8000');
 

@@ -130,6 +130,21 @@ describe('fireAnalytics', () => {
     expect(zeroExp.variants.every(v => v.progressPct === 100)).toBe(true);
 
     expect(simulateMonthsToTarget(100, 100000000, 0, 1.0)).toBeNull();
+
+    const unreachable = computeFireAnalysis({
+      currentPortfolioValue: 1000,
+      monthlyExpenses: 100000,
+      monthlyContribution: 100,
+      swrAnnualPct: 4.0,
+      expectedRealReturnAnnualPct: 2.0,
+      currentAge: 30,
+      targetRetirementAge: 60,
+      baristaMonthlyIncome: 0,
+      forwardMonthlyPassiveIncome: 0,
+      portfolioYieldPct: 5.0,
+    });
+    expect(unreachable.contribSensitivity[0].monthsSaved).toBeNull();
+
     expect(simulateMonthsToCoastFire(0, 0, 0, 6.0, 20)).toBe(0);
     expect(simulateMonthsToCoastFire(100, 10000000, 0, 1.0, 1)).toBeNull();
     expect(simulateMonthsToCoastFire(500000, 1000000, 0, 6.0, 20)).toBe(0);
