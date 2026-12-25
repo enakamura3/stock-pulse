@@ -492,8 +492,25 @@ describe('phase1Analytics', () => {
     expect(stress.ratesShock.exposedValue).toBe(2100);
     expect(stress.fxShock.fxExposedValue).toBe(2000);
     expect(stress.fxShock.deltaPlus10Pct).toBeCloseTo(200, 6);
+    expect(stress.fxShock.deltaPlus20Pct).toBeCloseTo(400, 6);
+    expect(stress.fxShock.deltaMinus20Pct).toBeCloseTo(-400, 6);
+    expect(stress.fxShock.fxMonthlyIncomeBase).toBeCloseTo(0, 6);
     expect(stress.equityCrashShock.loss20).toBeCloseTo(1000, 6);
     expect(stress.equityCrashShock.recoveryMonths20).toBe(1);
+
+    const fxIncomeStress = computeMacroStressScenarios({
+      positions: [{ ...positions[1], dividend_yield: 6 }],
+      fiPositions: [],
+      treasuryPositions: [],
+      macroRates: { cdiAnnual: 11, selicAnnual: 11, ipcaAnnual: 4.5 },
+      forwardMonthlyIncome: 10,
+      monthlyContribution: 0,
+    });
+    expect(fxIncomeStress.fxShock.fxMonthlyIncomeBase).toBeCloseTo(10, 6);
+    expect(fxIncomeStress.fxShock.incomeDeltaPlus10Monthly).toBeCloseTo(1, 6);
+    expect(fxIncomeStress.fxShock.incomeDeltaMinus10Monthly).toBeCloseTo(-1, 6);
+    expect(fxIncomeStress.fxShock.incomeDeltaPlus20Monthly).toBeCloseTo(2, 6);
+    expect(fxIncomeStress.fxShock.incomeDeltaMinus20Monthly).toBeCloseTo(-2, 6);
 
     const emptyStress = computeMacroStressScenarios({
       positions: [],

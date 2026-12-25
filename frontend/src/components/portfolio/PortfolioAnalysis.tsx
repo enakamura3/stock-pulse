@@ -43,6 +43,10 @@ import RiskConcentrationSection from './analysis/RiskConcentrationSection';
 import PassiveIncomeSection from './analysis/PassiveIncomeSection';
 import FundamentalHealthSection from './analysis/FundamentalHealthSection';
 import TaxEfficiencySection from './analysis/TaxEfficiencySection';
+import PortfolioHealthScoreSection from './analysis/PortfolioHealthScoreSection';
+import ContributionCadenceSection from './analysis/ContributionCadenceSection';
+import AssetPerformanceVsCdiSection from './analysis/AssetPerformanceVsCdiSection';
+import { computeContributionCadence, HealthTargetTheme } from './analysis/phase4Analytics';
 
 interface PortfolioAnalysisProps {
   portfolioId?: string;
@@ -317,6 +321,19 @@ export default function PortfolioAnalysis({
 
   const consolidatedPerformance = periodSummary.rebasedSeries;
   const activePeriodLabel = PERIOD_OPTIONS.find(opt => opt.id === analysisPeriod)!.label;
+  const cadenceSummary = useMemo(() => computeContributionCadence(transactions), [transactions]);
+
+  const handleNavigateToSection = (sectionId: string, targetTheme: HealthTargetTheme) => {
+    if (analysisTheme !== 'all' && analysisTheme !== targetTheme) {
+      setAnalysisTheme(targetTheme);
+      requestAnimationFrame(() => {
+        document.getElementById(sectionId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      });
+      return;
+    }
+    document.getElementById(sectionId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+
   const showWealth = analysisTheme === 'all' || analysisTheme === 'wealth';
   const showFire = analysisTheme === 'all' || analysisTheme === 'wealth' || analysisTheme === 'fire';
   const showRiskMacro = analysisTheme === 'all' || analysisTheme === 'risk_macro';
@@ -371,6 +388,21 @@ export default function PortfolioAnalysis({
           </button>
         ))}
       </div>
+
+      {/* 🩺 Saúde da Carteira & Diagnóstico Rápido */}
+      {showWealth && (
+        <PortfolioHealthScoreSection
+          positions={positions}
+          fiPositions={fiPositions}
+          treasuryPositions={treasuryPositions}
+          performanceData={consolidatedPerformance}
+          transactions={transactions}
+          currentTotalValue={overviewMetrics.currentTotalValue}
+          forwardMonthlyIncome={overviewMetrics.forwardMonthlyIncome}
+          forwardYieldPct={overviewMetrics.forwardYieldPct}
+          onNavigateToSection={handleNavigateToSection}
+        />
+      )}
 
       {/* 🧭 SEÇÃO 0: Raio-X Consolidado da Carteira & Indexadores Macro */}
       {showWealth && (
@@ -591,6 +623,15 @@ export default function PortfolioAnalysis({
         />
       )}
 
+      {/* 📅 Disciplina & Cadência de Aportes (DCA) */}
+      {showWealth && (
+        <ContributionCadenceSection
+          transactions={transactions}
+          kpiCurrency={currency}
+          onGoToFire={() => handleNavigateToSection('section-fire', 'fire')}
+        />
+      )}
+
       {/* 🔮 SEÇÃO 1: Estimativas da Carteira (Curto, Médio e Longo Prazo) */}
       {showWealth && (
         <PortfolioProjectionsSection
@@ -614,6 +655,7 @@ export default function PortfolioAnalysis({
           forwardMonthlyIncome={overviewMetrics.forwardMonthlyIncome}
           forwardYieldPct={overviewMetrics.forwardYieldPct}
           estimatedRealReturnPct={overviewMetrics.estimatedRealReturnPct}
+          suggestedMonthlyContribution={cadenceSummary.suggestedMonthlyContribution}
           kpiCurrency={currency}
         />
       )}
@@ -630,6 +672,19 @@ export default function PortfolioAnalysis({
           positions={positions}
           fiPositions={fiPositions}
           treasuryPositions={treasuryPositions}
+        />
+      )}
+
+      {/* 🏆 Retorno Total por Ativo vs. CDI & Distância do Preço Médio */}
+      {showWealth && (
+        <AssetPerformanceVsCdiSection
+          portfolioId={portfolioId}
+          positions={positions}
+          dividends={dividends}
+          transactions={transactions}
+          performanceData={consolidatedPerformance}
+          cdiAnnual={macroRates.cdiAnnual}
+          kpiCurrency={currency}
         />
       )}
 

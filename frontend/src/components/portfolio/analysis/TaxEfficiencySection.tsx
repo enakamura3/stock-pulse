@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Position, CalculatedDividend, FixedIncomePosition, TreasuryPosition, UnifiedTransaction } from '../types';
 import { formatMoney } from '../helpers';
-import { SectionTitle, AnalysisCard, KPIScorecard, ProgressBar, AlertBadge, StatPill } from './sharedComponents';
+import { SectionTitle, AnalysisCard, KPIScorecard, ProgressBar, AlertBadge, StatPill, InfoTooltip } from './sharedComponents';
+import { computeAnnualIrpfPreview } from './phase4Analytics';
 
 interface TaxEfficiencySectionProps {
   positions: Position[];
@@ -193,6 +194,26 @@ export default function TaxEfficiencySection({
     };
   }, [positions, dividends, fiPositions, treasuryPositions, transactions]);
 
+  const irpfPreview = useMemo(
+    () =>
+      computeAnnualIrpfPreview({
+        positions,
+        fiPositions,
+        treasuryPositions,
+        dividends,
+        transactions,
+      }),
+    [positions, fiPositions, treasuryPositions, dividends, transactions]
+  );
+
+  const [selectedIrpfYear, setSelectedIrpfYear] = useState<number>(0);
+  const [showBensEDireitos, setShowBensEDireitos] = useState<boolean>(false);
+
+  const activeIrpfYear = irpfPreview.byYear[selectedIrpfYear]
+    ? selectedIrpfYear
+    : irpfPreview.years[0];
+  const activeIrpfSummary = irpfPreview.byYear[activeIrpfYear];
+
   const currency = kpiCurrency || 'BRL';
   const showSalesThermometer = taxMetrics.hasBrazilianStocks || taxMetrics.monthlyStockSales > 1e-6;
   const salesExceeded = taxMetrics.monthlyStockSales > STOCK_MONTHLY_EXEMPTION_LIMIT + 1e-6;
@@ -350,6 +371,176 @@ export default function TaxEfficiencySection({
           type="success"
           message={`💡 Excelente escolha de alocação: Você possui ${formatMoney(taxMetrics.isentoFI, currency)} em títulos isentos de IR (LCI/LCA/CRI/CRA), otimizando a rentabilidade líquida.`}
         />
+      )}
+
+      {/* Prévia de IRPF Anual & Prejuízo Acumulado por Classe */}
+      {irpfPreview.hasAnyData && activeIrpfSummary && (
+        <div
+          data-testid="irpf-annual-preview"
+          style={{
+            marginTop: '1rem',
+            padding: '1rem',
+            background: 'var(--input-bg)',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.9rem',
+          }}
+        >
+          <div className="flex-row justify-between items-center flex-wrap gap-sm">
+            <div className="flex-row items-center gap-xs text-sm font-mono font-bold" style={{ color: 'var(--text-primary)' }}>
+              <span>🧾 Prévia de IRPF Anual & Prejuízo Acumulado</span>
+              <InfoTooltip
+                ariaLabel="Sobre a prévia de IRPF anual"
+                text="Consolida proventos por categoria fiscal no ano-calendário, estima prejuízo acumulado compensável por classe de ativo (Ações B3, FIIs/FIAGRO e Exterior/BDR/ETF) e resume o custo de aquisição para Bens e Direitos."
+              />
+            </div>
+
+            <div className="flex-row gap-xs flex-wrap">
+              {irpfPreview.years.map(year => (
+                <button
+                  key={year}
+                  type="button"
+                  data-testid={`irpf-year-${year}`}
+                  onClick={() => setSelectedIrpfYear(year)}
+                  className="text-xs font-mono font-bold"
+                  style={{
+                    padding: '0.28rem 0.65rem',
+                    borderRadius: '6px',
+                    border: '1px solid var(--panel-border)',
+                    cursor: 'pointer',
+                    background: activeIrpfYear === year ? 'var(--accent-gradient)' : 'transparent',
+                    color: activeIrpfYear === year ? 'var(--accent-foreground)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {year}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.7rem' }}>
+            <div style={{ background: 'var(--panel-bg)', border: '1px solid var(--panel-border)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+              <div className="text-xs font-mono text-secondary">DIVIDENDOS ISENTOS (AÇÕES)</div>
+              <div className="text-base font-extrabold font-mono text-success mt-xs">
+                {formatMoney(activeIrpfSummary.exemptDividends, currency)}
+              </div>
+            </div>
+
+            <div style={{ background: 'var(--panel-bg)', border: '1px solid var(--panel-border)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+              <div className="text-xs font-mono text-secondary">RENDIMENTOS ISENTOS (FIIs)</div>
+              <div className="text-base font-extrabold font-mono text-success mt-xs">
+                {formatMoney(activeIrpfSummary.fiiYields, currency)}
+              </div>
+            </div>
+
+            <div style={{ background: 'var(--panel-bg)', border: '1px solid var(--panel-border)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+              <div className="text-xs font-mono text-secondary">JCP LÍQUIDO (EXCLUSIVA)</div>
+              <div className="text-base font-extrabold font-mono mt-xs" style={{ color: 'var(--color-warning)' }}>
+                {formatMoney(activeIrpfSummary.jcpNet, currency)}
+              </div>
+              <div className="text-xs font-mono text-secondary mt-xs">
+                IRRF 15% na fonte: {formatMoney(activeIrpfSummary.jcpIrWithheld, currency)}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-mono uppercase text-secondary mb-xs">
+              Resultado Realizado & Prejuízo Acumulado Compensável ({activeIrpfYear})
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem' }}>
+              {activeIrpfSummary.classes.map(cls => (
+                <div
+                  key={cls.taxClass}
+                  style={{
+                    background: 'var(--panel-bg)',
+                    border: '1px solid var(--panel-border)',
+                    borderRadius: '10px',
+                    padding: '0.7rem 0.85rem',
+                    fontSize: '0.74rem',
+                    fontFamily: 'var(--font-mono)',
+                  }}
+                >
+                  <div className="font-bold" style={{ color: 'var(--text-primary)' }}>{cls.taxClass}</div>
+                  <div className="text-secondary mt-xs">
+                    Vendas: <strong style={{ color: 'var(--text-primary)' }}>{formatMoney(cls.salesVolume, currency)}</strong>
+                  </div>
+                  <div className="text-secondary">
+                    Resultado líquido:{' '}
+                    <strong style={{ color: cls.netRealized >= -1e-6 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                      {cls.netRealized >= -1e-6 ? '+' : ''}{formatMoney(cls.netRealized, currency)}
+                    </strong>
+                  </div>
+                  <div className="text-secondary">
+                    Prejuízo a compensar:{' '}
+                    <strong style={{ color: cls.accumulatedLossEndOfYear > 1e-6 ? 'var(--color-warning)' : 'var(--text-secondary)' }}>
+                      {formatMoney(cls.accumulatedLossEndOfYear, currency)}
+                    </strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {irpfPreview.bensEDireitos.length > 0 && (
+            <div>
+              <button
+                type="button"
+                data-testid="toggle-bens-e-direitos"
+                aria-expanded={showBensEDireitos}
+                onClick={() => setShowBensEDireitos(v => !v)}
+                className="text-xs font-mono font-bold"
+                style={{
+                  background: 'var(--panel-bg)',
+                  border: '1px solid var(--panel-border)',
+                  borderRadius: '8px',
+                  padding: '0.38rem 0.75rem',
+                  color: 'var(--color-info)',
+                  cursor: 'pointer',
+                }}
+              >
+                {showBensEDireitos
+                  ? 'Ocultar Bens e Direitos'
+                  : `📋 Bens e Direitos — Custo de Aquisição (${irpfPreview.bensEDireitos.length} ativos)`}
+              </button>
+
+              {showBensEDireitos && (
+                <div
+                  data-testid="bens-e-direitos-panel"
+                  style={{ marginTop: '0.65rem', overflowX: 'auto' }}
+                >
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--panel-border)', color: 'var(--text-secondary)', textAlign: 'right' }}>
+                        <th style={{ textAlign: 'left', padding: '0.4rem 0.5rem' }}>Ativo</th>
+                        <th style={{ textAlign: 'left', padding: '0.4rem 0.5rem' }}>Classe</th>
+                        <th style={{ padding: '0.4rem 0.5rem' }}>Custo de Aquisição</th>
+                        <th style={{ padding: '0.4rem 0.5rem' }}>Valor Atual</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {irpfPreview.bensEDireitos.map(item => (
+                        <tr key={item.id} style={{ borderBottom: '1px solid var(--panel-border)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                          <td style={{ textAlign: 'left', padding: '0.42rem 0.5rem', fontWeight: 700 }}>{item.ticker}</td>
+                          <td style={{ textAlign: 'left', padding: '0.42rem 0.5rem', color: 'var(--text-secondary)' }}>{item.category}</td>
+                          <td style={{ padding: '0.42rem 0.5rem' }}>{formatMoney(item.totalCost, currency)}</td>
+                          <td style={{ padding: '0.42rem 0.5rem', color: 'var(--text-secondary)' }}>{formatMoney(item.currentValue, currency)}</td>
+                        </tr>
+                      ))}
+                      <tr style={{ textAlign: 'right', fontWeight: 700 }}>
+                        <td colSpan={2} style={{ textAlign: 'left', padding: '0.5rem' }}>Total Custo Base</td>
+                        <td style={{ padding: '0.5rem', color: 'var(--accent-color)' }}>{formatMoney(irpfPreview.totalCostBasis, currency)}</td>
+                        <td style={{ padding: '0.5rem' }}>—</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </AnalysisCard>
   );

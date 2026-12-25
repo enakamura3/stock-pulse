@@ -89,12 +89,15 @@ describe('FirePlanningSection', () => {
           forwardMonthlyIncome={1800}
           forwardYieldPct={8.6}
           estimatedRealReturnPct={6.2}
+          suggestedMonthlyContribution={2400}
           kpiCurrency="BRL"
         />
       </ThemeProvider>
     );
 
     expect(screen.getByText(/Independência Financeira \(FIRE\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('fire-use-avg-contribution'));
+    expect((screen.getByLabelText('Aporte mensal FIRE') as HTMLInputElement).value).toBe('2400');
     expect(screen.getByTestId('fire-variants-grid')).toBeInTheDocument();
     expect(screen.getByTestId('fire-trajectory-chart')).toBeInTheDocument();
     expect(screen.getByTestId('fire-sensitivity-panel')).toBeInTheDocument();

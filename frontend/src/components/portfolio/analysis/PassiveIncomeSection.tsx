@@ -4,8 +4,9 @@ import { useThemeOptional } from '@/components/ThemeProvider';
 import { Position, CalculatedDividend } from '../types';
 import { formatMoney } from '../helpers';
 import { DIVIDENDS_COLORS } from './constants';
-import { SectionTitle, AnalysisCard, StatPill, AlertBadge, ProgressBar } from './sharedComponents';
+import { SectionTitle, AnalysisCard, StatPill, AlertBadge, ProgressBar, InfoTooltip } from './sharedComponents';
 import { computeAssetDividendPayback } from './phase1Analytics';
+import { computeDividendSeasonalityAndGrowth, DividendGrowthStatus } from './phase4Analytics';
 import TickerLink from '@/components/ui/TickerLink';
 
 interface PassiveIncomeSectionProps {
@@ -16,6 +17,13 @@ interface PassiveIncomeSectionProps {
 }
 
 const MONTHS_FOR_YIELD = 12;
+
+const GROWTH_META: Record<DividendGrowthStatus, { label: string; color: string }> = {
+  growing: { label: '↑ Crescendo', color: 'var(--color-success)' },
+  cutting: { label: '↓ Corte', color: 'var(--color-danger)' },
+  stable: { label: '= Estável', color: 'var(--text-secondary)' },
+  new: { label: '✨ Novo', color: 'var(--color-info)' },
+};
 
 function parseDividendDate(dateStr?: string): Date | null {
   if (!dateStr || dateStr.startsWith('0001')) return null;
@@ -40,10 +48,16 @@ export default function PassiveIncomeSection({
   const [goalInput, setGoalInput] = useState<string>('');
   const [editingGoal, setEditingGoal] = useState<boolean>(false);
   const [showPayback, setShowPayback] = useState<boolean>(false);
+  const [showSeasonality, setShowSeasonality] = useState<boolean>(false);
 
   const paybackItems = useMemo(
     () => computeAssetDividendPayback(positions, dividends),
     [positions, dividends]
+  );
+
+  const seasonality = useMemo(
+    () => computeDividendSeasonalityAndGrowth(dividends),
+    [dividends]
   );
 
   useEffect(() => {
@@ -320,65 +334,230 @@ export default function PassiveIncomeSection({
           </div>
         )}
 
-        {paybackItems.length > 0 && (
-          <div style={{ marginTop: '1rem' }}>
-            <button
-              type="button"
-              data-testid="toggle-dividend-payback"
-              aria-expanded={showPayback}
-              onClick={() => setShowPayback(v => !v)}
-              className="text-xs font-mono font-semibold"
-              style={{
-                background: 'var(--input-bg)',
-                border: '1px solid var(--panel-border)',
-                borderRadius: '8px',
-                padding: '0.4rem 0.8rem',
-                color: 'var(--color-success)',
-                cursor: 'pointer',
-              }}
-            >
-              {showPayback
-                ? 'Ocultar Payback e YoC por ativo'
-                : `🏆 Ver Payback e YoC por ativo (${paybackItems.length})`}
-            </button>
-
-            {showPayback && (
-              <div
-                data-testid="dividend-payback-panel"
+        {(paybackItems.length > 0 || seasonality.hasData) && (
+          <div style={{ marginTop: '1rem', display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {paybackItems.length > 0 && (
+              <button
+                type="button"
+                data-testid="toggle-dividend-payback"
+                aria-expanded={showPayback}
+                onClick={() => setShowPayback(v => !v)}
+                className="text-xs font-mono font-semibold"
                 style={{
-                  marginTop: '0.75rem',
                   background: 'var(--input-bg)',
                   border: '1px solid var(--panel-border)',
-                  borderRadius: '10px',
-                  padding: '0.85rem 1rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.65rem',
+                  borderRadius: '8px',
+                  padding: '0.4rem 0.8rem',
+                  color: 'var(--color-success)',
+                  cursor: 'pointer',
                 }}
               >
-                {paybackItems.map(item => {
-                  const barWidth = Math.min(100, Math.max(0, item.paybackPct));
-                  return (
-                    <div key={item.ticker} className="flex-col gap-xs text-xs font-mono">
-                      <div className="flex-row justify-between items-center flex-wrap gap-sm">
-                        <div className="flex-row items-center gap-sm flex-wrap">
-                          <TickerLink ticker={item.ticker} portfolioId={portfolioId} style={{ fontWeight: 700 }} />
-                          <span className="text-secondary">
-                            YoC (12m): <strong style={{ color: 'var(--color-info)' }}>{item.yocPct.toFixed(2)}%</strong>
-                            {' · '}
-                            DY Atual: <strong style={{ color: 'var(--text-primary)' }}>{item.currentDyPct.toFixed(2)}%</strong>
+                {showPayback
+                  ? 'Ocultar Payback e YoC por ativo'
+                  : `🏆 Ver Payback e YoC por ativo (${paybackItems.length})`}
+              </button>
+            )}
+
+            {seasonality.hasData && (
+              <button
+                type="button"
+                data-testid="toggle-dividend-seasonality"
+                aria-expanded={showSeasonality}
+                onClick={() => setShowSeasonality(v => !v)}
+                className="text-xs font-mono font-semibold"
+                style={{
+                  background: 'var(--input-bg)',
+                  border: '1px solid var(--panel-border)',
+                  borderRadius: '8px',
+                  padding: '0.4rem 0.8rem',
+                  color: 'var(--color-info)',
+                  cursor: 'pointer',
+                }}
+              >
+                {showSeasonality
+                  ? 'Ocultar Sazonalidade & YoY por ativo'
+                  : '📆 Sazonalidade (Jan–Dez) & Crescimento YoY por Ativo'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {paybackItems.length > 0 && showPayback && (
+          <div
+            data-testid="dividend-payback-panel"
+            style={{
+              marginTop: '0.75rem',
+              background: 'var(--input-bg)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '10px',
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.65rem',
+            }}
+          >
+            {paybackItems.map(item => {
+              const barWidth = Math.min(100, Math.max(0, item.paybackPct));
+              return (
+                <div key={item.ticker} className="flex-col gap-xs text-xs font-mono">
+                  <div className="flex-row justify-between items-center flex-wrap gap-sm">
+                    <div className="flex-row items-center gap-sm flex-wrap">
+                      <TickerLink ticker={item.ticker} portfolioId={portfolioId} style={{ fontWeight: 700 }} />
+                      <span className="text-secondary">
+                        YoC (12m): <strong style={{ color: 'var(--color-info)' }}>{item.yocPct.toFixed(2)}%</strong>
+                        {' · '}
+                        DY Atual: <strong style={{ color: 'var(--text-primary)' }}>{item.currentDyPct.toFixed(2)}%</strong>
+                      </span>
+                    </div>
+                    <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>
+                      Recebido: {formatMoney(item.totalReceived, currency)} ({item.paybackPct.toFixed(1)}% do custo)
+                    </span>
+                  </div>
+                  <div style={{ height: '5px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ width: `${barWidth}%`, height: '100%', background: 'var(--color-success)' }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {seasonality.hasData && showSeasonality && (
+          <div
+            data-testid="dividend-seasonality-panel"
+            style={{
+              marginTop: '0.75rem',
+              background: 'var(--input-bg)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: '10px',
+              padding: '0.95rem 1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.9rem',
+            }}
+          >
+            <div>
+              <div className="flex-row justify-between items-center flex-wrap gap-sm mb-sm text-xs font-mono">
+                <span className="flex-row items-center gap-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                  <span>Mapa de Sazonalidade (Média por Mês · {seasonality.yearCount} ano(s))</span>
+                  <InfoTooltip
+                    ariaLabel="Sobre sazonalidade de dividendos"
+                    text="Média histórica recebida em cada mês calendário (Jan–Dez). O índice de estabilidade mede o quão uniforme é o fluxo ao longo do ano (quanto mais próximo de 100%, mais previsível)."
+                  />
+                </span>
+                <span className="text-secondary">
+                  Estabilidade: <strong style={{ color: 'var(--color-info)' }}>{seasonality.stabilityScorePct.toFixed(0)}%</strong>
+                  {seasonality.peakMonth && (
+                    <> · Pico: <strong style={{ color: 'var(--color-success)' }}>{seasonality.peakMonth.label}</strong></>
+                  )}
+                  {seasonality.troughMonth && (
+                    <> · Vale: <strong style={{ color: 'var(--color-warning)' }}>{seasonality.troughMonth.label}</strong></>
+                  )}
+                </span>
+              </div>
+
+              {(() => {
+                const maxMonthAvg = seasonality.months.reduce((m, x) => Math.max(m, x.avgAmount), 1);
+                return (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
+                      gap: '0.35rem',
+                      alignItems: 'end',
+                      height: '96px',
+                    }}
+                  >
+                    {seasonality.months.map(m => {
+                      const heightPct = m.avgAmount > 1e-6 ? Math.max(8, (m.avgAmount / maxMonthAvg) * 100) : 3;
+                      const isPeak = seasonality.peakMonth?.monthIndex === m.monthIndex;
+                      const isTrough = seasonality.troughMonth?.monthIndex === m.monthIndex && m.avgAmount <= 1e-6;
+                      const barColor = isPeak
+                        ? 'var(--color-success)'
+                        : isTrough
+                          ? 'var(--color-warning)'
+                          : 'var(--color-info)';
+                      return (
+                        <div
+                          key={m.label}
+                          title={`${m.label}: ${formatMoney(m.avgAmount, currency)}/ano (${m.sharePct.toFixed(1)}%)`}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            height: '100%',
+                            gap: '0.2rem',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '100%',
+                              maxWidth: '28px',
+                              height: `${heightPct}%`,
+                              background: barColor,
+                              borderRadius: '4px 4px 2px 2px',
+                              opacity: m.avgAmount > 1e-6 ? 0.9 : 0.3,
+                            }}
+                          />
+                          <span className="font-mono text-secondary" style={{ fontSize: '0.62rem' }}>
+                            {m.label}
                           </span>
                         </div>
-                        <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>
-                          Recebido: {formatMoney(item.totalReceived, currency)} ({item.paybackPct.toFixed(1)}% do custo)
-                        </span>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {seasonality.assetGrowth.length > 0 && (
+              <div>
+                <div className="flex-row justify-between items-center flex-wrap gap-sm mb-xs text-xs font-mono">
+                  <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                    Crescimento de Proventos por Ativo (12m vs. 12m anteriores)
+                  </span>
+                  <span className="text-secondary">
+                    <span style={{ color: 'var(--color-success)' }}>{seasonality.growingCount} crescendo</span>
+                    {' · '}
+                    <span style={{ color: 'var(--color-danger)' }}>{seasonality.cuttingCount} cortando</span>
+                    {' · '}
+                    <span>{seasonality.stableCount} estáveis</span>
+                    {' · '}
+                    <span style={{ color: 'var(--color-info)' }}>{seasonality.newCount} novos</span>
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                  {seasonality.assetGrowth.map(item => {
+                    const meta = GROWTH_META[item.status];
+                    return (
+                      <div
+                        key={item.ticker}
+                        className="flex-row justify-between items-center flex-wrap gap-sm text-xs font-mono"
+                        style={{
+                          padding: '0.35rem 0.55rem',
+                          borderRadius: '6px',
+                          background: 'rgba(255,255,255,0.02)',
+                        }}
+                      >
+                        <div className="flex-row items-center gap-sm">
+                          <TickerLink ticker={item.ticker} portfolioId={portfolioId} style={{ fontWeight: 700 }} />
+                          <span style={{ color: meta.color, fontWeight: 700 }}>{meta.label}</span>
+                        </div>
+                        <div className="flex-row items-center gap-md" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          <span className="text-secondary">
+                            Anterior: {formatMoney(item.prev12m, currency)} · Atual: <strong style={{ color: 'var(--text-primary)' }}>{formatMoney(item.last12m, currency)}</strong>
+                          </span>
+                          <strong style={{ color: meta.color, minWidth: '64px', textAlign: 'right' }}>
+                            {item.growthPct !== null
+                              ? `${item.growthPct >= -1e-6 ? '+' : ''}${item.growthPct.toFixed(1)}%`
+                              : 'Novo'}
+                          </strong>
+                        </div>
                       </div>
-                      <div style={{ height: '5px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
-                        <div style={{ width: `${barWidth}%`, height: '100%', background: 'var(--color-success)' }} />
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
