@@ -832,14 +832,15 @@ describe('PortfolioContext', () => {
       await context.handleFileUpload({ target: { files: [] } } as any);
     });
 
-    // File upload with errors
+    // File upload with errors and skipped duplicates
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ success: 5, errors: ['Linha 2 inválida'] }),
+      json: async () => ({ success: 5, skipped: 2, errors: ['Linha 2 inválida'] }),
     });
     await act(async () => {
       await context.handleFileUpload(event);
     });
+    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('2 duplicados ignorados'));
     expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Falhas:'));
 
     // File upload failure and error
@@ -854,6 +855,43 @@ describe('PortfolioContext', () => {
       await context.handleFileUpload(event);
     });
     expect(window.alert).toHaveBeenCalledWith('Erro de conexão.');
+
+    // Import portfolio ZIP: no file, success, !ok, network error
+    await act(async () => {
+      await context.handleImportPortfolio({ target: { files: [] } } as any);
+    });
+    const zipEvent = {
+      target: {
+        files: [new File(['zip'], 'backup.zip', { type: 'application/zip' })],
+        value: 'backup.zip',
+      },
+    } as any;
+    (apiFetch as any).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        rv: { success: 2, skipped: 1, errors: [] },
+        fi: {},
+        treasury: { success: 1, skipped: 0, errors: ['bad'] },
+      }),
+    });
+    await act(async () => {
+      await context.handleImportPortfolio(zipEvent);
+    });
+    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Restauração concluída!'));
+    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Renda Variável: 2 importados, 1 duplicados, 0 erros'));
+    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Tesouro Direto: 1 importados, 0 duplicados, 1 erros'));
+
+    (apiFetch as any).mockResolvedValueOnce({ ok: false });
+    await act(async () => {
+      await context.handleImportPortfolio(zipEvent);
+    });
+    expect(window.alert).toHaveBeenCalledWith('Erro ao restaurar backup.');
+
+    (apiFetch as any).mockRejectedValueOnce(new Error('ZIP err'));
+    await act(async () => {
+      await context.handleImportPortfolio(zipEvent);
+    });
+    expect(window.alert).toHaveBeenCalledWith('Erro de conexão ao restaurar backup.');
 
     // Delete transaction: RF Tesouro and RF CDB and cancelled confirm
     await act(async () => {

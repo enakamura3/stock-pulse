@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"math"
 	"mime/multipart"
 	"strconv"
 	"strings"
@@ -14,7 +15,40 @@ import (
 
 type BulkImportResult struct {
 	Success int      `json:"success"`
+	Skipped int      `json:"skipped"`
 	Errors  []string `json:"errors"`
+}
+
+func readRVCSVRecords(file multipart.File) ([][]string, error) {
+	reader := csv.NewReader(file)
+	reader.Comma = ';'
+	reader.FieldsPerRecord = -1
+	records, err := reader.ReadAll()
+	if err != nil {
+		if _, seekErr := file.Seek(0, 0); seekErr == nil {
+			reader = csv.NewReader(file)
+			reader.Comma = ','
+			reader.FieldsPerRecord = -1
+			records, err = reader.ReadAll()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("erro ao ler arquivo CSV: %w", err)
+		}
+	} else if len(records) > 0 && len(records[0]) == 1 && strings.Contains(records[0][0], ",") {
+		if _, seekErr := file.Seek(0, 0); seekErr == nil {
+			reader = csv.NewReader(file)
+			reader.Comma = ','
+			reader.FieldsPerRecord = -1
+			if r2, err2 := reader.ReadAll(); err2 == nil {
+				records = r2
+			}
+		}
+	}
+
+	if len(records) == 0 {
+		return nil, fmt.Errorf("arquivo CSV vazio")
+	}
+	return records, nil
 }
 
 func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID string, file multipart.File) (*BulkImportResult, error) {
@@ -24,24 +58,20 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 		return nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
 	}
 
-	reader := csv.NewReader(file)
-	reader.Comma = ';'
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
+	records, err := readRVCSVRecords(file)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao ler arquivo CSV: %w", err)
-	}
-
-	if len(records) == 0 {
-		return nil, fmt.Errorf("arquivo CSV vazio")
+		return nil, err
 	}
 
 	// Remove cabeçalho se existir
-	if strings.ToLower(strings.TrimSpace(records[0][0])) == "date" || strings.ToLower(strings.TrimSpace(records[0][0])) == "data" {
+	firstCol := strings.ToLower(strings.TrimSpace(records[0][0]))
+	if firstCol == "date" || firstCol == "data" {
 		records = records[1:]
 	}
 
 	result := &BulkImportResult{}
+	existingTxs, _ := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
+	usedExisting := make([]bool, len(existingTxs))
 
 	for i, row := range records {
 		lineNum := i + 2 // +1 for 0-index, +1 because we skipped header (usually)
@@ -67,13 +97,13 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 		}
 
 		qty, err := strconv.ParseFloat(qtyStr, 64)
-		if err != nil || qty <= 0 {
+		if err != nil || qty <= 1e-6 {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: quantidade '%s' inválida", lineNum, qtyStr))
 			continue
 		}
 
 		price, err := strconv.ParseFloat(priceStr, 64)
-		if err != nil || price < 0 || (price <= 0 && (txType == "BUY" || txType == "SELL" || txType == "CONVERSION_IN")) {
+		if err != nil || price < -1e-6 || (price <= 1e-6 && (txType == "BUY" || txType == "SELL" || txType == "CONVERSION_IN")) {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: preço '%s' inválido", lineNum, priceStr))
 			continue
 		}
@@ -101,10 +131,33 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 		if len(row) >= 7 {
 			feeStr := strings.TrimSpace(row[6])
 			if feeStr != "" {
-				if parsedFee, err := strconv.ParseFloat(feeStr, 64); err == nil && parsedFee >= 0 {
+				if parsedFee, err := strconv.ParseFloat(feeStr, 64); err == nil && parsedFee >= -1e-6 {
 					fee = parsedFee
 				}
 			}
+		}
+
+		// Deduplicação multiconjunto contra transações já existentes no banco
+		txDateKey := execTime.Format("2006-01-02")
+		isDuplicate := false
+		for j, e := range existingTxs {
+			if usedExisting[j] {
+				continue
+			}
+			if market.CleanTicker(e.Ticker) == ticker &&
+				e.Type == txType &&
+				e.ExecutedAt.Format("2006-01-02") == txDateKey &&
+				math.Abs(e.Quantity-qty) < 1e-6 &&
+				math.Abs(e.UnitPrice-price) < 1e-6 &&
+				math.Abs(e.Fee-fee) < 1e-6 {
+				usedExisting[j] = true
+				isDuplicate = true
+				break
+			}
+		}
+		if isDuplicate {
+			result.Skipped++
+			continue
 		}
 
 		tx := &Transaction{

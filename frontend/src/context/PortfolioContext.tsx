@@ -149,6 +149,7 @@ interface PortfolioContextType {
   handleUpdateFITransaction: (e: React.FormEvent) => Promise<void>;
   handleFileUpload: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleExportPortfolio: () => Promise<void>;
+  handleImportPortfolio: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleLinkTelegram: () => Promise<void>;
 }
 
@@ -759,8 +760,9 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       const res = await apiFetch(`/portfolios/${activePortfolioId}/transactions/bulk`, { method: "POST", body: formData });
       if (res.ok) {
         const data = await res.json();
-        if (data.errors?.length > 0) alert(`Importados com sucesso: ${data.success}\nFalhas:\n- ${data.errors.join("\n- ")}`);
-        else alert(`Importação concluída com sucesso! ${data.success} registros importados.`);
+        const skippedMsg = data.skipped > 0 ? `, ${data.skipped} duplicados ignorados` : '';
+        if (data.errors?.length > 0) alert(`Importados com sucesso: ${data.success}${skippedMsg}\nFalhas:\n- ${data.errors.join("\n- ")}`);
+        else alert(`Importação concluída com sucesso! ${data.success} registros importados${skippedMsg}.`);
         await loadPortfolioDetails(activePortfolioId); await loadPerformance(activePortfolioId, period);
       } else alert("Erro ao enviar arquivo.");
     } catch (err) { alert("Erro de conexão."); }
@@ -818,6 +820,42 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       console.error(e);
       alert("Erro de conexão ao exportar backup.");
     }
+  };
+
+  const handleImportPortfolio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const res = await apiFetch(`/portfolios/${activePortfolioId}/import`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const sections = [
+          { label: 'Renda Variável', item: data.rv },
+          { label: 'Renda Fixa', item: data.fi },
+          { label: 'Tesouro Direto', item: data.treasury },
+        ].filter(s => s.item);
+        const lines = sections.map(s => {
+          const ok = s.item.success ?? 0;
+          const skip = s.item.skipped ?? 0;
+          const errs = s.item.errors?.length ?? 0;
+          return `${s.label}: ${ok} importados, ${skip} duplicados, ${errs} erros`;
+        });
+        alert(`Restauração concluída!\n${lines.join('\n')}`);
+        await loadPortfolioDetails(activePortfolioId);
+        await loadPerformance(activePortfolioId, period);
+      } else {
+        alert('Erro ao restaurar backup.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Erro de conexão ao restaurar backup.');
+    }
+    e.target.value = '';
   };
 
   return (
@@ -912,6 +950,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         handleUpdateFITransaction,
         handleFileUpload,
         handleExportPortfolio,
+        handleImportPortfolio,
         handleLinkTelegram,
       }}
     >

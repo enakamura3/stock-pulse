@@ -8,6 +8,7 @@ describe('PortfolioTabs Component', () => {
   const setShowPortfolioModal = vi.fn();
   const handleDeletePortfolio = vi.fn();
   const handleExportPortfolio = vi.fn();
+  const handleImportPortfolio = vi.fn();
   const handleSetDefaultPortfolio = vi.fn();
 
   const mockPortfolios: Portfolio[] = [
@@ -46,6 +47,7 @@ describe('PortfolioTabs Component', () => {
         setShowPortfolioModal={setShowPortfolioModal}
         handleDeletePortfolio={handleDeletePortfolio}
         handleExportPortfolio={handleExportPortfolio}
+        handleImportPortfolio={handleImportPortfolio}
         handleSetDefaultPortfolio={handleSetDefaultPortfolio}
       />
     );
@@ -65,8 +67,15 @@ describe('PortfolioTabs Component', () => {
     expect(screen.getByText('⭐ Carteira Padrão')).toBeInTheDocument();
 
     // Export backup
-    fireEvent.click(screen.getByTitle('Exportar Carteira (CSV)'));
+    fireEvent.click(screen.getByTitle('Exportar Backup Completo (ZIP)'));
     expect(handleExportPortfolio).toHaveBeenCalled();
+
+    // Restore backup
+    const restoreLabel = screen.getByTitle('Restaurar Backup (.zip)');
+    const zipInput = restoreLabel.querySelector('input[type="file"]') as HTMLInputElement;
+    const zipFile = new File(['zip'], 'backup.zip', { type: 'application/zip' });
+    fireEvent.change(zipInput, { target: { files: [zipFile] } });
+    expect(handleImportPortfolio).toHaveBeenCalled();
 
     // Delete portfolio (multiple portfolios exist)
     fireEvent.click(screen.getByTitle('Excluir carteira atual'));
@@ -122,6 +131,6 @@ describe('PortfolioTabs Component', () => {
     );
 
     expect(screen.queryByText('⭐ Carteira Padrão')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Exportar Carteira (CSV)')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Exportar Backup Completo (ZIP)')).not.toBeInTheDocument();
   });
 });

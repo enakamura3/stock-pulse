@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -49,32 +50,50 @@ func TestService_BulkAddTransactions(t *testing.T) {
 
 		csvContent := `data;instituicao;tipo;valor;indexador;taxa;vencimento
 2026-01-15;Itaú CDB;APLICACAO;1000.00;CDI;100.0;2028-12-31
+2026-01-15;Itaú CDB;APLICACAO;1000.00;CDI;100.0;2028-12-31
 invalid-short-row
 ;;;;;;
+2026-01-15;Itaú CDB;INVALID_TYPE;1000.00;CDI;100.0;2028-12-31
 2026-01-15;Itaú CDB;APLICACAO;-500;CDI;100.0;2028-12-31
 bad_date;Itaú CDB;APLICACAO;1000.00;CDI;100.0;2028-12-31
 16/01/2026;Itaú CDB;APLICACAO;1000.00;CDI;100.0;--
-2026-01-17;Novo CDB;APLICACAO;1000.00;PRE;12.0;2028-01-01
+2026-01-17;Novo CDB;APLICACAO;1000.00;PREFIXADO;12.0;01/01/2028
 2026-01-18;Fail Asset;APLICACAO;1000.00;PRE;10.0;2028-01-01
 2026-01-19;Fail Tx;APLICACAO;1000.00;PRE;10.0;2028-01-01
 2026-01-20;IPCA CDB;APLICACAO;1000.00;IPCA;5.5;2030-01-01
+2026-01-21;Banco X;LCA;POS;SUBSCRIPTION;2500.00;CDI;95.00;2029-06-01
+2026-01-22;Banco Y;;POS;REDEMPTION;500.00;CDI;100.00;2029-06-01
 `
 		existingAssets := []Asset{
 			{ID: "a1", Institution: "Itaú CDB", Indexer: "CDI", Rate: 100.0, DebtType: "POS"},
 		}
+		existingTxs := []Transaction{
+			{ID: "dup1", AssetID: "a1", Type: "SUBSCRIPTION", Amount: 1000.00, Date: time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)},
+		}
 		mockRepo.On("GetAssetsByPortfolio", ctx, "p1").Return(existingAssets, nil).Once()
+		mockRepo.On("GetTransactionsByPortfolio", ctx, "p1").Return(existingTxs, nil).Once()
 		mockRepo.On("GetLatestIndexRate", mock.Anything, mock.Anything).Return(&IndexRate{}, nil).Maybe()
 		mockRepo.On("SaveIndexRates", mock.Anything, mock.Anything).Return(nil).Maybe()
 
 		// Novo CDB -> creates asset and tx
 		mockRepo.On("CreateAsset", ctx, mock.MatchedBy(func(a *Asset) bool {
-			return a.Institution == "Novo CDB"
-		})).Return(&Asset{ID: "a2", Institution: "Novo CDB", DebtType: "PRE"}, nil).Once()
+			return a.Institution == "Novo CDB" && a.Type == "CDB" && a.DebtType == "PRE"
+		})).Return(&Asset{ID: "a2", Institution: "Novo CDB", Type: "CDB", DebtType: "PRE"}, nil).Once()
 
 		// IPCA CDB -> creates asset with HIBRIDO and tx
 		mockRepo.On("CreateAsset", ctx, mock.MatchedBy(func(a *Asset) bool {
-			return a.Institution == "IPCA CDB"
-		})).Return(&Asset{ID: "a4", Institution: "IPCA CDB", DebtType: "HIBRIDO"}, nil).Once()
+			return a.Institution == "IPCA CDB" && a.DebtType == "HIBRIDO"
+		})).Return(&Asset{ID: "a4", Institution: "IPCA CDB", Type: "CDB", DebtType: "HIBRIDO"}, nil).Once()
+
+		// Banco X (9-column lossless) -> preserves LCA asset type
+		mockRepo.On("CreateAsset", ctx, mock.MatchedBy(func(a *Asset) bool {
+			return a.Institution == "Banco X" && a.Type == "LCA" && a.DebtType == "POS"
+		})).Return(&Asset{ID: "a5", Institution: "Banco X", Type: "LCA", DebtType: "POS", Indexer: "CDI", Rate: 95.0}, nil).Once()
+
+		// Banco Y (9-column with empty assetType) -> defaults to CDB
+		mockRepo.On("CreateAsset", ctx, mock.MatchedBy(func(a *Asset) bool {
+			return a.Institution == "Banco Y" && a.Type == "CDB" && a.DebtType == "POS"
+		})).Return(&Asset{ID: "a6", Institution: "Banco Y", Type: "CDB", DebtType: "POS", Indexer: "CDI", Rate: 100.0}, nil).Once()
 
 		// Fail Asset -> fails to create asset
 		mockRepo.On("CreateAsset", ctx, mock.MatchedBy(func(a *Asset) bool {
@@ -88,7 +107,7 @@ bad_date;Itaú CDB;APLICACAO;1000.00;CDI;100.0;2028-12-31
 
 		// Transaction mocks
 		mockRepo.On("CreateTransaction", ctx, mock.MatchedBy(func(tx *Transaction) bool {
-			return tx.AssetID == "a1" || tx.AssetID == "a2" || tx.AssetID == "a4"
+			return tx.AssetID == "a1" || tx.AssetID == "a2" || tx.AssetID == "a4" || tx.AssetID == "a5" || tx.AssetID == "a6"
 		})).Return(&Transaction{ID: "t1"}, nil)
 
 		mockRepo.On("CreateTransaction", ctx, mock.MatchedBy(func(tx *Transaction) bool {
@@ -99,8 +118,9 @@ bad_date;Itaú CDB;APLICACAO;1000.00;CDI;100.0;2028-12-31
 		res, err := svc.BulkAddTransactions(ctx, "p1", file)
 		assert.NoError(t, err)
 		assert.NotNil(t, res)
-		assert.Equal(t, 4, res.Success)
-		assert.Len(t, res.Errors, 6)
+		assert.Equal(t, 6, res.Success)
+		assert.Equal(t, 1, res.Skipped)
+		assert.Len(t, res.Errors, 7)
 	})
 }
 
@@ -122,6 +142,7 @@ func TestService_BulkAddTreasuryTransactions(t *testing.T) {
 	// 3. CSV with comma fallback, header, and mixed rows
 	csvContent := `Date;Ticker;Type;Quantity;UnitPrice;ContractedRate;TreasuryType;MaturityDate;HasCoupons
 2026-01-15;Tesouro Selic 2029;SUBSCRIPTION;1.5;14000.00;0.05;SELIC;2029-01-01;false
+2026-01-15;Tesouro Selic 2029;SUBSCRIPTION;1.5;14000.00;0.05;SELIC;2029-01-01;false
 16/01/2026;Tesouro IPCA+ 2035;APLICAÇÃO;2,0;3500,50;5,8%;IPCA+;15/05/2035;sim
 invalid_short_row
 ;missing_fields;;;
@@ -136,6 +157,10 @@ bad_date;Tesouro Prefixado 2027;COMPRA;1.0;1000.00
 2026-01-25;Tesouro Selic 2029;RESGATE;0.5;14100.00;0.05;SELIC;2029-01-01;false
 2026-01-26;Failing Asset;BUY;1.0;1000.00
 `
+
+	mockRepo.On("GetTreasuryTransactionsList", ctx, "p1").Return([]TreasuryTxRequest{
+		{TransactionDate: "2026-01-15", Ticker: "Tesouro Selic 2029", Type: "SUBSCRIPTION", Quantity: 1.5, UnitPrice: 14000.00},
+	}, nil).Maybe()
 
 	mockRepo.On("GetTreasuryAssetByTicker", mock.Anything, mock.Anything, mock.MatchedBy(func(t string) bool {
 		return t != "Failing Asset"
@@ -157,10 +182,11 @@ bad_date;Tesouro Prefixado 2027;COMPRA;1.0;1000.00
 	assert.NoError(t, err)
 	assert.NotNil(t, res)
 	assert.Equal(t, 7, res.Success)
+	assert.Equal(t, 1, res.Skipped)
 	assert.Len(t, res.Errors, 7)
 
 	// 4. Comma delimited CSV
-	csvComma := "Date,Ticker,Type,Quantity,UnitPrice\n2026-01-15,Tesouro Selic 2029,BUY,1.0,14000.00"
+	csvComma := "Date,Ticker,Type,Quantity,UnitPrice\n2026-01-16,Tesouro Selic 2029,BUY,1.0,14000.00"
 	fileComma := &dummyFile{Reader: bytes.NewReader([]byte(csvComma))}
 	resComma, err := svc.BulkAddTreasuryTransactions(ctx, "p1", fileComma)
 	assert.NoError(t, err)

@@ -91,6 +91,7 @@ describe('PortfolioPage Contextual Filters', () => {
     handleDeleteTransaction: vi.fn(),
     handleFileUpload: vi.fn(),
     handleExportPortfolio: vi.fn(),
+    handleImportPortfolio: vi.fn(),
     loadTreasuryPositions: vi.fn(),
     lastFetchedAt: new Date(),
     loadPortfolioDetails: vi.fn(),
@@ -582,7 +583,7 @@ describe('PortfolioPage Contextual Filters', () => {
     rerender(<PortfolioPage />);
     expect(screen.getByText(/Nenhuma posição ativa de Tesouro Direto/i)).toBeInTheDocument();
 
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const fileInput = document.querySelector('input[type="file"][accept=".csv"]') as HTMLInputElement;
     if (fileInput) {
       const file = new File(['csv content'], 'treasury.csv', { type: 'text/csv' });
       fireEvent.change(fileInput, { target: { files: [file] } });
