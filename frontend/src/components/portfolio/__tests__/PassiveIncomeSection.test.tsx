@@ -303,5 +303,44 @@ describe('PassiveIncomeSection', () => {
     expect(paybackPanel).toHaveTextContent(/YoC \(12m\):/);
     fireEvent.click(paybackBtn);
     expect(screen.queryByTestId('dividend-payback-panel')).not.toBeInTheDocument();
+
+    // Toggle calendar seasonality and per-asset YoY growth panel
+    const seasonalityBtn = screen.getByTestId('toggle-dividend-seasonality');
+    fireEvent.click(seasonalityBtn);
+    const seasonalityPanel = screen.getByTestId('dividend-seasonality-panel');
+    expect(seasonalityPanel).toHaveTextContent(/Mapa de Sazonalidade/);
+    expect(seasonalityPanel).toHaveTextContent(/Estabilidade:/);
+    expect(seasonalityPanel).toHaveTextContent('PETR4');
+    expect(seasonalityPanel).toHaveTextContent('↓ Corte');
+    fireEvent.click(seasonalityBtn);
+    expect(screen.queryByTestId('dividend-seasonality-panel')).not.toBeInTheDocument();
+  });
+
+  it('renders seasonality panel with new growth badge and no payback button when positions empty', () => {
+    render(
+      <PassiveIncomeSection
+        positions={[]}
+        dividends={[
+          {
+            asset_id: '1',
+            ticker: 'VALE3',
+            cum_date: pastDate,
+            payment_date: pastDate,
+            gross_amount: 100,
+            net_amount: 100,
+            currency: 'BRL',
+            type: 'Dividendo',
+            quantity: 10,
+            per_share_amount: 10,
+            asset_type: 'STOCK_BR',
+            asset_name: 'Vale',
+          },
+        ]}
+        kpiCurrency="BRL"
+      />
+    );
+    expect(screen.queryByTestId('toggle-dividend-payback')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('toggle-dividend-seasonality'));
+    expect(screen.getByTestId('dividend-seasonality-panel')).toHaveTextContent('Novo');
   });
 });

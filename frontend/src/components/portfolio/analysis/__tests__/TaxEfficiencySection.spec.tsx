@@ -236,5 +236,29 @@ describe('TaxEfficiencySection', () => {
 
     expect(screen.getAllByText('10.0%')[0]).toBeInTheDocument();
     expect(screen.getByText(/Limite mensal de R\$ 20\.000 ultrapassado/i)).toBeInTheDocument();
+
+    // Annual IRPF preview: switch years, loss carry-forward, and Bens e Direitos
+    rerender(
+      <TaxEfficiencySection
+        positions={[{ asset_id: '1', ticker: 'PETR4', type: 'STOCK_BR', total_cost: 5000, current_value: 6000 }] as any}
+        dividends={[
+          { asset_id: '1', ticker: 'PETR4', type: 'Dividendo', payment_date: '2025-03-10', net_amount: 100, is_accrued: false },
+          { asset_id: '1', ticker: 'PETR4', type: 'Dividendo', payment_date: '2026-03-10', net_amount: 200, is_accrued: false },
+        ] as any}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        transactions={[
+          { id: 'b1', portfolio_id: 'p1', module: 'RV', date: '2025-01-10', asset_name: 'PETR4', asset_type: 'STOCK_BR', type: 'BUY', quantity: 100, unit_price: 50, total_value: 5000, currency: 'BRL' },
+          { id: 's1', portfolio_id: 'p1', module: 'RV', date: '2025-02-10', asset_name: 'PETR4', asset_type: 'STOCK_BR', type: 'SELL', quantity: 50, unit_price: 30, total_value: 1500, currency: 'BRL' },
+        ] as any}
+        kpiCurrency="BRL"
+      />
+    );
+    expect(screen.getByTestId('irpf-annual-preview')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('irpf-year-2025'));
+    fireEvent.click(screen.getByTestId('toggle-bens-e-direitos'));
+    expect(screen.getByTestId('bens-e-direitos-panel')).toHaveTextContent('PETR4');
+    fireEvent.click(screen.getByTestId('toggle-bens-e-direitos'));
+    expect(screen.queryByTestId('bens-e-direitos-panel')).not.toBeInTheDocument();
   });
 });

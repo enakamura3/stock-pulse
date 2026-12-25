@@ -265,6 +265,13 @@ export interface MacroStressScenariosResult {
     fxExposurePct: number;
     deltaPlus10Pct: number;
     deltaMinus10Pct: number;
+    deltaPlus20Pct: number;
+    deltaMinus20Pct: number;
+    fxMonthlyIncomeBase: number;
+    incomeDeltaPlus10Monthly: number;
+    incomeDeltaMinus10Monthly: number;
+    incomeDeltaPlus20Monthly: number;
+    incomeDeltaMinus20Monthly: number;
   };
   equityCrashShock: {
     rvValue: number;
@@ -303,6 +310,7 @@ export function computeMacroStressScenarios(input: {
   let rvValue = 0;
   let realRvValue = 0;
   let fxExposedValue = 0;
+  let fxMonthlyIncomeBase = 0;
 
   for (const p of positions) {
     const val = p.current_value || 0;
@@ -313,6 +321,10 @@ export function computeMacroStressScenarios(input: {
     }
     if (p.currency === 'USD' || FX_SENSITIVE_TYPES.has(p.type)) {
       fxExposedValue += val;
+      const dyPct = p.dividend_yield || 0;
+      if (dyPct > EPS) {
+        fxMonthlyIncomeBase += (val * (dyPct / 100)) / 12;
+      }
     }
   }
 
@@ -388,6 +400,13 @@ export function computeMacroStressScenarios(input: {
       fxExposurePct: pctOf(fxExposedValue),
       deltaPlus10Pct: fxExposedValue * 0.1,
       deltaMinus10Pct: -fxExposedValue * 0.1,
+      deltaPlus20Pct: fxExposedValue * 0.2,
+      deltaMinus20Pct: -fxExposedValue * 0.2,
+      fxMonthlyIncomeBase,
+      incomeDeltaPlus10Monthly: fxMonthlyIncomeBase * 0.1,
+      incomeDeltaMinus10Monthly: -fxMonthlyIncomeBase * 0.1,
+      incomeDeltaPlus20Monthly: fxMonthlyIncomeBase * 0.2,
+      incomeDeltaMinus20Monthly: -fxMonthlyIncomeBase * 0.2,
     },
     equityCrashShock: {
       rvValue,

@@ -30,6 +30,7 @@ export interface FirePlanningSectionProps {
   forwardMonthlyIncome: number;
   forwardYieldPct: number;
   estimatedRealReturnPct: number;
+  suggestedMonthlyContribution?: number;
   kpiCurrency: string;
 }
 
@@ -146,6 +147,7 @@ export default function FirePlanningSection({
   forwardMonthlyIncome,
   forwardYieldPct,
   estimatedRealReturnPct,
+  suggestedMonthlyContribution,
   kpiCurrency,
 }: FirePlanningSectionProps) {
   const [prefs, setPrefs] = useState<StoredFirePrefs>(DEFAULT_PREFS);
@@ -302,12 +304,35 @@ export default function FirePlanningSection({
         </div>
 
         <div className="flex-col gap-xs">
-          <label htmlFor="fire-contribution" className="text-xs font-mono text-secondary flex-row items-center gap-xs">
-            <span>Aporte real / mês</span>
-            <InfoTooltip
-              ariaLabel="Sobre aporte real mensal"
-              text="Dinheiro novo investido do bolso por mês, sem somar dividendos ou juros da carteira (que já entram no retorno real)."
-            />
+          <label htmlFor="fire-contribution" className="text-xs font-mono text-secondary flex-row items-center justify-between gap-xs">
+            <span className="flex-row items-center gap-xs">
+              <span>Aporte real / mês</span>
+              <InfoTooltip
+                ariaLabel="Sobre aporte real mensal"
+                text="Dinheiro novo investido do bolso por mês, sem somar dividendos ou juros da carteira (que já entram no retorno real)."
+              />
+            </span>
+            {suggestedMonthlyContribution !== undefined &&
+              suggestedMonthlyContribution > 1e-6 &&
+              Math.abs(prefs.monthlyContribution - suggestedMonthlyContribution) > 1e-6 && (
+                <button
+                  type="button"
+                  data-testid="fire-use-avg-contribution"
+                  onClick={() => updatePref('monthlyContribution', Math.round(suggestedMonthlyContribution))}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
+                    fontSize: '0.66rem',
+                    color: 'var(--accent-color)',
+                    cursor: 'pointer',
+                    fontFamily: 'var(--font-mono)',
+                    fontWeight: 700,
+                  }}
+                >
+                  Usar média 12m
+                </button>
+              )}
           </label>
           <input
             id="fire-contribution"

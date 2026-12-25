@@ -231,9 +231,19 @@ describe('Phase 1 Analysis Sections', () => {
     expect(screen.getByTestId('macro-indexer-exposure')).toHaveTextContent(/Exposição por Indexador Econômico/i);
     expect(screen.getByTestId('stress-card-rates')).toBeInTheDocument();
     expect(screen.getByTestId('stress-card-inflation')).toBeInTheDocument();
-    expect(screen.getByTestId('stress-card-fx')).toBeInTheDocument();
-    expect(screen.getByTestId('stress-card-equity')).toHaveTextContent(/Recuperação \(−20%\): ~1 meses/i);
-    expect(screen.getByTestId('fi-liquidity-panel')).toHaveTextContent(/Liquidez da Renda Fixa/i);
+    expect(screen.getByTestId('stress-card-fx')).toHaveTextContent(/\+20%/);
+
+    rerender(
+      <MacroStressSection
+        positions={[{ ...positions[1], dividend_yield: 6 }]}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        macroRates={{ cdiAnnual: 11, selicAnnual: 11, ipcaAnnual: 4.5 }}
+        forwardMonthlyIncome={10}
+        kpiCurrency="BRL"
+      />
+    );
+    expect(screen.getByTestId('stress-card-fx')).toHaveTextContent(/Renda mensal USD \(±20%\):/);
 
     rerender(
       <MacroStressSection

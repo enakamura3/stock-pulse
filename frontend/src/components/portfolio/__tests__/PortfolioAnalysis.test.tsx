@@ -260,19 +260,40 @@ describe('PortfolioAnalysis', () => {
       });
     });
 
+    const now = new Date();
+    const recentBuyDate = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 5)).toISOString().split('T')[0];
+
     const { rerender } = render(
       <PortfolioAnalysis
         portfolioId="p1"
         positions={mockPositions as any}
         dividends={mockDividends as any}
         fiPositions={mockFiPositions as any}
+        transactions={[
+          {
+            id: 'tx-recent',
+            portfolio_id: 'p1',
+            module: 'RV',
+            date: recentBuyDate,
+            asset_name: 'PETR4',
+            asset_type: 'STOCK_BR',
+            type: 'BUY',
+            quantity: 100,
+            unit_price: 30,
+            exchange_rate: 1,
+            total_value: 3000,
+            currency: 'BRL',
+          },
+        ] as any}
         performanceData={mockPerformance as any}
         kpiCurrency="BRL"
       />
     );
 
     expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
+    expect(screen.getByTestId('health-score-badge')).toBeInTheDocument();
     expect(screen.getByText(/Construção Patrimonial & TIR Pessoal/i)).toBeInTheDocument();
+    expect(screen.getByText(/Disciplina & Cadência de Aportes/i)).toBeInTheDocument();
     expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
     expect(screen.getByText(/Teste de Estresse, Indexadores Macro & Liquidez RF/i)).toBeInTheDocument();
     expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
@@ -297,7 +318,15 @@ describe('PortfolioAnalysis', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Patrimônio & Projeções/i }));
     expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
+    expect(screen.getByTestId('health-score-badge')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('cadence-use-in-fire'));
+    expect(screen.getByText(/Independência Financeira \(FIRE\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Patrimônio & Projeções/i }));
+    fireEvent.click(screen.getByTestId('health-pillar-diversification'));
+    expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Patrimônio & Projeções/i }));
     expect(screen.getByText(/Construção Patrimonial & TIR Pessoal/i)).toBeInTheDocument();
+    expect(screen.getByText(/Disciplina & Cadência de Aportes/i)).toBeInTheDocument();
     expect(screen.getByText(/Estimativas da Carteira/i)).toBeInTheDocument();
     expect(screen.getByText(/Independência Financeira \(FIRE\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Comparação com Benchmarks/i)).toBeInTheDocument();
@@ -311,6 +340,8 @@ describe('PortfolioAnalysis', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Visão Completa/i }));
     expect(screen.getByText(/Visão Consolidada da Carteira/i)).toBeInTheDocument();
+    // Navigate within 'all' view (direct scrollIntoView branch)
+    fireEvent.click(screen.getByTestId('health-pillar-diversification'));
 
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/performance?period=ALL', { cache: 'no-store' });

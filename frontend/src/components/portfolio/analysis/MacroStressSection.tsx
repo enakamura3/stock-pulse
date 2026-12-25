@@ -156,18 +156,26 @@ export default function MacroStressSection({
           style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '12px', padding: '1rem' }}
         >
           <div className="flex-row items-center gap-xs text-xs font-mono text-secondary mb-xs">
-            <span>💵 CÂMBIO (DÓLAR ±10%)</span>
+            <span>💵 CÂMBIO (DÓLAR ±10% / ±20%)</span>
             <InfoTooltip
               ariaLabel="Ajuda Choque Cambial"
-              text="Impacto direto na moeda base da carteira considerando ativos em USD, BDRs, ações/ETFs internacionais e cripto."
+              text="Impacto direto na moeda base da carteira (±10% e ±20%) considerando ativos em USD, BDRs, ações/ETFs internacionais e cripto, além do efeito estimado na renda passiva mensal em BRL."
             />
           </div>
           <div className="text-sm font-mono font-bold text-success">
-            USD +10%: +{formatMoney(stress.fxShock.deltaPlus10Pct, currency)}
+            USD +10%: +{formatMoney(stress.fxShock.deltaPlus10Pct, currency)} · +20%: +{formatMoney(stress.fxShock.deltaPlus20Pct, currency)}
           </div>
           <div className="text-sm font-mono font-bold text-danger mt-xs">
-            USD −10%: {formatMoney(stress.fxShock.deltaMinus10Pct, currency)}
+            USD −10%: {formatMoney(stress.fxShock.deltaMinus10Pct, currency)} · −20%: {formatMoney(stress.fxShock.deltaMinus20Pct, currency)}
           </div>
+          {stress.fxShock.fxMonthlyIncomeBase > 1e-6 && (
+            <div className="text-xs font-mono text-secondary mt-xs">
+              Renda mensal USD (±20%):{' '}
+              <span className="text-success">+{formatMoney(stress.fxShock.incomeDeltaPlus20Monthly, currency)}</span>
+              {' / '}
+              <span className="text-danger">{formatMoney(stress.fxShock.incomeDeltaMinus20Monthly, currency)}</span>
+            </div>
+          )}
           <div className="text-xs text-secondary font-mono mt-sm">
             Exposição cambial: {formatMoney(stress.fxShock.fxExposedValue, currency)} ({stress.fxShock.fxExposurePct.toFixed(1)}%)
           </div>
