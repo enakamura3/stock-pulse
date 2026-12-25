@@ -411,7 +411,7 @@ export function computePortfolioHealthScore(input: {
     byInstitution.set(inst, (byInstitution.get(inst) ?? 0) + (p.net_value || 0));
   }
   let maxInstitutionValue = 0;
-  for (const val of byInstitution.values()) {
+  for (const val of Array.from(byInstitution.values())) {
     if (val > maxInstitutionValue) maxInstitutionValue = val;
   }
 
@@ -704,7 +704,7 @@ export function computeDividendSeasonalityAndGrowth(
   }
 
   const assetGrowth: AssetDividendGrowthItem[] = [];
-  for (const [ticker, win] of tickerWindows.entries()) {
+  for (const [ticker, win] of Array.from(tickerWindows.entries())) {
     const deltaAmount = win.last12m - win.prev12m;
     const growthPct = win.prev12m > EPS ? (deltaAmount / win.prev12m) * 100 : null;
     const status: DividendGrowthStatus =
