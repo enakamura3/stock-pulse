@@ -91,6 +91,7 @@ describe('PortfolioPage Contextual Filters', () => {
     handleDeleteTransaction: vi.fn(),
     handleFileUpload: vi.fn(),
     handleExportPortfolio: vi.fn(),
+    handleImportPortfolio: vi.fn(),
     loadTreasuryPositions: vi.fn(),
     lastFetchedAt: new Date(),
     loadPortfolioDetails: vi.fn(),

@@ -1351,6 +1351,8 @@ func TestService_BulkAddTransactions(t *testing.T) {
 			"2024-01-10;PETR4.SA;BUY;-5;30.0\n" +
 			"2024-01-10;PETR4.SA;BUY;10;-10.0\n" +
 			"invalid_date;PETR4.SA;BUY;10;30.0\n" +
+			"2024-01-05;PETR4.SA;BUY;20;30.0;1.0;0.0\n" +
+			"2024-01-05;PETR4.SA;BUY;20;30.0;1.0;0.0\n" +
 			"2024-01-10;PETR4.SA;BUY;10;30.0;1.0;2.5\n" +
 			"10/01/2024;PETR4.SA;BUY;10;30.0;1.0;2.5\n" +
 			"2024-01-10;PETR4.SA;CONVERSION_OUT;5;0;1.0;0\n" +
@@ -1363,8 +1365,14 @@ func TestService_BulkAddTransactions(t *testing.T) {
 		}, nil)
 		res, err := s.BulkAddTransactions(context.Background(), "u1", "p1", file)
 		assert.NoError(t, err)
-		assert.Equal(t, 4, res.Success)
+		assert.Equal(t, 5, res.Success)
+		assert.Equal(t, 1, res.Skipped)
 		assert.Len(t, res.Errors, 7)
+
+		commaCSV := "Date,Ticker,Type,Quantity,UnitPrice\n2024-02-01,PETR4,BUY,5,32.0\n"
+		commaRes, err := s.BulkAddTransactions(context.Background(), "u1", "p1", &mockMultipartFile{bytes.NewReader([]byte(commaCSV))})
+		assert.NoError(t, err)
+		assert.Equal(t, 1, commaRes.Success)
 	})
 }
 

@@ -101,6 +101,7 @@ function PortfolioContent() {
     handleDeleteTransaction,
     handleFileUpload,
     handleExportPortfolio,
+    handleImportPortfolio,
     loadTreasuryPositions,
     lastFetchedAt,
     loadPortfolioDetails,
@@ -326,6 +327,7 @@ function PortfolioContent() {
           activePortfolioId={activePortfolioId} setActivePortfolioId={setActivePortfolioId} 
           setShowPortfolioModal={setShowPortfolioModal} handleDeletePortfolio={handleDeletePortfolio} 
           handleExportPortfolio={handleExportPortfolio}
+          handleImportPortfolio={handleImportPortfolio}
           handleSetDefaultPortfolio={handleSetDefaultPortfolio}
         />
 

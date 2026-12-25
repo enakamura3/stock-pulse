@@ -8,11 +8,12 @@ interface PortfolioTabsProps {
   setShowPortfolioModal: (show: boolean) => void;
   handleDeletePortfolio: () => void;
   handleExportPortfolio: () => void;
+  handleImportPortfolio?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   handleSetDefaultPortfolio: () => void;
 }
 
 export default function PortfolioTabs({ 
-  portfolios, activePortfolioId, setActivePortfolioId, setShowPortfolioModal, handleDeletePortfolio, handleExportPortfolio, handleSetDefaultPortfolio
+  portfolios, activePortfolioId, setActivePortfolioId, setShowPortfolioModal, handleDeletePortfolio, handleExportPortfolio, handleImportPortfolio, handleSetDefaultPortfolio
 }: PortfolioTabsProps) {
   const activeP = portfolios.find(p => p.id === activePortfolioId);
 
@@ -98,10 +99,33 @@ export default function PortfolioTabs({
               gap: '4px',
               fontSize: '0.74rem',
             }}
-            title="Exportar Carteira (CSV)"
+            title="Exportar Backup Completo (ZIP)"
           >
             📥 Exportar Backup
           </button>
+
+          {handleImportPortfolio && (
+            <label
+              className="btn-secondary"
+              style={{
+                padding: '0.35rem 0.65rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '0.74rem',
+                cursor: 'pointer',
+              }}
+              title="Restaurar Backup (.zip)"
+            >
+              📤 Restaurar Backup
+              <input
+                type="file"
+                accept=".zip"
+                style={{ display: 'none' }}
+                onChange={handleImportPortfolio}
+              />
+            </label>
+          )}
 
           {portfolios.length > 1 && (
             <button
