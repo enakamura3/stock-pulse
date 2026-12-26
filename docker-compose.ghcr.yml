@@ -1,0 +1,17 @@
+# Docker Compose - Override para uso de imagens pré-compiladas do GHCR (ghcr.io)
+#
+# Uso no homelab:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d
+#
+# Rollback para uma versão específica:
+#   IMAGE_TAG=sha-<commit> docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d
+
+services:
+  backend:
+    image: ghcr.io/${GHCR_OWNER:-enakamura3}/stock-pulse-backend:${IMAGE_TAG:-latest}
+    build: !reset null
+
+  frontend:
+    image: ghcr.io/${GHCR_OWNER:-enakamura3}/stock-pulse-frontend:${IMAGE_TAG:-latest}
+    build: !reset null
