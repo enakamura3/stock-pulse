@@ -559,6 +559,7 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 		{AssetID: "a-abcd", PriceDate: dSplit, ClosePrice: 10.0},
 	}, nil)
 	msVerify.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Ticker: "ABCD11", Price: 11.0, Currency: "BRL"}, nil).Once()
+	msVerify.On("GetFundamentals", mock.Anything, "ABCD11").Return((*market.Fundamentals)(nil), errors.New("none")).Maybe()
 	repoVerify.On("GetAssetEvents", mock.Anything, "a-abcd").Return([]AssetEvent{
 		{
 			ID:          "div-pre",

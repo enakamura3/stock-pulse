@@ -790,7 +790,7 @@ func (s *Service) ImportInvestidor10Portfolio(
 	fxCache := make(map[string]float64)
 	backfillTargets := make(map[string]backfillTarget)
 	allTxs := append([]Transaction(nil), existingTxs...)
-	seqTime := time.Now()
+	seqTime := time.Now().Add(-time.Hour)
 
 	for _, item := range mapped {
 		if item.isDuplicate {
