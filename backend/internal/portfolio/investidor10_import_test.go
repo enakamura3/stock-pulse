@@ -472,14 +472,22 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 }
 
 func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	dBuy1 := today.AddDate(0, 0, -50)
+	dDivPre := today.AddDate(0, 0, -35)
+	dSplit := today.AddDate(0, 0, -20)
+	dDivPost := today.AddDate(0, 0, -5)
+
 	// Scenario:
-	// - 2025-01-10: Bought 10 shares of ABCD11 @ R$ 100.00 (Investidor10 reports qty=10, qty_adjusted=100, price_raw=100, price_adjusted_raw=10)
-	// - 2025-03-10: Dividend paid BEFORE split: R$ 1.00 original per share -> should yield R$ 10.00 (10 * 1.00), NOT R$ 100.00!
-	// - 2025-06-16 (1750081200): 10:1 SPLIT on ABCD11 (10 shares become 100 shares @ PM R$ 10.00)
-	// - 2025-06-16 (same day as split!): Bought 25 more post-split shares @ R$ 10.00 (qty=25, qty_adjusted=25) -> total 125 shares @ PM R$ 10.00
-	// - 2025-07-10: Dividend paid AFTER split: R$ 0.10 per share -> should yield R$ 12.50 (125 * 0.10)!
+	// - dBuy1: Bought 10 shares of ABCD11 @ R$ 100.00 (Investidor10 reports qty=10, qty_adjusted=100, price_raw=100, price_adjusted_raw=10)
+	// - dDivPre: Dividend paid BEFORE split: R$ 1.00 original per share -> yields R$ 10.00 (10 * 1.00), NOT R$ 100.00
+	// - dSplit: 10:1 SPLIT on ABCD11 (10 shares become 100 shares @ PM R$ 10.00)
+	// - dSplit (same day as split!): Bought 25 more post-split shares @ R$ 10.00 -> total 125 shares @ PM R$ 10.00
+	// - dDivPost: Dividend paid AFTER split: R$ 0.10 per share -> yields R$ 12.50 (125 * 0.10)
+	splitUnix := dSplit.Add(13 * time.Hour).Unix()
 	yahooSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"chart":{"result":[{"events":{"splits":{"1":{"date":1750081200,"numerator":10,"denominator":1}}}}]}}`))
+		_, _ = fmt.Fprintf(w, `{"chart":{"result":[{"events":{"splits":{"1":{"date":%d,"numerator":10,"denominator":1}}}}]}}`, splitUnix)
 	}))
 	defer yahooSrv.Close()
 
@@ -490,34 +498,30 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(i10EntriesPage{
 			Data: []i10Entry{
-				{ID: 1, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, QtyAdjusted: 100, PriceRaw: 100, PriceAdjustedRaw: 10},
-				{ID: 2, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: "16/06/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 25, QtyAdjusted: 25, PriceRaw: 10, PriceAdjustedRaw: 10},
+				{ID: 1, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: dBuy1.Format("02/01/2006"), Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, QtyAdjusted: 100, PriceRaw: 100, PriceAdjustedRaw: 10},
+				{ID: 2, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: dSplit.Format("02/01/2006"), Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 25, QtyAdjusted: 25, PriceRaw: 10, PriceAdjustedRaw: 10},
 			},
 			Total: 2,
 		})
 	}))
 	defer i10Srv.Close()
 
-	s, repo, ms, _ := setupServiceTest()
-	s.i10BaseURL = i10Srv.URL
-	s.yahooBaseURL = yahooSrv.URL
+	// Dedicated service/mocks for import (so async backfill goroutine never races with later mock setup)
+	sImport, repoImport, msImport, _ := setupServiceTest()
+	sImport.i10BaseURL = i10Srv.URL
+	sImport.yahooBaseURL = yahooSrv.URL
 
 	var persisted []Transaction
-	seq := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	seq := today.Add(12 * time.Hour)
 
-	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
-	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil).Once()
-	repo.On("GetAssetMetadataByTicker", mock.Anything, "ABCD11").Return(&AssetMetadata{ID: "a-abcd", Currency: "BRL", AssetType: "FII"}, nil)
-	repo.On("GetAssetByTicker", mock.Anything, "ABCD11").Return("a-abcd", nil).Maybe()
-	repo.On("GetAssetByTicker", mock.Anything, "USDBRL=X").Return("", errors.New("none")).Maybe()
-	repo.On("GetDailyPrices", mock.Anything, "a-abcd", mock.Anything, mock.Anything).Return([]DailyPrice{
-		{AssetID: "a-abcd", PriceDate: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC), ClosePrice: 10.0},
-		{AssetID: "a-abcd", PriceDate: time.Date(2025, 6, 16, 0, 0, 0, 0, time.UTC), ClosePrice: 10.0},
-	}, nil)
-	ms.On("GetHistoricalPrices", mock.Anything, "ABCD11", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
-	ms.On("GetHistoricalPricesBetween", mock.Anything, "ABCD11", mock.Anything, mock.Anything).Return([]market.HistoricalPrice{}, nil).Maybe()
+	repoImport.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
+	repoImport.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)
+	repoImport.On("GetAssetMetadataByTicker", mock.Anything, "ABCD11").Return(&AssetMetadata{ID: "a-abcd", Currency: "BRL", AssetType: "FII"}, nil)
+	repoImport.On("GetAssetByTicker", mock.Anything, "ABCD11").Return("a-abcd", nil).Maybe()
+	repoImport.On("GetDailyPrices", mock.Anything, "a-abcd", mock.Anything, mock.Anything).Return([]DailyPrice{}, nil).Maybe()
+	msImport.On("GetHistoricalPrices", mock.Anything, "ABCD11", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
 
-	repo.On("CreateTransaction", mock.Anything, mock.AnythingOfType("*portfolio.Transaction")).Run(func(args mock.Arguments) {
+	repoImport.On("CreateTransaction", mock.Anything, mock.AnythingOfType("*portfolio.Transaction")).Run(func(args mock.Arguments) {
 		tx := args.Get(1).(*Transaction)
 		seq = seq.Add(time.Second)
 		saved := *tx
@@ -526,7 +530,7 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 		persisted = append(persisted, saved)
 	}).Return(&Transaction{ID: "ok"}, nil)
 
-	impRes, err := s.ImportInvestidor10Portfolio(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
+	impRes, err := sImport.ImportInvestidor10Portfolio(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
 	require.NoError(t, err)
 	assert.Equal(t, 3, impRes.Success)
 	assert.Empty(t, impRes.Errors)
@@ -538,29 +542,32 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 	assert.Equal(t, "BUY", persisted[2].Type)
 	assert.InDelta(t, 25.0, persisted[2].Quantity, 1e-6)
 
-	// Simulate PostgreSQL GetTransactionsByPortfolioID returning ORDER BY executed_at DESC, created_at DESC
-	dbReversed := []Transaction{persisted[2], persisted[1], persisted[0]}
-	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(dbReversed, nil)
+	// Dedicated service/mocks for verifying positions, dividends, performance and re-import dedup
+	sVerify, repoVerify, msVerify, _ := setupServiceTest()
+	sVerify.i10BaseURL = i10Srv.URL
+	sVerify.yahooBaseURL = yahooSrv.URL
 
-	// 1. Verify current position & average price (125 shares @ R$ 10.00)
-	ms.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Ticker: "ABCD11", Price: 11.0, Currency: "BRL"}, nil).Once()
-	_, positions, err := s.GetPortfolioDetails(context.Background(), "p1", "u1")
-	require.NoError(t, err)
-	require.Len(t, positions, 1)
-	assert.InDelta(t, 125.0, positions[0].Quantity, 1e-6)
-	assert.InDelta(t, 10.0, positions[0].AveragePrice, 1e-6)
-	assert.InDelta(t, 1250.0, positions[0].TotalCost, 1e-6)
-
-	// 2. Verify historical dividends BEFORE and AFTER the split!
-	repo.On("GetAssetEvents", mock.Anything, "a-abcd").Return([]AssetEvent{
+	repoVerify.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
+	// Simulate PostgreSQL GetTransactionsByPortfolioID returning ORDER BY executed_at DESC, created_at DESC (fresh slice per call)
+	repoVerify.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{persisted[2], persisted[1], persisted[0]}, nil).Once()
+	repoVerify.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{persisted[2], persisted[1], persisted[0]}, nil).Once()
+	repoVerify.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{persisted[2], persisted[1], persisted[0]}, nil).Once()
+	repoVerify.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{persisted[2], persisted[1], persisted[0]}, nil).Once()
+	repoVerify.On("GetAssetByTicker", mock.Anything, "USDBRL=X").Return("", errors.New("none")).Maybe()
+	repoVerify.On("GetDailyPrices", mock.Anything, "a-abcd", mock.Anything, mock.Anything).Return([]DailyPrice{
+		{AssetID: "a-abcd", PriceDate: dBuy1, ClosePrice: 10.0},
+		{AssetID: "a-abcd", PriceDate: dSplit, ClosePrice: 10.0},
+	}, nil)
+	msVerify.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Ticker: "ABCD11", Price: 11.0, Currency: "BRL"}, nil).Once()
+	repoVerify.On("GetAssetEvents", mock.Anything, "a-abcd").Return([]AssetEvent{
 		{
 			ID:          "div-pre",
 			AssetID:     "a-abcd",
 			Type:        "Rendimento",
 			GrossAmount: 1.00, // original pre-split dividend per share
 			NetAmount:   1.00,
-			CumDate:     time.Date(2025, 3, 10, 0, 0, 0, 0, time.UTC),
-			PaymentDate: time.Date(2025, 3, 20, 0, 0, 0, 0, time.UTC),
+			CumDate:     dDivPre,
+			PaymentDate: dDivPre.AddDate(0, 0, 10),
 		},
 		{
 			ID:          "div-post",
@@ -568,16 +575,25 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 			Type:        "Rendimento",
 			GrossAmount: 0.10, // post-split dividend per share
 			NetAmount:   0.10,
-			CumDate:     time.Date(2025, 7, 10, 0, 0, 0, 0, time.UTC),
-			PaymentDate: time.Date(2025, 7, 20, 0, 0, 0, 0, time.UTC),
+			CumDate:     dDivPost,
+			PaymentDate: dDivPost.AddDate(0, 0, 10),
 		},
 	}, nil).Once()
 
-	divs, err := s.GetPortfolioDividends(context.Background(), "p1", "u1")
+	// 1. Verify current position & average price (125 shares @ R$ 10.00)
+	_, positions, err := sVerify.GetPortfolioDetails(context.Background(), "p1", "u1")
+	require.NoError(t, err)
+	require.Len(t, positions, 1)
+	assert.InDelta(t, 125.0, positions[0].Quantity, 1e-6)
+	assert.InDelta(t, 10.0, positions[0].AveragePrice, 1e-6)
+	assert.InDelta(t, 1250.0, positions[0].TotalCost, 1e-6)
+
+	// 2. Verify historical dividends BEFORE and AFTER the split!
+	divs, err := sVerify.GetPortfolioDividends(context.Background(), "p1", "u1")
 	require.NoError(t, err)
 	require.Len(t, divs, 2)
 	for _, d := range divs {
-		if d.CumDate.Month() == time.March {
+		if d.CumDate.Equal(dDivPre) {
 			assert.InDelta(t, 10.0, d.Quantity, 1e-6)
 			assert.InDelta(t, 10.0, d.GrossAmount, 1e-6)
 		} else {
@@ -587,14 +603,14 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 	}
 
 	// 3. Verify performance series handles reconstructed SPLIT + same-day BUY cleanly
-	perf, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", nil)
+	perf, err := sVerify.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, perf)
 	assert.InDelta(t, 1000.0, perf[0].Value, 1e-6)
 	assert.InDelta(t, 1250.0, perf[len(perf)-1].Value, 1e-6)
 
 	// 4. Verify re-import idempotency (all 3 rows skipped, 0 new)
-	rePreview, err := s.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
+	rePreview, err := sVerify.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
 	require.NoError(t, err)
 	assert.Equal(t, 3, rePreview.SkippedCount)
 	assert.Equal(t, 0, rePreview.NewCount)
