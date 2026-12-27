@@ -69,6 +69,18 @@ func (m *mockI10FIService) CreateTreasuryTransaction(ctx context.Context, portfo
 	return args.Get(0), args.Error(1)
 }
 
+func (m *mockI10FIService) ResolveTreasuryBuyRates(ctx context.Context, queries []fixedincome.TreasuryRateQuery) map[string]float64 {
+	args := m.Called(ctx, queries)
+	if args.Get(0) != nil {
+		return args.Get(0).(map[string]float64)
+	}
+	return map[string]float64{}
+}
+
+func (m *mockI10FIService) SyncTreasuryPrices(ctx context.Context) {
+	m.Called(ctx)
+}
+
 func TestInvestidor10_FIAndTreasuryHelpers(t *testing.T) {
 	assert.Equal(t, "RV", classifyInvestidor10Domain("Ações"))
 	assert.Equal(t, "FI", classifyInvestidor10Domain("CDB"))
@@ -236,6 +248,10 @@ func TestService_Investidor10Import_DynamicGroups_FIAndTreasury(t *testing.T) {
 		{Ticker: "TESOURO IPCA+ 2045", Type: "SUBSCRIPTION", Quantity: 1.5, UnitPrice: 1000, TransactionDate: "2025-01-10"},
 	}
 	fiMock.On("GetTreasuryTransactions", mock.Anything, "p1").Return(existingTreasury, nil)
+	fiMock.On("ResolveTreasuryBuyRates", mock.Anything, mock.Anything).Return(map[string]float64{
+		"1": 6.50, // fills one of the 4 new entries; leaves 3 missing so warning is emitted
+	})
+	fiMock.On("SyncTreasuryPrices", mock.Anything).Return().Maybe()
 
 	preview, err := s.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
 	require.NoError(t, err)
@@ -245,7 +261,18 @@ func TestService_Investidor10Import_DynamicGroups_FIAndTreasury(t *testing.T) {
 	assert.Equal(t, 2, preview.SkippedCount)
 	assert.Equal(t, 12, preview.NewCount)
 	assert.Equal(t, 8, preview.ErrorCount) // 4 FI invalid + 4 Treasury invalid
-	assert.Len(t, preview.Warnings, 2)     // CDB SEM TAXA + Tesouro contracted rate 0%
+	assert.Len(t, preview.Warnings, 2)     // CDB SEM TAXA + 3 Tesouro sem taxa no CSV
+
+	// Cover enrichInvestidor10TreasuryRates with empty queries and with all rates resolved (no warning)
+	assert.Nil(t, s.enrichInvestidor10TreasuryRates(context.Background(), []mappedI10TreasuryEntry{{isDuplicate: true}}))
+	fiAllMock := new(mockI10FIService)
+	sAllRates := &Service{fiService: fiAllMock}
+	fiAllMock.On("ResolveTreasuryBuyRates", mock.Anything, mock.MatchedBy(func(qs []fixedincome.TreasuryRateQuery) bool {
+		return len(qs) == 1 && qs[0].Ticker == "TESOURO IPCA+ 2050"
+	})).Return(map[string]float64{"0": 6.75}).Once()
+	allMapped := []mappedI10TreasuryEntry{{req: fixedincome.TreasuryTxRequest{Ticker: "TESOURO IPCA+ 2050", MaturityDate: "2050-08-15", TransactionDate: "2025-01-10"}}}
+	assert.Nil(t, sAllRates.enrichInvestidor10TreasuryRates(context.Background(), allMapped))
+	assert.InDelta(t, 6.75, allMapped[0].req.ContractedRate, 1e-6)
 
 	// 4. Full import exercising FI asset cache, CreateAsset error, CreateTransaction error, backfill, and Treasury error
 	repo.On("GetAssetMetadataByTicker", mock.Anything, "PETR4").Return(&AssetMetadata{ID: "a-petr", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
