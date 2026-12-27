@@ -89,9 +89,18 @@ export default function TransactionHistory({
 
   // Calcula o saldo resultante após cada transação cronológica
   const transactionsWithBalance = useMemo(() => {
-    const sorted = [...transactions].sort((a, b) => {
+    const getTxSortRank = (txType: string) => {
+      if (txType === 'SPLIT' || txType === 'REVERSE_SPLIT') return 0;
+      if (txType === 'SELL' || txType === 'CONVERSION_OUT') return 2;
+      return 1;
+    };
+
+    const sorted = [...transactions].reverse().sort((a, b) => {
       const dateA = new Date(a.date).getTime();
       const dateB = new Date(b.date).getTime();
+      if (dateA === dateB) {
+        return getTxSortRank(a.type) - getTxSortRank(b.type);
+      }
       return dateA - dateB;
     });
 

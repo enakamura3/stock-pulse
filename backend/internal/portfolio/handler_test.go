@@ -591,6 +591,22 @@ func (m *MockPortfolioService) BulkAddTransactions(ctx context.Context, userID, 
 	return nil, args.Error(1)
 }
 
+func (m *MockPortfolioService) PreviewInvestidor10Import(ctx context.Context, userID, portfolioID string, req Investidor10ImportRequest) (*Investidor10PreviewResult, error) {
+	args := m.Called(ctx, userID, portfolioID, req)
+	if args.Get(0) != nil {
+		return args.Get(0).(*Investidor10PreviewResult), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockPortfolioService) ImportInvestidor10Portfolio(ctx context.Context, userID, portfolioID string, req Investidor10ImportRequest) (*BulkImportResult, error) {
+	args := m.Called(ctx, userID, portfolioID, req)
+	if args.Get(0) != nil {
+		return args.Get(0).(*BulkImportResult), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func (m *MockPortfolioService) GetFixedIncomeService() fixedincome.Service {
 	args := m.Called()
 	if args.Get(0) != nil {
@@ -1178,6 +1194,74 @@ func TestHandler_ConvertAsset_And_ConversionTxTypes(t *testing.T) {
 		recIn := httptest.NewRecorder()
 		h.UpdateTransaction(recIn, reqIn)
 		assert.Equal(t, http.StatusOK, recIn.Code)
+	})
+}
+
+func TestHandler_Investidor10Import(t *testing.T) {
+	validBody := `{"url":"https://investidor10.com.br/wallet/public/123456/entries?h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
+
+	t.Run("Unauthorized", func(t *testing.T) {
+		h, _ := setupHandlerTest()
+		req := httptest.NewRequest("POST", "/portfolios/p1/import/investidor10/preview", bytes.NewBufferString(validBody))
+		rec := httptest.NewRecorder()
+		h.PreviewInvestidor10Import(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+
+		req2 := httptest.NewRequest("POST", "/portfolios/p1/import/investidor10", bytes.NewBufferString(validBody))
+		rec2 := httptest.NewRecorder()
+		h.ImportInvestidor10(rec2, req2)
+		assert.Equal(t, http.StatusUnauthorized, rec2.Code)
+	})
+
+	t.Run("Missing portfolio ID", func(t *testing.T) {
+		h, _ := setupHandlerTest()
+		req := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios//import/investidor10/preview", bytes.NewBufferString(validBody)), "u1", map[string]string{})
+		rec := httptest.NewRecorder()
+		h.PreviewInvestidor10Import(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("Invalid JSON and empty URL", func(t *testing.T) {
+		h, _ := setupHandlerTest()
+		reqBad := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios/p1/import/investidor10/preview", bytes.NewBufferString(`{`)), "u1", map[string]string{"id": "p1"})
+		recBad := httptest.NewRecorder()
+		h.PreviewInvestidor10Import(recBad, reqBad)
+		assert.Equal(t, http.StatusBadRequest, recBad.Code)
+
+		reqEmpty := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios/p1/import/investidor10/preview", bytes.NewBufferString(`{"url":"  "}`)), "u1", map[string]string{"id": "p1"})
+		recEmpty := httptest.NewRecorder()
+		h.PreviewInvestidor10Import(recEmpty, reqEmpty)
+		assert.Equal(t, http.StatusBadRequest, recEmpty.Code)
+	})
+
+	t.Run("Preview error and success", func(t *testing.T) {
+		h, s := setupHandlerTest()
+		s.On("PreviewInvestidor10Import", mock.Anything, "u1", "p1", mock.Anything).Return((*Investidor10PreviewResult)(nil), errors.New("link inválido")).Once()
+		reqErr := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios/p1/import/investidor10/preview", bytes.NewBufferString(validBody)), "u1", map[string]string{"id": "p1"})
+		recErr := httptest.NewRecorder()
+		h.PreviewInvestidor10Import(recErr, reqErr)
+		assert.Equal(t, http.StatusBadRequest, recErr.Code)
+
+		s.On("PreviewInvestidor10Import", mock.Anything, "u1", "p1", mock.Anything).Return(&Investidor10PreviewResult{TotalFetched: 2, NewCount: 1, SkippedCount: 1}, nil).Once()
+		reqOk := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios/p1/import/investidor10/preview", bytes.NewBufferString(validBody)), "u1", map[string]string{"id": "p1"})
+		recOk := httptest.NewRecorder()
+		h.PreviewInvestidor10Import(recOk, reqOk)
+		assert.Equal(t, http.StatusOK, recOk.Code)
+	})
+
+	t.Run("Import error and success", func(t *testing.T) {
+		h, s := setupHandlerTest()
+		s.On("ImportInvestidor10Portfolio", mock.Anything, "u1", "p1", mock.Anything).Return((*BulkImportResult)(nil), errors.New("falha")).Once()
+		reqErr := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios/p1/import/investidor10", bytes.NewBufferString(validBody)), "u1", map[string]string{"id": "p1"})
+		recErr := httptest.NewRecorder()
+		h.ImportInvestidor10(recErr, reqErr)
+		assert.Equal(t, http.StatusBadRequest, recErr.Code)
+
+		s.On("ImportInvestidor10Portfolio", mock.Anything, "u1", "p1", mock.Anything).Return(&BulkImportResult{Success: 2, Skipped: 1}, nil).Once()
+		reqOk := reqWithUserAndParams(httptest.NewRequest("POST", "/portfolios/p1/import/investidor10", bytes.NewBufferString(validBody)), "u1", map[string]string{"id": "p1"})
+		recOk := httptest.NewRecorder()
+		h.ImportInvestidor10(recOk, reqOk)
+		assert.Equal(t, http.StatusOK, recOk.Code)
 	})
 }
 

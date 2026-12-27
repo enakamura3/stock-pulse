@@ -303,6 +303,8 @@ func main() {
 			r.Get("/portfolios/{id}/market-insights", portfolioHandler.GetMarketInsights)
 			r.Get("/portfolios/{id}/export", portfolioHandler.ExportPortfolio)
 			r.Post("/portfolios/{id}/import", portfolioHandler.ImportPortfolio)
+			r.Post("/portfolios/{id}/import/investidor10/preview", portfolioHandler.PreviewInvestidor10Import)
+			r.Post("/portfolios/{id}/import/investidor10", portfolioHandler.ImportInvestidor10)
 
 			// Renda Fixa
 			fiHandler.RegisterRoutes(r)

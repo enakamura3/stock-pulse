@@ -829,5 +829,59 @@ describe('PortfolioPage Contextual Filters', () => {
     document.body.removeChild(select);
     document.body.removeChild(editable);
   });
+
+  it('opens Investidor10 import modal, triggers refresh on success and closes', async () => {
+    (usePortfolio as any).mockReturnValue({
+      ...basePortfolioMock,
+      activeTab: 'ativos',
+    });
+
+    render(<PortfolioPage />);
+    fireEvent.click(screen.getByTestId('open-i10-import-btn'));
+    expect(screen.getByTestId('i10-import-modal')).toBeInTheDocument();
+
+    const sampleUrl = 'https://investidor10.com.br/wallet/public/123456/entries?h=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (url.includes('/import/investidor10/preview')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              total_fetched: 1,
+              new_count: 1,
+              skipped_count: 0,
+              error_count: 0,
+              by_category: { STOCK_BR: 1 },
+              by_currency: { BRL: 1 },
+              errors: [],
+              sample: [],
+            }),
+        });
+      }
+      if (url.includes('/import/investidor10')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ success: 1, skipped: 0, errors: [] }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    fireEvent.change(screen.getByTestId('i10-url-input'), { target: { value: sampleUrl } });
+    fireEvent.click(screen.getByTestId('i10-preview-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('i10-confirm-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('i10-confirm-btn'));
+    await waitFor(() => {
+      expect(basePortfolioMock.loadPortfolioDetails).toHaveBeenCalledWith('p1');
+      expect(basePortfolioMock.loadPerformance).toHaveBeenCalledWith('p1', 'ALL');
+      expect(basePortfolioMock.loadDividends).toHaveBeenCalledWith('p1');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar importação Investidor10' }));
+    expect(screen.queryByTestId('i10-import-modal')).not.toBeInTheDocument();
+  });
 });
 

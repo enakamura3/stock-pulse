@@ -9,6 +9,7 @@ describe('PortfolioTabs Component', () => {
   const handleDeletePortfolio = vi.fn();
   const handleExportPortfolio = vi.fn();
   const handleImportPortfolio = vi.fn();
+  const onOpenInvestidor10Import = vi.fn();
   const handleSetDefaultPortfolio = vi.fn();
 
   const mockPortfolios: Portfolio[] = [
@@ -48,6 +49,7 @@ describe('PortfolioTabs Component', () => {
         handleDeletePortfolio={handleDeletePortfolio}
         handleExportPortfolio={handleExportPortfolio}
         handleImportPortfolio={handleImportPortfolio}
+        onOpenInvestidor10Import={onOpenInvestidor10Import}
         handleSetDefaultPortfolio={handleSetDefaultPortfolio}
       />
     );
@@ -76,6 +78,10 @@ describe('PortfolioTabs Component', () => {
     const zipFile = new File(['zip'], 'backup.zip', { type: 'application/zip' });
     fireEvent.change(zipInput, { target: { files: [zipFile] } });
     expect(handleImportPortfolio).toHaveBeenCalled();
+
+    // Open Investidor10 import modal
+    fireEvent.click(screen.getByTestId('open-i10-import-btn'));
+    expect(onOpenInvestidor10Import).toHaveBeenCalled();
 
     // Delete portfolio (multiple portfolios exist)
     fireEvent.click(screen.getByTitle('Excluir carteira atual'));

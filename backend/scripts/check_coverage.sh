@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "🧪 Running backend test suite with race detector and coverage..."
-test_output=$(go test -v -race -cover ./internal/...)
+test_output=$(go test -v -race -cover ./internal/...) || { echo "$test_output"; exit 1; }
 echo "$test_output"
 
 echo "📊 Verifying 100% statement coverage across all packages..."

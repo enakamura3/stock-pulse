@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -94,6 +95,9 @@ type Service struct {
 	uow              database.UnitOfWork
 	dividendProvider DividendProvider
 	rdb              redis.Cmdable
+	i10BaseURL       string
+	yahooBaseURL     string
+	i10HTTPClient    *http.Client
 }
 
 // NewService cria uma nova instância de Service.
