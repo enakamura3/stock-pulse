@@ -1067,7 +1067,7 @@ paths:
 
   /portfolios/{id}/export:
     get:
-      summary: Exportar histórico de transações da carteira em formato CSV
+      summary: Exportar backup completo da carteira em formato ZIP (RV, RF e Tesouro Direto)
       tags:
         - Portfólios
       security:
@@ -1081,12 +1081,117 @@ paths:
             format: uuid
       responses:
         '200':
-          description: Arquivo CSV para download
+          description: Arquivo ZIP contendo renda_variavel.csv, renda_fixa.csv (9 colunas) e tesouro_direto.csv
           content:
-            text/csv:
+            application/zip:
               schema:
                 type: string
                 format: binary
+
+  /portfolios/{id}/import:
+    post:
+      summary: Restaurar backup ZIP da carteira (renda_variavel.csv, renda_fixa.csv e/ou tesouro_direto.csv)
+      tags:
+        - Portfólios
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Resultado consolidado da restauração (rv, fi, treasury)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rv:
+                    type: object
+                  fi:
+                    type: object
+                  treasury:
+                    type: object
+
+  /portfolios/{id}/import/investidor10/preview:
+    post:
+      summary: Pré-visualizar importação de lançamentos via link restrito do Investidor10
+      tags:
+        - Portfólios
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - url
+              properties:
+                url:
+                  type: string
+                  example: https://investidor10.com.br/wallet/public/123456/entries?h=exemplo
+                use_adjusted:
+                  type: boolean
+      responses:
+        '200':
+          description: Resumo da pré-visualização por categoria, moeda, duplicatas, avisos e erros
+
+  /portfolios/{id}/import/investidor10:
+    post:
+      summary: Importar lançamentos de RV, RF e Tesouro Direto via link restrito do Investidor10
+      tags:
+        - Portfólios
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - url
+              properties:
+                url:
+                  type: string
+                  example: https://investidor10.com.br/wallet/public/123456/entries?h=exemplo
+                use_adjusted:
+                  type: boolean
+      responses:
+        '200':
+          description: Resultado consolidado da importação (success, skipped, errors, warnings)
 
   /portfolios/{portfolioID}/history:
     get:
