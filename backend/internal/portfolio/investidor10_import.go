@@ -885,6 +885,36 @@ func (s *Service) PreviewInvestidor10Import(
 	return res, nil
 }
 
+func (s *Service) resolveOrCreateAssetForImport(
+	ctx context.Context,
+	ticker, requestedAssetType, fallbackCurrency string,
+) (string, string, bool, string, error) {
+	assetID, currency, err := s.resolveOrCreateAsset(ctx, ticker, requestedAssetType)
+	if err == nil {
+		return assetID, currency, false, "", nil
+	}
+	if !strings.Contains(err.Error(), "não encontrado no mercado") || !strings.Contains(err.Error(), "404") {
+		return "", "", false, "", err
+	}
+
+	assetType := strings.ToUpper(strings.TrimSpace(requestedAssetType))
+	if assetType == "" {
+		assetType = determineAssetType(ticker, ticker, fallbackCurrency)
+	}
+	currency = strings.ToUpper(strings.TrimSpace(fallbackCurrency))
+	if currency == "" {
+		currency = "BRL"
+	}
+
+	assetID, createErr := s.repo.CreateAsset(ctx, ticker, ticker, assetType, currency)
+	if createErr != nil {
+		return "", "", false, "", fmt.Errorf("erro ao registrar ativo histórico localmente: %w", createErr)
+	}
+
+	warning := fmt.Sprintf("Aviso (%s): ativo não encontrado no Yahoo Finance (status 404); cadastrado localmente para preservar o histórico", ticker)
+	return assetID, currency, true, warning, nil
+}
+
 // ImportInvestidor10Portfolio importa os lançamentos não duplicados do link restrito para a carteira.
 func (s *Service) ImportInvestidor10Portfolio(
 	ctx context.Context,
@@ -902,8 +932,9 @@ func (s *Service) ImportInvestidor10Portfolio(
 	}
 
 	type cachedAsset struct {
-		id       string
-		currency string
+		id              string
+		currency        string
+		isLocalFallback bool
 	}
 	type backfillTarget struct {
 		ticker       string
@@ -912,6 +943,7 @@ func (s *Service) ImportInvestidor10Portfolio(
 	}
 
 	assetCache := make(map[string]cachedAsset)
+	failedAssets := make(map[string]error)
 	fxCache := make(map[string]float64)
 	backfillTargets := make(map[string]backfillTarget)
 	allTxs := append([]Transaction(nil), existingTxs...)
@@ -926,12 +958,20 @@ func (s *Service) ImportInvestidor10Portfolio(
 		tx := item.tx
 		cached, ok := assetCache[tx.Ticker]
 		if !ok {
-			assetID, currency, err := s.resolveOrCreateAsset(ctx, tx.Ticker, tx.AssetType)
+			if prevErr, failed := failedAssets[tx.Ticker]; failed {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", tx.Ticker, tx.ExecutedAt.Format("2006-01-02"), prevErr.Error()))
+				continue
+			}
+			assetID, currency, isLocalFallback, warnMsg, err := s.resolveOrCreateAssetForImport(ctx, tx.Ticker, tx.AssetType, tx.Currency)
 			if err != nil {
+				failedAssets[tx.Ticker] = err
 				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", tx.Ticker, tx.ExecutedAt.Format("2006-01-02"), err.Error()))
 				continue
 			}
-			cached = cachedAsset{id: assetID, currency: currency}
+			if warnMsg != "" {
+				res.Warnings = append(res.Warnings, warnMsg)
+			}
+			cached = cachedAsset{id: assetID, currency: currency, isLocalFallback: isLocalFallback}
 			assetCache[tx.Ticker] = cached
 		}
 
@@ -969,11 +1009,13 @@ func (s *Service) ImportInvestidor10Portfolio(
 		appended.CreatedAt = seqTime
 		allTxs = append(allTxs, appended)
 
-		if _, exists := backfillTargets[tx.AssetID]; !exists {
-			backfillTargets[tx.AssetID] = backfillTarget{
-				ticker:       tx.Ticker,
-				currency:     cached.currency,
-				earliestDate: tx.ExecutedAt,
+		if !cached.isLocalFallback {
+			if _, exists := backfillTargets[tx.AssetID]; !exists {
+				backfillTargets[tx.AssetID] = backfillTarget{
+					ticker:       tx.Ticker,
+					currency:     cached.currency,
+					earliestDate: tx.ExecutedAt,
+				}
 			}
 		}
 
