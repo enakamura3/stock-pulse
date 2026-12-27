@@ -265,8 +265,9 @@ func TestService_Investidor10Import_DynamicGroups_FIAndTreasury(t *testing.T) {
 
 	// Cover enrichInvestidor10TreasuryRates with empty queries and with all rates resolved (no warning)
 	assert.Nil(t, s.enrichInvestidor10TreasuryRates(context.Background(), []mappedI10TreasuryEntry{{isDuplicate: true}}))
-	sAllRates := &Service{fiService: fiMock}
-	fiMock.On("ResolveTreasuryBuyRates", mock.Anything, mock.MatchedBy(func(qs []fixedincome.TreasuryRateQuery) bool {
+	fiAllMock := new(mockI10FIService)
+	sAllRates := &Service{fiService: fiAllMock}
+	fiAllMock.On("ResolveTreasuryBuyRates", mock.Anything, mock.MatchedBy(func(qs []fixedincome.TreasuryRateQuery) bool {
 		return len(qs) == 1 && qs[0].Ticker == "TESOURO IPCA+ 2050"
 	})).Return(map[string]float64{"0": 6.75}).Once()
 	allMapped := []mappedI10TreasuryEntry{{req: fixedincome.TreasuryTxRequest{Ticker: "TESOURO IPCA+ 2050", MaturityDate: "2050-08-15", TransactionDate: "2025-01-10"}}}
