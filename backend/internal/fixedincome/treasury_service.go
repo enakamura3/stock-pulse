@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,48 @@ func getTreasuryIRRate(days int) float64 {
 	return 15.0
 }
 
+func (s *service) loadTreasuryPrices(ctx context.Context, portfolioID string) (map[string][]TreasuryPriceRecord, map[string]map[string]float64) {
+	byAsset := make(map[string][]TreasuryPriceRecord)
+	byTicker := make(map[string]map[string]float64)
+
+	pr, ok := s.repo.(TreasuryPriceRepository)
+	if !ok {
+		return byAsset, byTicker
+	}
+	records, err := pr.GetTreasuryPricesByPortfolio(ctx, portfolioID)
+	if err != nil {
+		return byAsset, byTicker
+	}
+	for _, r := range records {
+		byAsset[r.AssetID] = append(byAsset[r.AssetID], r)
+		if r.RedemptionPrice > 1e-6 {
+			tKey := strings.ToUpper(strings.TrimSpace(r.Ticker))
+			if byTicker[tKey] == nil {
+				byTicker[tKey] = make(map[string]float64)
+			}
+			byTicker[tKey][r.PriceDate.Format("2006-01-02")] = r.RedemptionPrice
+		}
+	}
+	return byAsset, byTicker
+}
+
+func latestRedemptionPriceOnOrBefore(series []TreasuryPriceRecord, target time.Time) (float64, bool) {
+	targetNorm := time.Date(target.Year(), target.Month(), target.Day(), 0, 0, 0, 0, time.UTC)
+	var found float64
+	ok := false
+	for _, r := range series {
+		rd := time.Date(r.PriceDate.Year(), r.PriceDate.Month(), r.PriceDate.Day(), 0, 0, 0, 0, time.UTC)
+		if rd.After(targetNorm) {
+			break
+		}
+		if r.RedemptionPrice > 1e-6 {
+			found = r.RedemptionPrice
+			ok = true
+		}
+	}
+	return found, ok
+}
+
 func (s *service) GetTreasuryPositions(ctx context.Context, portfolioID string) ([]TreasuryPosition, error) {
 	lots, err := s.repo.GetActiveSubscriptionLots(ctx, portfolioID)
 	if err != nil {
@@ -65,6 +108,7 @@ func (s *service) GetTreasuryPositions(ctx context.Context, portfolioID string) 
 		return nil, err
 	}
 
+	pricesByAsset, _ := s.loadTreasuryPrices(ctx, portfolioID)
 	today := time.Now()
 
 	type tempPos struct {
@@ -100,9 +144,13 @@ func (s *service) GetTreasuryPositions(ctx context.Context, portfolioID string) 
 		holdingDays := int(today.Sub(l.TransactionDate).Hours() / 24)
 		busDays := countTreasuryBusinessDays(l.TransactionDate, today, holidays)
 
-		dailyRate := math.Pow(1.0+l.ContractedRate/100.0, 1.0/252.0) - 1.0
-		factor := math.Pow(1.0+dailyRate, float64(busDays))
-		p.GrossValue = p.TotalInvested * factor
+		if pu, ok := latestRedemptionPriceOnOrBefore(pricesByAsset[l.AssetID], today); ok {
+			p.GrossValue = l.RemainingQuantity * pu
+		} else {
+			dailyRate := math.Pow(1.0+l.ContractedRate/100.0, 1.0/252.0) - 1.0
+			factor := math.Pow(1.0+dailyRate, float64(busDays))
+			p.GrossValue = p.TotalInvested * factor
+		}
 
 		grossYield := p.GrossValue - p.TotalInvested
 		if grossYield < 0 {
@@ -372,6 +420,8 @@ func (s *service) GetTreasuryPerformance(ctx context.Context, portfolioID string
 		selicRates = make(map[string]float64)
 	}
 
+	_, pricesByTicker := s.loadTreasuryPrices(ctx, portfolioID)
+
 	startDate, err := time.Parse("2006-01-02", txs[0].TransactionDate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse start date: %w", err)
@@ -390,6 +440,7 @@ func (s *service) GetTreasuryPerformance(ctx context.Context, portfolioID string
 		unitPrice      float64
 		quantity       float64
 		grossValue     float64
+		lastPU         float64
 	}
 
 	var activeLots []*activeLot
@@ -404,27 +455,38 @@ func (s *service) GetTreasuryPerformance(ctx context.Context, portfolioID string
 		dateStr := currDate.Format("2006-01-02")
 		isBusDay := currDate.Weekday() != time.Saturday && currDate.Weekday() != time.Sunday && !holidays[dateStr]
 
-		// 1. Rendimento diário para lotes ativos existentes
-		if isBusDay {
-			for _, lot := range activeLots {
-				if !lot.maturityDate.IsZero() && currDate.After(lot.maturityDate) {
-					continue
-				}
-
-				var dailyFactor float64
-				if lot.treasuryType == "SELIC" {
-					rate := 10.75
-					if rVal, exists := selicRates[dateStr]; exists {
-						rate = rVal
-					}
-					dailyRate := math.Pow(1.0+rate/100.0, 1.0/252.0) - 1.0
-					dailySpread := math.Pow(1.0+lot.contractedRate/100.0, 1.0/252.0) - 1.0
-					dailyFactor = 1.0 + dailyRate + dailySpread
-				} else {
-					dailyFactor = math.Pow(1.0+lot.contractedRate/100.0, 1.0/252.0)
-				}
-				lot.grossValue *= dailyFactor
+		// 1. Rendimento diário para lotes ativos existentes (prioriza PU oficial de mercado)
+		for _, lot := range activeLots {
+			if !lot.maturityDate.IsZero() && currDate.After(lot.maturityDate) {
+				continue
 			}
+
+			tKey := strings.ToUpper(strings.TrimSpace(lot.ticker))
+			if pu, exists := pricesByTicker[tKey][dateStr]; exists {
+				lot.lastPU = pu
+			}
+			if lot.lastPU > 1e-6 {
+				lot.grossValue = lot.quantity * lot.lastPU
+				continue
+			}
+
+			if !isBusDay {
+				continue
+			}
+
+			var dailyFactor float64
+			if lot.treasuryType == "SELIC" {
+				rate := 10.75
+				if rVal, exists := selicRates[dateStr]; exists {
+					rate = rVal
+				}
+				dailyRate := math.Pow(1.0+rate/100.0, 1.0/252.0) - 1.0
+				dailySpread := math.Pow(1.0+lot.contractedRate/100.0, 1.0/252.0) - 1.0
+				dailyFactor = 1.0 + dailyRate + dailySpread
+			} else {
+				dailyFactor = math.Pow(1.0+lot.contractedRate/100.0, 1.0/252.0)
+			}
+			lot.grossValue *= dailyFactor
 		}
 
 		// 2. Processar transações do dia

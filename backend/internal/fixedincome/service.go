@@ -42,8 +42,9 @@ type Service interface {
 }
 
 type service struct {
-	repo      Repository
-	bcbClient BCBClient
+	repo          Repository
+	bcbClient     BCBClient
+	tesouroClient TesouroClient
 }
 
 func NewService(repo Repository, bcbClient BCBClient) Service {
@@ -51,6 +52,36 @@ func NewService(repo Repository, bcbClient BCBClient) Service {
 		repo:      repo,
 		bcbClient: bcbClient,
 	}
+}
+
+// WithTesouroClient injeta o cliente público oficial do Tesouro Transparente.
+func (s *service) WithTesouroClient(client TesouroClient) Service {
+	s.tesouroClient = client
+	return s
+}
+
+// ResolveTreasuryBuyRates consulta em lote as taxas de compra históricas (Taxa Compra Manha).
+func (s *service) ResolveTreasuryBuyRates(ctx context.Context, queries []TreasuryRateQuery) map[string]float64 {
+	if s.tesouroClient == nil || len(queries) == 0 {
+		return map[string]float64{}
+	}
+	rates, err := s.tesouroClient.ResolveBuyRates(ctx, queries)
+	if err != nil {
+		return map[string]float64{}
+	}
+	return rates
+}
+
+// SyncTreasuryPrices dispara a sincronização de preços diários e backfill de taxas zeradas.
+func (s *service) SyncTreasuryPrices(ctx context.Context) {
+	if s.tesouroClient == nil {
+		return
+	}
+	pr, ok := s.repo.(TreasuryPriceRepository)
+	if !ok {
+		return
+	}
+	NewTreasuryPricesWorker(pr, s.tesouroClient).SyncPrices(ctx)
 }
 
 func (s *service) CreateAsset(ctx context.Context, asset *Asset) (*Asset, error) {

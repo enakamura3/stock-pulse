@@ -940,9 +940,11 @@ func (s *Service) resolveInvestidor10Import(
 				return nil, fmt.Errorf("erro ao carregar transações de Tesouro Direto existentes: %w", err)
 			}
 			trMapped, trErrs, trWarnings := s.mapAndClassifyInvestidor10TreasuryEntries(treasuryEntries, existingTreasuryTxs)
+			rateWarnings := s.enrichInvestidor10TreasuryRates(ctx, trMapped)
 			resolved.treasuryMapped = trMapped
 			resolved.errs = append(resolved.errs, trErrs...)
 			resolved.warnings = append(resolved.warnings, trWarnings...)
+			resolved.warnings = append(resolved.warnings, rateWarnings...)
 		}
 	}
 

@@ -22,6 +22,11 @@ type mappedI10FIEntry struct {
 	isDuplicate bool
 }
 
+type treasuryRateEnricher interface {
+	ResolveTreasuryBuyRates(ctx context.Context, queries []fixedincome.TreasuryRateQuery) map[string]float64
+	SyncTreasuryPrices(ctx context.Context)
+}
+
 type mappedI10TreasuryEntry struct {
 	req         fixedincome.TreasuryTxRequest
 	isDuplicate bool
@@ -328,7 +333,6 @@ func (s *Service) mapAndClassifyInvestidor10TreasuryEntries(
 	})
 
 	usedExisting := make([]bool, len(existingTxs))
-	hasNew := false
 	for i := range mapped {
 		req := mapped[i].req
 		for j, existing := range existingTxs {
@@ -345,16 +349,50 @@ func (s *Service) mapAndClassifyInvestidor10TreasuryEntries(
 				break
 			}
 		}
-		if !mapped[i].isDuplicate {
-			hasNew = true
-		}
-	}
-
-	if hasNew {
-		warnings = append(warnings, "Aviso (Tesouro Direto): taxa contratada não informada pelo Investidor10; títulos importados com taxa 0%. Ajuste a taxa na aba Tesouro Direto para cálculo de rendimento.")
 	}
 
 	return mapped, errs, warnings
+}
+
+func (s *Service) enrichInvestidor10TreasuryRates(ctx context.Context, mapped []mappedI10TreasuryEntry) []string {
+	var queries []fixedincome.TreasuryRateQuery
+	for i := range mapped {
+		if mapped[i].isDuplicate {
+			continue
+		}
+		r := mapped[i].req
+		queries = append(queries, fixedincome.TreasuryRateQuery{
+			Key:             strconv.Itoa(i),
+			Ticker:          r.Ticker,
+			TreasuryType:    r.TreasuryType,
+			HasCoupons:      r.HasCoupons,
+			MaturityDate:    r.MaturityDate,
+			TransactionDate: r.TransactionDate,
+		})
+	}
+	if len(queries) == 0 {
+		return nil
+	}
+
+	if enricher, ok := s.fiService.(treasuryRateEnricher); ok {
+		rates := enricher.ResolveTreasuryBuyRates(ctx, queries)
+		for i := range mapped {
+			if rate, found := rates[strconv.Itoa(i)]; found && rate >= 0 {
+				mapped[i].req.ContractedRate = rate
+			}
+		}
+	}
+
+	missing := 0
+	for _, item := range mapped {
+		if !item.isDuplicate && item.req.ContractedRate < 1e-6 {
+			missing++
+		}
+	}
+	if missing > 0 {
+		return []string{fmt.Sprintf("Aviso (Tesouro Direto): %d título(s) sem taxa contratada disponível no Tesouro Transparente; importados com taxa 0%% para ajuste manual na aba Tesouro Direto.", missing)}
+	}
+	return nil
 }
 
 func (s *Service) importInvestidor10FIEntries(
@@ -444,6 +482,7 @@ func (s *Service) importInvestidor10TreasuryEntries(
 	treasuryMapped []mappedI10TreasuryEntry,
 	res *BulkImportResult,
 ) {
+	importedAny := false
 	for _, item := range treasuryMapped {
 		if item.isDuplicate {
 			res.Skipped++
@@ -454,6 +493,12 @@ func (s *Service) importInvestidor10TreasuryEntries(
 			res.Errors = append(res.Errors, fmt.Sprintf("Tesouro (%s %s): %s", reqCopy.Ticker, reqCopy.TransactionDate, err.Error()))
 			continue
 		}
+		importedAny = true
 		res.Success++
+	}
+	if importedAny {
+		if enricher, ok := s.fiService.(treasuryRateEnricher); ok {
+			go enricher.SyncTreasuryPrices(context.Background())
+		}
 	}
 }
