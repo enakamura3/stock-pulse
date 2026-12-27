@@ -9,7 +9,7 @@ Este guia descreve como configurar o homelab para atualizar o **Stock Pulse** au
   - Se estiverem **públicos**, nenhum login é necessário.
   - Se estiverem **privados**, faça login uma única vez no servidor com um PAT (`read:packages`):
     ```bash
-    echo "SEU_PAT_READ_PACKAGES" | docker login ghcr.io -u enakamura3 --password-stdin
+    echo "SEU_PAT_READ_PACKAGES" | docker login ghcr.io -u SEU_USUARIO_GITHUB --password-stdin
     ```
 
 ## 2. Configurar o `.env` no homelab
@@ -17,6 +17,7 @@ Adicione no `/opt/stock-pulse/.env`:
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.ghcr.yml
+GHCR_OWNER=seu-usuario-github
 
 # Opcional: notificação no Telegram após deploy ou falha
 # DEPLOY_TELEGRAM_CHAT_ID=123456789

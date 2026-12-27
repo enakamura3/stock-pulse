@@ -66,8 +66,20 @@ load_env_file() {
 
 load_env_file "$REPO_DIR/.env"
 
+detect_ghcr_owner() {
+  local remote_url
+  remote_url="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)"
+  if [[ "$remote_url" =~ github\.com[:/]([^/]+)/[^/]+(\.git)?$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]'
+  fi
+}
+
 BRANCH="${DEPLOY_BRANCH:-master}"
-GHCR_OWNER="${GHCR_OWNER:-enakamura3}"
+GHCR_OWNER="${GHCR_OWNER:-$(detect_ghcr_owner)}"
+if [[ -z "$GHCR_OWNER" ]]; then
+  echo "[deploy] Não foi possível determinar GHCR_OWNER. Defina GHCR_OWNER no .env." >&2
+  exit 1
+fi
 IMAGE_TAG="${IMAGE_TAG:-latest}"
 BACKUP_DIR="${BACKUP_DIR:-$REPO_DIR/backups/postgres}"
 BACKUP_RETENTION="${BACKUP_RETENTION:-5}"
