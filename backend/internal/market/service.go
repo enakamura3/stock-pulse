@@ -246,20 +246,17 @@ func (s *Service) GetFundamentals(ctx context.Context, ticker string) (*Fundamen
 	// Para não criar deadlock ou chamadas lentas demais, faremos depois.
 	// Wait, we can get current price from s.GetQuote(ctx, ticker) to calc Bazin Yield Ceiling
 	quote, errQ := s.GetQuote(ctx, ticker)
-	if errQ == nil && quote != nil && quote.Price > 0 {
-		// Bazin Value = (Current Price * (Dividend Yield / 100)) / 0.06
-		// Example: Price = 100. Yield = 10%. Dividend paid = 10. Bazin Value = 10 / 0.06 = 166.66
-		annualDividend := quote.Price * (fund.DividendYield / 100.0)
-		if annualDividend > 0 {
-			fund.BazinValue = annualDividend / 0.06
-		}
+	if errQ == nil && quote != nil && quote.Price > calculator.FinancialEpsilon {
+		fund.BazinValue = calculator.CalculateBazinValue(quote.Price, fund.DividendYield)
 	}
 
-	fundJSON, err := json.Marshal(fund)
-	if err == nil {
-		err = s.rdb.Set(ctx, key, fundJSON, s.ttlFundamentals).Err()
-		if err != nil {
-			slog.WarnContext(ctx, "erro ao salvar cache de fundamentos", slog.String("ticker", ticker), slog.Any("error", err))
+	if hasFundamentalData(fund) || fund.Sector != "" {
+		fundJSON, err := json.Marshal(fund)
+		if err == nil {
+			err = s.rdb.Set(ctx, key, fundJSON, s.ttlFundamentals).Err()
+			if err != nil {
+				slog.WarnContext(ctx, "erro ao salvar cache de fundamentos", slog.String("ticker", ticker), slog.Any("error", err))
+			}
 		}
 	}
 
@@ -419,13 +416,18 @@ func (s *Service) GetTickerFundamentals(ctx context.Context, ticker string) (*Fu
 		pvp, pe = calculator.CalculateValuationRatios(currentPrice, fund.BookValue, fund.EPS)
 	}
 
+	bazinValue := fund.BazinValue
+	if bazinValue <= calculator.FinancialEpsilon && currentPrice > calculator.FinancialEpsilon {
+		bazinValue = calculator.CalculateBazinValue(currentPrice, fund.DividendYield)
+	}
+
 	return &FundamentalsDTO{
 		Ticker:        resolvedTicker,
 		EPS:           fund.EPS,
 		BookValue:     fund.BookValue,
 		DividendYield: fund.DividendYield,
 		GrahamValue:   fund.GrahamValue,
-		BazinValue:    fund.BazinValue,
+		BazinValue:    bazinValue,
 		PE:            pe,
 		PVP:           pvp,
 		CurrentPrice:  currentPrice,

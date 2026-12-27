@@ -24,8 +24,12 @@ func TestService_GetFundamentals_RedisSetError(t *testing.T) {
 	scraper := NewScraper()
 	scraper.client.Transport = RoundTripFunc(func(req *http.Request) *http.Response {
 		html := `<html><body>
-			<span class="txt">P/L</span><span class="data">5,5</span>
-			<span class="txt">Div. Yield</span><span class="data">8,0%</span>
+			<table>
+				<tr>
+					<td class="label"><span class="txt">P/L</span></td><td class="data"><span class="txt">5,5</span></td>
+					<td class="label"><span class="txt">Div. Yield</span></td><td class="data"><span class="txt">8,0%</span></td>
+				</tr>
+			</table>
 		</body></html>`
 		return &http.Response{
 			StatusCode: 200,

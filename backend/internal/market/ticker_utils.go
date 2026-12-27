@@ -53,3 +53,12 @@ func ToYahooSymbol(ticker string) string {
 func CanonicalTickerKey(ticker string) string {
 	return CleanTicker(ticker)
 }
+
+// StripB3FractionalSuffix remove o sufixo 'F' de lote fracionário de tickers B3 (ex: PETR4F -> PETR4).
+func StripB3FractionalSuffix(ticker string) string {
+	t := CleanTicker(ticker)
+	if IsB3Ticker(t) && strings.HasSuffix(t, "F") {
+		return strings.TrimSuffix(t, "F")
+	}
+	return t
+}

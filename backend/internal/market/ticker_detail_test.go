@@ -57,6 +57,15 @@ func TestTickerUtils(t *testing.T) {
 		assert.Equal(t, CanonicalTickerKey("PETR4"), CanonicalTickerKey("PETR4.SA"))
 		assert.Equal(t, "AAPL", CanonicalTickerKey("aapl"))
 	})
+
+	t.Run("StripB3FractionalSuffix", func(t *testing.T) {
+		assert.Equal(t, "PETR4", StripB3FractionalSuffix("PETR4F"))
+		assert.Equal(t, "VALE3", StripB3FractionalSuffix("VALE3F.SA"))
+		assert.Equal(t, "KLBN11", StripB3FractionalSuffix("KLBN11F"))
+		assert.Equal(t, "PETR4", StripB3FractionalSuffix("PETR4"))
+		assert.Equal(t, "AAPL", StripB3FractionalSuffix("AAPL"))
+		assert.Equal(t, "", StripB3FractionalSuffix(""))
+	})
 }
 
 func TestService_GetTickerHistory(t *testing.T) {
@@ -220,6 +229,30 @@ func TestService_GetTickerFundamentals(t *testing.T) {
 		assert.InDelta(t, 0.0, dto.PE, 1e-6)
 		assert.InDelta(t, 0.0, dto.PVP, 1e-6)
 		mp.AssertExpectations(t)
+		assert.NoError(t, rmock.ExpectationsWereMet())
+	})
+
+	t.Run("Recalculates BazinValue dynamically when cached value is zero", func(t *testing.T) {
+		s, _, _, rmock := setupServiceTest()
+		cachedFund := Fundamentals{
+			Ticker:        "PETR4",
+			DividendYield: 12.0,
+			BazinValue:    0.0,
+		}
+		fb, _ := json.Marshal(cachedFund)
+		rmock.ExpectGet("fundamentals:v3:PETR4").SetVal(string(fb))
+
+		cachedQuote := Quote{
+			Ticker:   "PETR4",
+			Price:    40.0,
+			Currency: "BRL",
+		}
+		qb, _ := json.Marshal(cachedQuote)
+		rmock.ExpectGet("quote:PETR4").SetVal(string(qb))
+
+		dto, err := s.GetTickerFundamentals(context.Background(), "PETR4")
+		assert.NoError(t, err)
+		assert.InDelta(t, 80.0, dto.BazinValue, 1e-6)
 		assert.NoError(t, rmock.ExpectationsWereMet())
 	})
 }

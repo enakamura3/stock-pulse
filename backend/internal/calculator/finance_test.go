@@ -210,6 +210,21 @@ func TestCalculateValuationRatios(t *testing.T) {
 	}
 }
 
+func TestCalculateBazinValue(t *testing.T) {
+	bazin := CalculateBazinValue(30.0, 12.0)
+	if !FloatEquals(bazin, 60.0) {
+		t.Errorf("Bazin value failed: got %.6f, want 60.0", bazin)
+	}
+
+	if !FloatIsZero(CalculateBazinValue(0.0, 12.0)) {
+		t.Errorf("Bazin value should be 0 for zero price")
+	}
+
+	if !FloatIsZero(CalculateBazinValue(30.0, 0.0)) {
+		t.Errorf("Bazin value should be 0 for zero yield")
+	}
+}
+
 func TestCalculateTWRR(t *testing.T) {
 	// Empty slice
 	if CalculateTWRR([]float64{}) != 0.0 {

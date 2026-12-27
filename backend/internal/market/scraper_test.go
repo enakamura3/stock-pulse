@@ -128,6 +128,7 @@ func TestScrape_URLEscape(t *testing.T) {
 	s := NewScraper()
 	s.fundamentusBaseURL = mockServer.URL
 	s.finvizBaseURL = mockServer.URL
+	s.investidor10BaseURL = mockServer.URL
 
 	_, _ = s.ScrapeFundamentus(context.Background(), "TEST&INJECT=1")
 	if requestedRawQuery != "papel=TEST%26INJECT%3D1" {
@@ -175,6 +176,7 @@ func TestGetFundamentals(t *testing.T) {
 	s := NewScraper()
 	s.fundamentusBaseURL = mockServer.URL
 	s.finvizBaseURL = mockServer.URL
+	s.investidor10BaseURL = mockServer.URL
 
 	// 1. Success B3 ticker (with or without .SA)
 	fundSA, err := s.GetFundamentals(context.Background(), "PETR4")
@@ -216,6 +218,227 @@ func TestGetFundamentals(t *testing.T) {
 	fNeg := s.calculateFormulas(&Fundamentals{EPS: -1, BookValue: 10})
 	if math.Abs(fNeg.GrahamValue-0) > 1e-6 {
 		t.Errorf("expected GrahamValue 0 for negative EPS, got %f", fNeg.GrahamValue)
+	}
+}
+
+func TestScrapeFinviz_NewHTMLFormat(t *testing.T) {
+	pages := map[string]string{
+		"TTM": `
+			<div class="snapshot-td-label">EPS (ttm)</div></td><td><b><span class="color-text is-negative">-0.09</span></b></td>
+			<div class="snapshot-td-label">Book/sh</div></td><td><b>10.50</b></td>
+			<div class="snapshot-td-label"><a href="x">Dividend Est.</a></div></td><td><a href="x"><b>1.11 (0.32%)</b></a></td>
+			<div class="snapshot-td-label"><a href="x">Dividend TTM</a></div></td><td><a href="x"><b>1.07 (0.31%)</b></a></td>
+		`,
+		"COLORED": `
+			<div class="snapshot-td-label">EPS (ttm)</div></td><td><b>1.50</b></td>
+			<div class="snapshot-td-label">Book/sh</div></td><td><b>40.00</b></td>
+			<div class="snapshot-td-label"><a href="x">Dividend TTM</a></div></td><td><a href="x"><b>3.25 (<span class="color-text is-positive">5.42%</span>)</b></a></td>
+		`,
+		"EST": `
+			<div class="snapshot-td-label">EPS (ttm)</div></td><td><b>2.00</b></td>
+			<div class="snapshot-td-label">Book/sh</div></td><td><b>20.00</b></td>
+			<div class="snapshot-td-label"><a href="x">Dividend TTM</a></div></td><td><a href="x"><b>-</b></a></td>
+			<div class="snapshot-td-label"><a href="x">Dividend Est.</a></div></td><td><a href="x"><b>1.20 (4.00%)</b></a></td>
+		`,
+		"NONE": `
+			<div class="snapshot-td-label">EPS (ttm)</div></td><td><b>-</b></td>
+			<div class="snapshot-td-label">Book/sh</div></td><td><b>-</b></td>
+			<div class="snapshot-td-label">Dividend TTM</div></td><td><b>-</b></td>
+		`,
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(pages[r.URL.Query().Get("t")]))
+	}))
+	defer srv.Close()
+
+	s := NewScraper()
+	s.finvizBaseURL = srv.URL
+
+	fTTM, err := s.ScrapeFinviz(context.Background(), "TTM")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Abs(fTTM.EPS-(-0.09)) > 1e-6 || math.Abs(fTTM.BookValue-10.50) > 1e-6 || math.Abs(fTTM.DividendYield-0.31) > 1e-6 {
+		t.Errorf("unexpected TTM parse: %+v", fTTM)
+	}
+
+	fColored, err := s.ScrapeFinviz(context.Background(), "COLORED")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Abs(fColored.DividendYield-5.42) > 1e-6 {
+		t.Errorf("expected DY 5.42, got %+v", fColored)
+	}
+
+	fEst, err := s.ScrapeFinviz(context.Background(), "EST")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Abs(fEst.DividendYield-4.00) > 1e-6 {
+		t.Errorf("expected DY 4.00 from Dividend Est., got %+v", fEst)
+	}
+
+	fNone, err := s.ScrapeFinviz(context.Background(), "NONE")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Abs(fNone.DividendYield) > 1e-6 {
+		t.Errorf("expected DY 0, got %+v", fNone)
+	}
+}
+
+func TestGetFundamentals_FractionalAndInvestidor10Fallback(t *testing.T) {
+	var lastFundamentusPaper string
+	fundSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastFundamentusPaper = r.URL.Query().Get("papel")
+		switch lastFundamentusPaper {
+		case "PETR4":
+			_, _ = w.Write([]byte(`
+				<td class="label w2"><span class="txt">LPA</span></td><td class="data w2"><span class="txt">8,00</span></td>
+				<td class="label w2"><span class="txt">VPA</span></td><td class="data w2"><span class="txt">32,00</span></td>
+				<td class="label"><span class="txt">Div. Yield</span></td><td class="data"><span class="txt">10,0%</span></td>
+			`))
+		case "XXXX3":
+			_, _ = w.Write([]byte(`
+				<td class="label"><span class="txt">Setor</span></td>
+				<td class="data"><span class="txt"><a href="resultado.php?setor=1">Financeiro</a></span></td>
+			`))
+		case "NOI10":
+			_, _ = w.Write([]byte(`<html><body>Nenhum papel encontrado</body></html>`))
+		default:
+			_, _ = w.Write([]byte(`<html><body>Nenhum papel encontrado</body></html>`))
+		}
+	}))
+	defer fundSrv.Close()
+
+	i10Mode := "ok"
+	i10Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bdrs/abcd34/":
+			_, _ = w.Write([]byte(`
+				<div class="_card cotacao"><div class="_card-header"><div><span title="Cotação">Cotação</span></div></div><div class="_card-body"><div class="stockCurrentQuotation"><span class="value">R$ 100,00</span></div></div></div>
+				<div class="_card val"><div class="_card-header"><div><span title="P/L">P/L</span></div></div><div class="_card-body"><span>20,00</span></div></div>
+				<div class="_card vp"><div class="_card-header"><div><span title="P/VP">P/VP</span></div></div><div class="_card-body"><span>2,00</span></div></div>
+				<div class="_card dy"><div class="_card-header"><div><span title="DY">DY</span></div></div><div class="_card-body"><span>4,00%</span></div></div>
+				<span class="title">Setor</span><span class="value">Tecnologia</span>
+			`))
+		case "/fiis/abcd11/":
+			_, _ = w.Write([]byte(`
+				<p>tipo Fundo de Papel e do segmento Títulos e Valores Mobiliários.</p>
+				<div class="_card cotacao"><div class="_card-header"><div><span title="Cotação">ABCD11 Cotação</span></div></div><div class="_card-body"><span class="value">R$ 90,00</span></div></div>
+				<div class="_card dy"><div class="_card-header"><div><span title="Dividend Yield">ABCD11 DY (12M)</span></div></div><div class="_card-body"><span>9,50%</span></div></div>
+				<div class="_card vp"><div class="_card-header"><div><span title="P/VP">P/VP</span></div></div><div class="_card-body"><span>0,90</span></div></div>
+				<div class="cell"><div class="desc"><span class="name">VAL. PATRIMONIAL P/ COTA</span><div class="value"><span>R$ 100,00</span></div></div></div>
+			`))
+		case "/fiis/etfd11/":
+			w.WriteHeader(http.StatusGone)
+		case "/etfs/etfd11/":
+			_, _ = w.Write([]byte(`
+				<div class="_card cotacao"><div class="_card-header"><div><span>Valor atual</span></div></div><div class="_card-body"><div class="etfCurrentQuotation"><span class="value">R$ 110,00</span></div></div></div>
+				<div class="_card dy"><div class="_card-header"><div><span title="DY">DY</span></div></div><div class="_card-body"><span>8,50%</span></div></div>
+			`))
+		case "/fiis/acum11/":
+			_, _ = w.Write([]byte(`
+				<div class="_card dy"><div class="_card-header"><div><span title="DY">DY</span></div></div><div class="_card-body"><span>0,00%</span></div></div>
+			`))
+		case "/etfs/acum11/":
+			_, _ = w.Write([]byte(`
+				<div class="_card dy"><div class="_card-header"><div><span title="DY">DY</span></div></div><div class="_card-body"><span>0,00%</span></div></div>
+			`))
+		case "/acoes/xxxx3/":
+			if i10Mode == "fail" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`
+				<div class="_card cotacao"><div class="_card-header"><div><span title="Cotação">Cotação</span></div></div><div class="_card-body"><span class="value">R$ 40,00</span></div></div>
+				<div class="_card val"><div class="_card-header"><div><span title="P/L">P/L</span></div></div><div class="_card-body"><span>8,00</span></div></div>
+				<div class="_card vp"><div class="_card-header"><div><span title="P/VP">P/VP</span></div></div><div class="_card-body"><span>1,00</span></div></div>
+				<div class="_card dy"><div class="_card-header"><div><span title="DY">DY</span></div></div><div class="_card-body"><span>6,00%</span></div></div>
+			`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer i10Srv.Close()
+
+	s := NewScraper()
+	s.fundamentusBaseURL = fundSrv.URL
+	s.investidor10BaseURL = i10Srv.URL
+
+	// Fractional B3 ticker strips 'F' for Fundamentus lookup and preserves original ticker
+	fFrac, err := s.GetFundamentals(context.Background(), "PETR4F")
+	if err != nil {
+		t.Fatalf("unexpected fractional error: %v", err)
+	}
+	if lastFundamentusPaper != "PETR4" || fFrac.Ticker != "PETR4F" {
+		t.Errorf("expected lookup PETR4 and ticker PETR4F, got lookup=%s ticker=%s", lastFundamentusPaper, fFrac.Ticker)
+	}
+
+	// BDR fallback to Investidor10 computes EPS, BookValue, Graham, DY and Sector
+	fBDR, err := s.GetFundamentals(context.Background(), "ABCD34")
+	if err != nil {
+		t.Fatalf("unexpected BDR error: %v", err)
+	}
+	if fBDR.Ticker != "ABCD34" || math.Abs(fBDR.EPS-5.0) > 1e-6 || math.Abs(fBDR.BookValue-50.0) > 1e-6 || math.Abs(fBDR.DividendYield-4.0) > 1e-6 || fBDR.Sector != "Tecnologia" {
+		t.Errorf("unexpected BDR fundamentals: %+v", fBDR)
+	}
+	if fBDR.GrahamValue <= 1e-6 {
+		t.Errorf("expected Graham > 0 for BDR, got %f", fBDR.GrahamValue)
+	}
+
+	// FII/FI-Infra fallback prefers VAL. PATRIMONIAL P/ COTA and extracts FII sector
+	fFII, err := s.GetFundamentals(context.Background(), "ABCD11")
+	if err != nil {
+		t.Fatalf("unexpected FII error: %v", err)
+	}
+	if math.Abs(fFII.BookValue-100.0) > 1e-6 || math.Abs(fFII.DividendYield-9.5) > 1e-6 || fFII.Sector != "FII Papel — Recebíveis" {
+		t.Errorf("unexpected FII fundamentals: %+v", fFII)
+	}
+
+	// ETF BR skips 410 /fiis/ and resolves on /etfs/ (header without title attr)
+	fETF, err := s.GetFundamentals(context.Background(), "ETFD11")
+	if err != nil {
+		t.Fatalf("unexpected ETF error: %v", err)
+	}
+	if math.Abs(fETF.DividendYield-8.5) > 1e-6 {
+		t.Errorf("expected ETF DY 8.5, got %+v", fETF)
+	}
+
+	// Accumulation ETF returns fallbackFund when all matching routes lack numeric indicators
+	fAcum, err := s.GetFundamentals(context.Background(), "ACUM11")
+	if err != nil {
+		t.Fatalf("unexpected ACUM11 error: %v", err)
+	}
+	if math.Abs(fAcum.DividendYield) > 1e-6 {
+		t.Errorf("expected ACUM11 DY 0, got %+v", fAcum)
+	}
+
+	// Stock BR preserves Fundamentus sector when Investidor10 lacks sector
+	fStock, err := s.GetFundamentals(context.Background(), "XXXX3")
+	if err != nil {
+		t.Fatalf("unexpected XXXX3 error: %v", err)
+	}
+	if fStock.Sector != "Financeiro" || math.Abs(fStock.EPS-5.0) > 1e-6 || math.Abs(fStock.BookValue-40.0) > 1e-6 {
+		t.Errorf("unexpected XXXX3 merged fundamentals: %+v", fStock)
+	}
+
+	// When Investidor10 fails but Fundamentus returned HTTP 200, returns Fundamentus result
+	i10Mode = "fail"
+	fFallback, err := s.GetFundamentals(context.Background(), "XXXX3")
+	if err != nil {
+		t.Fatalf("unexpected XXXX3 fallback error: %v", err)
+	}
+	if fFallback.Sector != "Financeiro" || fFallback.Ticker != "XXXX3" {
+		t.Errorf("unexpected XXXX3 fallback: %+v", fFallback)
+	}
+
+	// Short ticker helper branch
+	cats := investidor10CategoriesForB3Ticker("AB")
+	if len(cats) != 1 || cats[0] != "acoes" {
+		t.Errorf("unexpected categories for short ticker: %v", cats)
 	}
 }
 

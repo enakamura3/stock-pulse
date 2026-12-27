@@ -290,6 +290,9 @@ func (s *Service) GetPortfolioDetails(ctx context.Context, portfolioID, userID s
 					pos.GrahamValue = f.GrahamValue
 					pos.BazinValue = f.BazinValue
 					pos.DividendYield = f.DividendYield
+					if pos.BazinValue <= calculator.FinancialEpsilon && pos.CurrentPrice > calculator.FinancialEpsilon {
+						pos.BazinValue = calculator.CalculateBazinValue(pos.CurrentPrice, pos.DividendYield)
+					}
 					pos.PVP, pos.PE = calculator.CalculateValuationRatios(pos.CurrentPrice, f.BookValue, f.EPS)
 					fundSector = market.NormalizeSector(f.Sector)
 				}
