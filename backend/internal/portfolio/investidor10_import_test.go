@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -750,4 +751,57 @@ func TestService_Investidor10Import_ExplicitSplitAndReverseSplitEventRows(t *tes
 	assert.InDelta(t, 2.0, gotGRUPBuy.UnitPrice, 1e-6)
 	assert.InDelta(t, 10.0, gotGRUPRevSplit.Quantity, 1e-6)
 	assert.Equal(t, "BRL", gotGRUPRevSplit.Currency)
+}
+
+func TestService_Investidor10Import_Delisted404FallbackAndNegativeCache(t *testing.T) {
+	i10Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wallet/public/123456/entries" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"data": [
+				{"id":1,"type_investment":"FIIs","ticker":"OLD11","date":"10/01/2025","type":"Compra","qty":"10","qty_adjusted":"10","price_raw":"100","price_adjusted_raw":"100","source":"MANUAL","currency":"R$"},
+				{"id":2,"type_investment":"FIIs","ticker":"OLD11","date":"15/01/2025","type":"Compra","qty":"5","qty_adjusted":"5","price_raw":"102","price_adjusted_raw":"102","source":"MANUAL","currency":"R$"},
+				{"id":3,"type_investment":"Ações","ticker":"FAIL3","date":"20/01/2025","type":"Compra","qty":"1","qty_adjusted":"1","price_raw":"10","price_adjusted_raw":"10","source":"MANUAL","currency":"R$"},
+				{"id":4,"type_investment":"Ações","ticker":"FAIL3","date":"21/01/2025","type":"Compra","qty":"1","qty_adjusted":"1","price_raw":"10","price_adjusted_raw":"10","source":"MANUAL","currency":"R$"}
+			],
+			"total": 4
+		}`))
+	}))
+	defer i10Srv.Close()
+
+	s, repo, _, mp := setupServiceTest()
+	s.i10BaseURL = i10Srv.URL
+
+	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
+	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)
+
+	// OLD11: missing in DB, Yahoo returns 404 -> created locally once, warning emitted once, both rows imported, no backfill call
+	repo.On("GetAssetMetadataByTicker", mock.Anything, "OLD11").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
+	mp.On("GetQuote", mock.Anything, "OLD11").Return((*market.Quote)(nil), errors.New("api do yahoo finance retornou status 404")).Once()
+	repo.On("CreateAsset", mock.Anything, "OLD11", "OLD11", "FII", "BRL").Return("a-old", nil).Once()
+	repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
+		return tx.Ticker == "OLD11" && tx.AssetID == "a-old"
+	})).Return(&Transaction{ID: "tx-old"}, nil).Twice()
+
+	// FAIL3: non-404 DB error -> cached negatively after 1 call, both rows report error
+	repo.On("GetAssetMetadataByTicker", mock.Anything, "FAIL3").Return((*AssetMetadata)(nil), errors.New("db down")).Once()
+
+	res, err := s.ImportInvestidor10Portfolio(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.Success)
+	assert.Len(t, res.Errors, 2)
+	require.Len(t, res.Warnings, 1)
+	assert.Contains(t, res.Warnings[0], "OLD11")
+	mp.AssertNumberOfCalls(t, "GetQuote", 1)
+	repo.AssertNumberOfCalls(t, "GetAssetMetadataByTicker", 2)
+
+	// Cover fallback defaults (empty assetType and empty currency) and CreateAsset failure
+	s2, repo2, _, mp2 := setupServiceTest()
+	repo2.On("GetAssetMetadataByTicker", mock.Anything, "HIST3").Return((*AssetMetadata)(nil), pgx.ErrNoRows).Once()
+	mp2.On("GetQuote", mock.Anything, "HIST3").Return((*market.Quote)(nil), errors.New("api do yahoo finance retornou status 404")).Once()
+	repo2.On("CreateAsset", mock.Anything, "HIST3", "HIST3", "STOCK_BR", "BRL").Return("", errors.New("insert error")).Once()
+	_, _, _, _, err = s2.resolveOrCreateAssetForImport(context.Background(), "HIST3", "", "")
+	assert.ErrorContains(t, err, "erro ao registrar ativo histórico localmente")
 }
