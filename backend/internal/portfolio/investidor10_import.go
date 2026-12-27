@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/cookiejar"
@@ -181,6 +182,7 @@ func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash s
 	if err != nil {
 		return nil, fmt.Errorf("erro ao acessar o link do Investidor10")
 	}
+	_, _ = io.Copy(io.Discard, initResp.Body)
 	initResp.Body.Close()
 	if initResp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("não foi possível acessar o link do Investidor10 (status %d)", initResp.StatusCode)
@@ -279,6 +281,13 @@ func mapInvestidor10TxType(rawType, rawSource string) (string, bool) {
 	return "", false
 }
 
+func i10TxSortRank(txType string) int {
+	if txType == "SELL" || txType == "CONVERSION_OUT" {
+		return 1
+	}
+	return 0
+}
+
 func mapAndClassifyInvestidor10Entries(
 	portfolioID string,
 	entries []i10Entry,
@@ -327,7 +336,7 @@ func mapAndClassifyInvestidor10Entries(
 			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): quantidade inválida", rowNum, ticker))
 			continue
 		}
-		if price < -1e-6 || (price <= 1e-6 && txType != "BONUS") {
+		if price < -1e-6 || (price <= 1e-6 && txType != "BONUS" && txType != "CONVERSION_OUT") {
 			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): preço inválido", rowNum, ticker))
 			continue
 		}
@@ -353,6 +362,9 @@ func mapAndClassifyInvestidor10Entries(
 	}
 
 	sort.SliceStable(mapped, func(i, j int) bool {
+		if mapped[i].tx.ExecutedAt.Equal(mapped[j].tx.ExecutedAt) {
+			return i10TxSortRank(mapped[i].tx.Type) < i10TxSortRank(mapped[j].tx.Type)
+		}
 		return mapped[i].tx.ExecutedAt.Before(mapped[j].tx.ExecutedAt)
 	})
 
@@ -383,19 +395,20 @@ func (s *Service) resolveInvestidor10Import(
 	ctx context.Context,
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
-) ([]mappedI10Entry, int, []string, error) {
-	if _, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID); err != nil {
-		return nil, 0, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
+) (*Portfolio, []mappedI10Entry, int, []Transaction, []string, error) {
+	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
+	if err != nil {
+		return nil, nil, 0, nil, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
 	}
 
 	walletID, hash, err := parseInvestidor10PublicURL(req.URL)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, nil, 0, nil, nil, err
 	}
 
 	entries, err := s.fetchInvestidor10Entries(ctx, walletID, hash)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, nil, 0, nil, nil, err
 	}
 
 	useAdjusted := true
@@ -405,7 +418,7 @@ func (s *Service) resolveInvestidor10Import(
 
 	existingTxs, _ := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
 	mapped, errs := mapAndClassifyInvestidor10Entries(portfolioID, entries, existingTxs, useAdjusted)
-	return mapped, len(entries), errs, nil
+	return p, mapped, len(entries), existingTxs, errs, nil
 }
 
 // PreviewInvestidor10Import busca os lançamentos do link restrito sem gravá-los e retorna o resumo para confirmação.
@@ -414,7 +427,7 @@ func (s *Service) PreviewInvestidor10Import(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*Investidor10PreviewResult, error) {
-	mapped, totalFetched, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	_, mapped, totalFetched, _, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +478,7 @@ func (s *Service) ImportInvestidor10Portfolio(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*BulkImportResult, error) {
-	mapped, _, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	p, mapped, _, existingTxs, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -474,16 +487,81 @@ func (s *Service) ImportInvestidor10Portfolio(
 		Errors: errs,
 	}
 
+	type cachedAsset struct {
+		id       string
+		currency string
+	}
+	type backfillTarget struct {
+		ticker       string
+		currency     string
+		earliestDate time.Time
+	}
+
+	assetCache := make(map[string]cachedAsset)
+	fxCache := make(map[string]float64)
+	backfillTargets := make(map[string]backfillTarget)
+	allTxs := append([]Transaction(nil), existingTxs...)
+
 	for _, item := range mapped {
 		if item.isDuplicate {
 			res.Skipped++
 			continue
 		}
-		if _, err := s.AddTransaction(ctx, userID, item.tx); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", item.tx.Ticker, item.tx.ExecutedAt.Format("2006-01-02"), err.Error()))
+
+		tx := item.tx
+		cached, ok := assetCache[tx.Ticker]
+		if !ok {
+			assetID, currency, err := s.resolveOrCreateAsset(ctx, tx.Ticker, tx.AssetType)
+			if err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", tx.Ticker, tx.ExecutedAt.Format("2006-01-02"), err.Error()))
+				continue
+			}
+			cached = cachedAsset{id: assetID, currency: currency}
+			assetCache[tx.Ticker] = cached
+		}
+
+		tx.AssetID = cached.id
+
+		fxKey := cached.currency + "|" + tx.ExecutedAt.Format("2006-01-02")
+		rate, hasRate := fxCache[fxKey]
+		if !hasRate {
+			rate = s.resolveTransactionExchangeRate(ctx, cached.currency, p.BaseCurrency, tx.ExecutedAt, tx.ExchangeRate)
+			fxCache[fxKey] = rate
+		}
+		tx.ExchangeRate = rate
+
+		if tx.Type == "SELL" || tx.Type == "CONVERSION_OUT" {
+			if err := validateSellQuantityFromTxs(allTxs, tx.AssetID, tx.Ticker, "", tx.Quantity, tx.ExecutedAt); err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", tx.Ticker, tx.ExecutedAt.Format("2006-01-02"), err.Error()))
+				continue
+			}
+			tx.TotalCost = (tx.Quantity * tx.UnitPrice) - tx.Fee
+		} else {
+			tx.TotalCost = (tx.Quantity * tx.UnitPrice) + tx.Fee
+		}
+
+		if _, err := s.repo.CreateTransaction(ctx, tx); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", tx.Ticker, tx.ExecutedAt.Format("2006-01-02"), err.Error()))
 			continue
 		}
+
+		appended := *tx
+		appended.CreatedAt = time.Now()
+		allTxs = append(allTxs, appended)
+
+		if _, exists := backfillTargets[tx.AssetID]; !exists {
+			backfillTargets[tx.AssetID] = backfillTarget{
+				ticker:       tx.Ticker,
+				currency:     cached.currency,
+				earliestDate: tx.ExecutedAt,
+			}
+		}
+
 		res.Success++
+	}
+
+	for assetID, target := range backfillTargets {
+		s.triggerAssetBackfillAsync(assetID, target.ticker, target.currency, p.BaseCurrency, target.earliestDate)
 	}
 
 	return res, nil

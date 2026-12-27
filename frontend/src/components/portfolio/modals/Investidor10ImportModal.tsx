@@ -138,6 +138,7 @@ export default function Investidor10ImportModal({
             className="btn-secondary"
             aria-label="Fechar importação Investidor10"
             onClick={handleClose}
+            disabled={isImporting}
             style={{ padding: '0.25rem 0.6rem', fontSize: '0.8rem' }}
           >
             ✕

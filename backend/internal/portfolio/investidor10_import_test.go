@@ -266,7 +266,9 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		assert.Equal(t, 1, preview.ByCategory["OUTROS"])
 		assert.Equal(t, 1, preview.ByCurrency["USD"])
 
-		// Now test ImportInvestidor10Portfolio with use_adjusted = false (covers AddTransaction success and error)
+		// Now test ImportInvestidor10Portfolio with use_adjusted = false:
+		// covers same-day SELL after BUY ordering, zero-price CONVERSION_OUT,
+		// asset/FX cache hits, insufficient sell balance, resolveOrCreateAsset error, and CreateTransaction error.
 		smallSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/wallet/public/123456/entries" {
 				w.WriteHeader(http.StatusOK)
@@ -275,10 +277,19 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(i10EntriesPage{
 				Data: []i10Entry{
 					{ID: 1, TypeInvestment: "Ações", Ticker: "PETR4", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, PriceRaw: 30},
-					{ID: 2, TypeInvestment: "Ações", Ticker: "VALE3", Date: "11/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 5, PriceRaw: 50},
-					{ID: 3, TypeInvestment: "Ações", Ticker: "FAIL3", Date: "12/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 5, PriceRaw: 20},
+					// Reverse-ordered same-day SELL + BUY for VALE3 (must sort BUY before SELL)
+					{ID: 2, TypeInvestment: "Ações", Ticker: "VALE3", Date: "11/01/2025", Type: "Venda", Source: "MANUAL", Currency: "R$", Qty: 3, PriceRaw: 55},
+					{ID: 3, TypeInvestment: "Ações", Ticker: "VALE3", Date: "11/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 5, PriceRaw: 50},
+					// Zero-price CONVERSION_OUT for remaining VALE3 (2 shares)
+					{ID: 4, TypeInvestment: "Ações", Ticker: "VALE3", Date: "12/01/2025", Type: "Venda", Source: "CONVERSÃO", Currency: "R$", Qty: 2, PriceRaw: 0},
+					// Insufficient sell balance (no remaining VALE3)
+					{ID: 5, TypeInvestment: "Ações", Ticker: "VALE3", Date: "13/01/2025", Type: "Venda", Source: "MANUAL", Currency: "R$", Qty: 5, PriceRaw: 60},
+					// CreateTransaction DB failure
+					{ID: 6, TypeInvestment: "Ações", Ticker: "FAIL3", Date: "14/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 5, PriceRaw: 20},
+					// resolveOrCreateAsset failure
+					{ID: 7, TypeInvestment: "Ações", Ticker: "NOASSET3", Date: "15/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 1, PriceRaw: 10},
 				},
-				Total: 3,
+				Total: 7,
 			})
 		}))
 		defer smallSrv.Close()
@@ -290,11 +301,12 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		repo.On("GetAssetMetadataByTicker", mock.Anything, "FAIL3").Return(&AssetMetadata{ID: "a-fail", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
 		repo.On("GetAssetByTicker", mock.Anything, "FAIL3").Return("a-fail", nil)
 		repo.On("GetDailyPrices", mock.Anything, "a-fail", mock.Anything, mock.Anything).Return([]DailyPrice{}, nil)
+		repo.On("GetAssetMetadataByTicker", mock.Anything, "NOASSET3").Return((*AssetMetadata)(nil), errors.New("db error"))
 		ms.On("GetHistoricalPrices", mock.Anything, "VALE3", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
 		ms.On("GetHistoricalPrices", mock.Anything, "FAIL3", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
 			return tx.Ticker == "VALE3"
-		})).Return(&Transaction{ID: "new-1"}, nil).Once()
+		})).Return(&Transaction{ID: "new-vale"}, nil)
 		repo.On("CreateTransaction", mock.Anything, mock.MatchedBy(func(tx *Transaction) bool {
 			return tx.Ticker == "FAIL3"
 		})).Return((*Transaction)(nil), errors.New("db fail")).Once()
@@ -306,7 +318,7 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		})
 		assert.NoError(t, err)
 		assert.Equal(t, 1, impRes.Skipped)
-		assert.Equal(t, 1, impRes.Success)
-		assert.Len(t, impRes.Errors, 1)
+		assert.Equal(t, 3, impRes.Success)
+		assert.Len(t, impRes.Errors, 3)
 	})
 }

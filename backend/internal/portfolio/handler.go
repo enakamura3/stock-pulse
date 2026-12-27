@@ -725,6 +725,7 @@ func (h *Handler) parseInvestidor10Request(w http.ResponseWriter, r *http.Reques
 
 // PreviewInvestidor10Import pré-visualiza os lançamentos obtidos de um link restrito do Investidor10.
 func (h *Handler) PreviewInvestidor10Import(w http.ResponseWriter, r *http.Request) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
 	userID, portfolioID, req, ok := h.parseInvestidor10Request(w, r)
 	if !ok {
 		return
@@ -744,6 +745,7 @@ func (h *Handler) PreviewInvestidor10Import(w http.ResponseWriter, r *http.Reque
 
 // ImportInvestidor10 importa os lançamentos de um link restrito do Investidor10 para a carteira.
 func (h *Handler) ImportInvestidor10(w http.ResponseWriter, r *http.Request) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
 	userID, portfolioID, req, ok := h.parseInvestidor10Request(w, r)
 	if !ok {
 		return
