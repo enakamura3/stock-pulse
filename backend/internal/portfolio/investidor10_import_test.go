@@ -38,6 +38,13 @@ func TestFlexFloat_UnmarshalJSON(t *testing.T) {
 	assert.InDelta(t, 0, float64(f), 1e-6)
 
 	assert.Error(t, f.UnmarshalJSON([]byte(`"abc"`)))
+
+	var q i10QtyField
+	assert.NoError(t, q.UnmarshalJSON([]byte(`"De 1 para 10"`)))
+	assert.InDelta(t, 0, float64(q), 1e-6)
+	assert.NoError(t, q.UnmarshalJSON([]byte(`"12.5"`)))
+	assert.InDelta(t, 12.5, float64(q), 1e-6)
+	assert.Error(t, q.UnmarshalJSON([]byte(`"xyz"`)))
 }
 
 func TestParseInvestidor10PublicURL(t *testing.T) {
@@ -97,6 +104,14 @@ func TestMapInvestidor10Types(t *testing.T) {
 	tx, ok = mapInvestidor10TxType("Venda", "MANUAL")
 	assert.True(t, ok)
 	assert.Equal(t, "SELL", tx)
+
+	tx, ok = mapInvestidor10TxType("Desdobramento", "EVENTO")
+	assert.True(t, ok)
+	assert.Equal(t, "SPLIT", tx)
+
+	tx, ok = mapInvestidor10TxType("Grupamento", "EVENTO")
+	assert.True(t, ok)
+	assert.Equal(t, "REVERSE_SPLIT", tx)
 
 	_, ok = mapInvestidor10TxType("Outro", "MANUAL")
 	assert.False(t, ok)
@@ -666,4 +681,72 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 3, rePreview.SkippedCount)
 	assert.Equal(t, 0, rePreview.NewCount)
+}
+
+func TestService_Investidor10Import_ExplicitSplitAndReverseSplitEventRows(t *testing.T) {
+	// Simulates Investidor10 JSON containing explicit Desdobramento / Grupamento rows
+	// with descriptive qty ("De N para N"), qty_event ({from, to}), source="EVENTO" and currency="".
+	// No calls to Yahoo Finance should happen for these tickers.
+	i10Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wallet/public/123456/entries" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"data": [
+				{"id":1,"type_investment":"Stocks","ticker":"AAPL","date":"10/01/2025","type":"Compra","qty":"10.00000000","qty_adjusted":"40.00000000","price_raw":"200.00","price_adjusted_raw":"50.00","source":"MANUAL","currency":"US$"},
+				{"id":2,"type_investment":"Stocks","ticker":"AAPL","date":"15/03/2025","type":"Desdobramento","qty":"De 1 para 4","qty_event":{"from":1,"to":4},"qty_adjusted":"0","price_raw":"0","price_adjusted_raw":"0","source":"EVENTO","currency":""},
+				{"id":3,"type_investment":"Ações","ticker":"GRUP3","date":"10/01/2025","type":"Compra","qty":"100.00000000","qty_adjusted":"10.00000000","price_raw":"2.00","price_adjusted_raw":"20.00","source":"MANUAL","currency":"R$"},
+				{"id":4,"type_investment":"Ações","ticker":"GRUP3","date":"20/04/2025","type":"Grupamento","qty":"De 10 para 1","qty_event":{"from":10,"to":1},"qty_adjusted":"0","price_raw":"0","price_adjusted_raw":"0","source":"EVENTO","currency":""}
+			],
+			"total": 4
+		}`))
+	}))
+	defer i10Srv.Close()
+
+	s, repo, _, _ := setupServiceTest()
+	s.i10BaseURL = i10Srv.URL
+	s.yahooBaseURL = "http://127.0.0.1:1" // must never be called when explicit events exist
+
+	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
+	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)
+
+	preview, err := s.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
+	require.NoError(t, err)
+	assert.Equal(t, 4, preview.TotalFetched)
+	assert.Equal(t, 4, preview.NewCount)
+	assert.Equal(t, 0, preview.ErrorCount)
+	assert.Empty(t, preview.Warnings)
+	assert.Equal(t, 0, preview.ReconstructedSplits)
+	// AAPL explicit split inherits USD from AAPL trade
+	assert.Equal(t, 2, preview.ByCurrency["USD"])
+	assert.Equal(t, 2, preview.ByCurrency["BRL"])
+
+	require.Len(t, preview.Sample, 4)
+	var gotAAPLBuy, gotAAPLSplit, gotGRUPBuy, gotGRUPRevSplit *Investidor10PreviewItem
+	for i := range preview.Sample {
+		item := &preview.Sample[i]
+		switch item.Ticker + ":" + item.Type {
+		case "AAPL:BUY":
+			gotAAPLBuy = item
+		case "AAPL:SPLIT":
+			gotAAPLSplit = item
+		case "GRUP3:BUY":
+			gotGRUPBuy = item
+		case "GRUP3:REVERSE_SPLIT":
+			gotGRUPRevSplit = item
+		}
+	}
+	require.NotNil(t, gotAAPLBuy)
+	require.NotNil(t, gotAAPLSplit)
+	require.NotNil(t, gotGRUPBuy)
+	require.NotNil(t, gotGRUPRevSplit)
+	assert.InDelta(t, 10.0, gotAAPLBuy.Quantity, 1e-6)
+	assert.InDelta(t, 200.0, gotAAPLBuy.UnitPrice, 1e-6)
+	assert.InDelta(t, 4.0, gotAAPLSplit.Quantity, 1e-6)
+	assert.Equal(t, "USD", gotAAPLSplit.Currency)
+	assert.InDelta(t, 100.0, gotGRUPBuy.Quantity, 1e-6)
+	assert.InDelta(t, 2.0, gotGRUPBuy.UnitPrice, 1e-6)
+	assert.InDelta(t, 10.0, gotGRUPRevSplit.Quantity, 1e-6)
+	assert.Equal(t, "BRL", gotGRUPRevSplit.Currency)
 }

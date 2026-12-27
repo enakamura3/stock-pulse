@@ -94,18 +94,45 @@ func (f *flexFloat) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type i10QtyEvent struct {
+	From flexFloat `json:"from"`
+	To   flexFloat `json:"to"`
+}
+
+type i10QtyField float64
+
+func (q *i10QtyField) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if strings.HasPrefix(s, `"`) {
+		var str string
+		if err := json.Unmarshal(data, &str); err == nil {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(str)), "de ") {
+				*q = 0
+				return nil
+			}
+		}
+	}
+	var f flexFloat
+	if err := f.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	*q = i10QtyField(f)
+	return nil
+}
+
 type i10Entry struct {
-	ID               int64     `json:"id"`
-	TypeInvestment   string    `json:"type_investment"`
-	Ticker           string    `json:"ticker"`
-	Date             string    `json:"date"`
-	Type             string    `json:"type"`
-	Source           string    `json:"source"`
-	Currency         string    `json:"currency"`
-	Qty              flexFloat `json:"qty"`
-	QtyAdjusted      flexFloat `json:"qty_adjusted"`
-	PriceRaw         flexFloat `json:"price_raw"`
-	PriceAdjustedRaw flexFloat `json:"price_adjusted_raw"`
+	ID               int64        `json:"id"`
+	TypeInvestment   string       `json:"type_investment"`
+	Ticker           string       `json:"ticker"`
+	Date             string       `json:"date"`
+	Type             string       `json:"type"`
+	Source           string       `json:"source"`
+	Currency         string       `json:"currency"`
+	Qty              i10QtyField  `json:"qty"`
+	QtyEvent         *i10QtyEvent `json:"qty_event,omitempty"`
+	QtyAdjusted      flexFloat    `json:"qty_adjusted"`
+	PriceRaw         flexFloat    `json:"price_raw"`
+	PriceAdjustedRaw flexFloat    `json:"price_adjusted_raw"`
 }
 
 type i10EntriesPage struct {
@@ -114,16 +141,17 @@ type i10EntriesPage struct {
 }
 
 type parsedI10Entry struct {
-	ticker    string
-	assetType string
-	currency  string
-	txType    string
-	source    string
-	execTime  time.Time
-	rawQty    float64
-	rawPrice  float64
-	adjQty    float64
-	adjPrice  float64
+	ticker      string
+	assetType   string
+	currency    string
+	hasCurrency bool
+	txType      string
+	source      string
+	execTime    time.Time
+	rawQty      float64
+	rawPrice    float64
+	adjQty      float64
+	adjPrice    float64
 }
 
 type yahooSplitEvent struct {
@@ -275,7 +303,7 @@ func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash s
 		decodeErr := json.NewDecoder(io.LimitReader(pageResp.Body, i10MaxResponseBytes)).Decode(&page)
 		pageResp.Body.Close()
 		if decodeErr != nil {
-			return nil, fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10")
+			return nil, fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10 (%T)", decodeErr)
 		}
 		if len(page.Data) == 0 {
 			break
@@ -455,6 +483,12 @@ func mapInvestidor10TxType(rawType, rawSource string) (string, bool) {
 	t := strings.ToLower(strings.TrimSpace(rawType))
 	src := strings.ToUpper(strings.TrimSpace(rawSource))
 
+	if t == "desdobramento" {
+		return "SPLIT", true
+	}
+	if t == "grupamento" {
+		return "REVERSE_SPLIT", true
+	}
 	if strings.Contains(src, "BÔNUS") || strings.Contains(src, "BONUS") {
 		return "BONUS", true
 	}
@@ -514,40 +548,55 @@ func parseInvestidor10Entries(entries []i10Entry) ([]parsedI10Entry, []string) {
 
 		rawQty := float64(entry.Qty)
 		rawPrice := float64(entry.PriceRaw)
-		adjQty := rawQty
-		if float64(entry.QtyAdjusted) > 1e-6 {
-			adjQty = float64(entry.QtyAdjusted)
+		isExplicitSplit := txType == "SPLIT" || txType == "REVERSE_SPLIT"
+		if isExplicitSplit {
+			if entry.QtyEvent != nil && float64(entry.QtyEvent.From) > 1e-6 && float64(entry.QtyEvent.To) > 1e-6 {
+				if txType == "SPLIT" {
+					rawQty = float64(entry.QtyEvent.To) / float64(entry.QtyEvent.From)
+				} else {
+					rawQty = float64(entry.QtyEvent.From) / float64(entry.QtyEvent.To)
+				}
+			}
+			rawPrice = 0
 		}
+		adjQty := rawQty
 		adjPrice := rawPrice
-		if float64(entry.PriceAdjustedRaw) > 1e-6 {
-			adjPrice = float64(entry.PriceAdjustedRaw)
+		if !isExplicitSplit {
+			if float64(entry.QtyAdjusted) > 1e-6 {
+				adjQty = float64(entry.QtyAdjusted)
+			}
+			if float64(entry.PriceAdjustedRaw) > 1e-6 {
+				adjPrice = float64(entry.PriceAdjustedRaw)
+			}
 		}
 
 		if rawQty <= 1e-6 {
 			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): quantidade inválida", rowNum, ticker))
 			continue
 		}
-		if rawPrice < -1e-6 || (rawPrice <= 1e-6 && txType != "BONUS" && txType != "CONVERSION_OUT") {
+		if rawPrice < -1e-6 || (rawPrice <= 1e-6 && txType != "BONUS" && txType != "CONVERSION_OUT" && !isExplicitSplit) {
 			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): preço inválido", rowNum, ticker))
 			continue
 		}
 
+		hasCurrency := strings.TrimSpace(entry.Currency) != ""
 		currency := "BRL"
 		if strings.Contains(strings.ToUpper(entry.Currency), "US") {
 			currency = "USD"
 		}
 
 		parsed = append(parsed, parsedI10Entry{
-			ticker:    ticker,
-			assetType: mapInvestidor10AssetType(entry.TypeInvestment),
-			currency:  currency,
-			txType:    txType,
-			source:    strings.TrimSpace(entry.Source),
-			execTime:  execTime.UTC(),
-			rawQty:    rawQty,
-			rawPrice:  rawPrice,
-			adjQty:    adjQty,
-			adjPrice:  adjPrice,
+			ticker:      ticker,
+			assetType:   mapInvestidor10AssetType(entry.TypeInvestment),
+			currency:    currency,
+			hasCurrency: hasCurrency,
+			txType:      txType,
+			source:      strings.TrimSpace(entry.Source),
+			execTime:    execTime.UTC(),
+			rawQty:      rawQty,
+			rawPrice:    rawPrice,
+			adjQty:      adjQty,
+			adjPrice:    adjPrice,
 		})
 	}
 
@@ -602,41 +651,57 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 
 	for _, ticker := range tickerOrder {
 		tEntries := byTicker[ticker]
+		var tTrades []parsedI10Entry
+		var tExplicitSplits []parsedI10Entry
+		for _, e := range tEntries {
+			if e.txType == "SPLIT" || e.txType == "REVERSE_SPLIT" {
+				tExplicitSplits = append(tExplicitSplits, e)
+			} else {
+				tTrades = append(tTrades, e)
+			}
+		}
+
 		useRawWithSplits := !useAdjusted
 		var synthSplits []yahooSplitEvent
 
 		if useAdjusted {
-			hasSplitDiff := false
-			minDate := tEntries[0].execTime
-			for _, e := range tEntries {
-				if math.Abs(e.adjQty-e.rawQty) > 1e-4 {
-					hasSplitDiff = true
-				}
-				if e.execTime.Before(minDate) {
-					minDate = e.execTime
-				}
-			}
-
-			if !hasSplitDiff {
+			if len(tExplicitSplits) > 0 {
+				// Investidor10 já enviou os eventos explícitos de desdobramento/grupamento:
+				// usa os lançamentos originais e os eventos do próprio Investidor10 sem chamar o Yahoo Finance.
 				useRawWithSplits = true
-			} else if hasAdjustedEntriesWithoutSplit(ticker, tEntries, existingTxs) {
-				warnings = append(warnings, fmt.Sprintf("Aviso (%s): lançamentos ajustados já existentes detectados; mantendo modo ajustado para evitar duplicidade", ticker))
 			} else {
-				p1 := minDate.AddDate(0, 0, -5).Unix()
-				p2 := time.Now().UTC().AddDate(0, 0, 2).Unix()
-				if yahooSplits, err := s.fetchYahooSplits(ctx, ticker, p1, p2); err == nil {
-					if matched, ok := matchYahooSplitsToEntries(tEntries, yahooSplits); ok {
-						useRawWithSplits = true
-						synthSplits = matched
+				hasSplitDiff := false
+				minDate := tTrades[0].execTime
+				for _, e := range tTrades {
+					if math.Abs(e.adjQty-e.rawQty) > 1e-4 {
+						hasSplitDiff = true
+					}
+					if e.execTime.Before(minDate) {
+						minDate = e.execTime
 					}
 				}
-				if !useRawWithSplits {
-					warnings = append(warnings, fmt.Sprintf("Aviso (%s): não foi possível reconstruir desdobramentos via Yahoo Finance; usando quantidades/preços ajustados", ticker))
+
+				if !hasSplitDiff {
+					useRawWithSplits = true
+				} else if hasAdjustedEntriesWithoutSplit(ticker, tTrades, existingTxs) {
+					warnings = append(warnings, fmt.Sprintf("Aviso (%s): lançamentos ajustados já existentes detectados; mantendo modo ajustado para evitar duplicidade", ticker))
+				} else {
+					p1 := minDate.AddDate(0, 0, -5).Unix()
+					p2 := time.Now().UTC().AddDate(0, 0, 2).Unix()
+					if yahooSplits, err := s.fetchYahooSplits(ctx, ticker, p1, p2); err == nil {
+						if matched, ok := matchYahooSplitsToEntries(tTrades, yahooSplits); ok {
+							useRawWithSplits = true
+							synthSplits = matched
+						}
+					}
+					if !useRawWithSplits {
+						warnings = append(warnings, fmt.Sprintf("Aviso (%s): não foi possível reconstruir desdobramentos via Yahoo Finance; usando quantidades/preços ajustados", ticker))
+					}
 				}
 			}
 		}
 
-		for _, e := range tEntries {
+		for _, e := range tTrades {
 			qty := e.adjQty
 			price := e.adjPrice
 			if useRawWithSplits {
@@ -656,6 +721,28 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 				},
 				source: e.source,
 			})
+		}
+
+		if useAdjusted {
+			for _, sp := range tExplicitSplits {
+				currency := sp.currency
+				if !sp.hasCurrency && len(tTrades) > 0 {
+					currency = tTrades[0].currency
+				}
+				mapped = append(mapped, mappedI10Entry{
+					tx: &Transaction{
+						PortfolioID: portfolioID,
+						Ticker:      sp.ticker,
+						AssetType:   sp.assetType,
+						Currency:    currency,
+						Type:        sp.txType,
+						Quantity:    sp.rawQty,
+						UnitPrice:   0,
+						ExecutedAt:  sp.execTime,
+					},
+					source: sp.source,
+				})
+			}
 		}
 
 		for _, sp := range synthSplits {
