@@ -213,6 +213,16 @@ func CalculateValuationRatios(currentPrice, bookValue, eps float64) (pvp, pe flo
 	return pvp, pe
 }
 
+// CalculateBazinValue calcula o preço teto de Décio Bazin (taxa mínima de 6% a.a.)
+// a partir da cotação atual e do Dividend Yield (%).
+func CalculateBazinValue(currentPrice, dividendYield float64) float64 {
+	if currentPrice <= FinancialEpsilon || dividendYield <= FinancialEpsilon {
+		return 0
+	}
+	annualDividend := currentPrice * (dividendYield / 100.0)
+	return annualDividend / 0.06
+}
+
 // CalculateTWRR calcula o Time-Weighted Rate of Return para uma série de retornos periódicos.
 func CalculateTWRR(periodReturns []float64) float64 {
 	if len(periodReturns) == 0 {

@@ -176,6 +176,27 @@ func TestService_GetFundamentals(t *testing.T) {
 		_, err := s.GetFundamentals(context.Background(), "INVALID")
 		assert.Error(t, err)
 	})
+
+	t.Run("Does not cache completely empty fundamentals", func(t *testing.T) {
+		s, mp, _, rmock := setupServiceTest()
+		mockScraper := new(MockFundamentalsScraper)
+		mockScraper.On("GetFundamentals", mock.Anything, "EMPTY11").Return(&Fundamentals{
+			Ticker: "EMPTY11",
+		}, nil)
+		s.scraper = mockScraper
+
+		rmock.ExpectGet("fundamentals:v3:EMPTY11").RedisNil()
+		rmock.ExpectGet("quote:EMPTY11").RedisNil()
+		expectedQuote := &Quote{Ticker: "EMPTY11", Price: 100.0}
+		mp.On("GetQuote", mock.Anything, "EMPTY11").Return(expectedQuote, nil)
+		qb, _ := json.Marshal(expectedQuote)
+		rmock.ExpectSet("quote:EMPTY11", qb, 60*time.Second).SetVal("OK")
+
+		res, err := s.GetFundamentals(context.Background(), "EMPTY11")
+		assert.NoError(t, err)
+		assert.NotNil(t, res)
+		assert.NoError(t, rmock.ExpectationsWereMet())
+	})
 }
 
 func TestService_GetExchangeRatesMap_Coverage(t *testing.T) {

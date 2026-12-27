@@ -409,7 +409,7 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 		ms.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Price: 100.0, Currency: "BRL"}, nil)
 		ms.On("GetQuote", mock.Anything, "ITUB4").Return(&market.Quote{Price: 30.0, Currency: "BRL"}, nil)
 		ms.On("GetFundamentals", mock.Anything, "ABCD11").Return(&market.Fundamentals{Sector: "Logística"}, nil)
-		ms.On("GetFundamentals", mock.Anything, "ITUB4").Return(&market.Fundamentals{Sector: "Financeiro"}, nil)
+		ms.On("GetFundamentals", mock.Anything, "ITUB4").Return(&market.Fundamentals{Sector: "Financeiro", DividendYield: 12.0, BazinValue: 0}, nil)
 		sm.On("ResolveAssetSector", mock.Anything, "ABCD11", "FII").Return("FII Papel — Recebíveis", nil).Once()
 		repo.On("UpdateAssetSector", mock.Anything, "a1", "FII Papel — Recebíveis").Return(nil).Once()
 
@@ -422,6 +422,7 @@ func TestService_GetPortfolioDetails(t *testing.T) {
 			}
 			if p.Ticker == "ITUB4" {
 				assert.Equal(t, "Setor Manual", p.Sector)
+				assert.InDelta(t, 60.0, p.BazinValue, 1e-6)
 			}
 		}
 		repo.AssertNotCalled(t, "UpdateAssetSector", mock.Anything, "a2", mock.Anything)

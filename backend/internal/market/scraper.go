@@ -24,9 +24,13 @@ var (
 	fundamentusSetorRe  = regexp.MustCompile(`(?is)<span[^>]*>Setor</span>.*?<td[^>]*><span[^>]*><a[^>]*>([^<]+)</a>`)
 	finvizSectorRe      = regexp.MustCompile(`(?is)f=sec_[^"]*"[^>]*>([^<]+)</a>`)
 
-	finvizEpsRe = regexp.MustCompile(`(?is)EPS \(ttm\)</div></td>.*?<b>([^<]+)</b>`)
-	finvizBvRe  = regexp.MustCompile(`(?is)Book/sh</div></td>.*?<b>([^<]+)</b>`)
-	finvizDivRe = regexp.MustCompile(`(?is)Dividend %</div></td>.*?<b>([^<]+)</b>`)
+	finvizEpsRe    = regexp.MustCompile(`(?is)EPS \(ttm\)(?:</a>)?</div></td>.*?<b>(.*?)</b>`)
+	finvizBvRe     = regexp.MustCompile(`(?is)Book/sh(?:</a>)?</div></td>.*?<b>(.*?)</b>`)
+	finvizDivTtmRe = regexp.MustCompile(`(?is)Dividend TTM(?:</a>)?</div></td>.*?<b>(.*?)</b>`)
+	finvizDivEstRe = regexp.MustCompile(`(?is)Dividend Est\.(?:</a>)?</div></td>.*?<b>(.*?)</b>`)
+	finvizDivRe    = regexp.MustCompile(`(?is)Dividend %(?:</a>)?</div></td>.*?<b>(.*?)</b>`)
+	finvizPctRe    = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)\s*%`)
+	htmlTagRe      = regexp.MustCompile(`<[^>]+>`)
 )
 
 type Fundamentals struct {
@@ -64,12 +68,27 @@ func NewScraper() *Scraper {
 func (s *Scraper) GetFundamentals(ctx context.Context, ticker string) (*Fundamentals, error) {
 	cleanTicker := CleanTicker(ticker)
 	if IsB3Ticker(cleanTicker) {
-		fund, err := s.ScrapeFundamentus(ctx, cleanTicker)
-		if err != nil {
-			return nil, err
+		lookupTicker := StripB3FractionalSuffix(cleanTicker)
+		fund, err := s.ScrapeFundamentus(ctx, lookupTicker)
+		if err == nil && hasFundamentalData(fund) {
+			fund.Ticker = cleanTicker
+			return fund, nil
 		}
-		fund.Ticker = cleanTicker
-		return fund, nil
+
+		i10Fund, i10Err := s.ScrapeInvestidor10Fundamentals(ctx, lookupTicker)
+		if i10Err == nil && i10Fund != nil {
+			if i10Fund.Sector == "" && fund != nil && fund.Sector != "" {
+				i10Fund.Sector = fund.Sector
+			}
+			i10Fund.Ticker = cleanTicker
+			return i10Fund, nil
+		}
+
+		if err == nil && fund != nil {
+			fund.Ticker = cleanTicker
+			return fund, nil
+		}
+		return nil, err
 	}
 
 	fund, err := s.ScrapeFinviz(ctx, cleanTicker)
@@ -139,9 +158,9 @@ func (s *Scraper) ScrapeFinviz(ctx context.Context, ticker string) (*Fundamental
 	}
 	html := string(body)
 
-	eps := parseUsFloat(extractRegex(finvizEpsRe, html))
-	bv := parseUsFloat(extractRegex(finvizBvRe, html))
-	dy := parseUsFloat(extractRegex(finvizDivRe, html))
+	eps := parseUsFloat(stripHTMLTags(extractRegex(finvizEpsRe, html)))
+	bv := parseUsFloat(stripHTMLTags(extractRegex(finvizBvRe, html)))
+	dy := extractFinvizDividendYield(html)
 
 	return s.calculateFormulas(&Fundamentals{
 		EPS:           eps,
@@ -159,7 +178,35 @@ func extractRegex(re *regexp.Regexp, text string) string {
 	return ""
 }
 
+func stripHTMLTags(s string) string {
+	return strings.TrimSpace(htmlTagRe.ReplaceAllString(s, ""))
+}
+
+func extractFinvizDividendYield(html string) float64 {
+	patterns := []*regexp.Regexp{finvizDivTtmRe, finvizDivEstRe, finvizDivRe}
+	for _, re := range patterns {
+		raw := stripHTMLTags(extractRegex(re, html))
+		if raw == "" || raw == "-" {
+			continue
+		}
+		if pctMatch := finvizPctRe.FindStringSubmatch(raw); len(pctMatch) > 1 {
+			if dy := parseUsFloat(pctMatch[1]); dy > calculator.FinancialEpsilon {
+				return dy
+			}
+		}
+	}
+	return 0
+}
+
+func hasFundamentalData(f *Fundamentals) bool {
+	return f != nil && (math.Abs(f.EPS) > calculator.FinancialEpsilon || f.BookValue > calculator.FinancialEpsilon || f.DividendYield > calculator.FinancialEpsilon)
+}
+
 func parseBrFloat(val string) float64 {
+	val = strings.ReplaceAll(val, "R$", "")
+	val = strings.ReplaceAll(val, "$", "")
+	val = strings.ReplaceAll(val, "\u00a0", "")
+	val = strings.ReplaceAll(val, " ", "")
 	val = strings.ReplaceAll(val, "%", "")
 	val = strings.ReplaceAll(val, ".", "")
 	val = strings.ReplaceAll(val, ",", ".")
