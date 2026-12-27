@@ -50,8 +50,11 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 		return []PerformancePoint{}, nil
 	}
 
-	// Ordena cronologicamente do mais antigo para o mais novo
+	// Ordena cronologicamente do mais antigo para o mais novo (desempate por ordem de criação no mesmo dia)
 	sort.Slice(txs, func(i, j int) bool {
+		if txs[i].ExecutedAt.Equal(txs[j].ExecutedAt) {
+			return txs[i].CreatedAt.Before(txs[j].CreatedAt)
+		}
 		return txs[i].ExecutedAt.Before(txs[j].ExecutedAt)
 	})
 

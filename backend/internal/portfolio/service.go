@@ -96,6 +96,7 @@ type Service struct {
 	dividendProvider DividendProvider
 	rdb              redis.Cmdable
 	i10BaseURL       string
+	yahooBaseURL     string
 	i10HTTPClient    *http.Client
 }
 

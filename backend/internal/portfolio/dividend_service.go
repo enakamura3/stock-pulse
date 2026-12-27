@@ -35,8 +35,11 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 
 	// Itera por cada ativo para buscar os proventos e aplicar os eventos societários
 	for ticker, txs := range txsByTicker {
-		// Ordena transações cronologicamente
+		// Ordena transações cronologicamente (desempate por ordem de criação no mesmo dia)
 		sort.Slice(txs, func(i, j int) bool {
+			if txs[i].ExecutedAt.Equal(txs[j].ExecutedAt) {
+				return txs[i].CreatedAt.Before(txs[j].CreatedAt)
+			}
 			return txs[i].ExecutedAt.Before(txs[j].ExecutedAt)
 		})
 

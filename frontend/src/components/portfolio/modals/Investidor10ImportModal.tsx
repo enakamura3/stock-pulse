@@ -18,6 +18,7 @@ export interface Investidor10PreviewResult {
   new_count: number;
   skipped_count: number;
   error_count: number;
+  reconstructed_splits?: number;
   by_category: Record<string, number>;
   by_currency: Record<string, number>;
   errors: string[];
@@ -117,6 +118,8 @@ export default function Investidor10ImportModal({
 
   const categoryEntries = preview ? Object.entries(preview.by_category || {}) : [];
   const currencyEntries = preview ? Object.entries(preview.by_currency || {}) : [];
+  const reconstructedSplits = preview?.reconstructed_splits ?? 0;
+  const importErrors = importResult?.errors ?? [];
 
   return (
     <div className="modal-overlay" data-testid="i10-import-modal">
@@ -169,19 +172,24 @@ export default function Investidor10ImportModal({
           />
         </div>
 
-        <label className="flex-row items-center gap-xs text-xs text-secondary mb-md" style={{ cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={useAdjusted}
-            onChange={(e) => {
-              setUseAdjusted(e.target.checked);
-              setPreview(null);
-              setImportResult(null);
-            }}
-            disabled={isLoadingPreview || isImporting}
-          />
-          <span>Usar quantidades e preços ajustados por desdobramentos (recomendado)</span>
-        </label>
+        <div className="mb-md">
+          <label className="flex-row items-center gap-xs text-xs text-secondary" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={useAdjusted}
+              onChange={(e) => {
+                setUseAdjusted(e.target.checked);
+                setPreview(null);
+                setImportResult(null);
+              }}
+              disabled={isLoadingPreview || isImporting}
+            />
+            <span>Reconstruir desdobramentos/grupamentos automaticamente (recomendado)</span>
+          </label>
+          <div className="text-xs text-secondary" style={{ marginTop: '0.2rem', paddingLeft: '1.35rem', opacity: 0.85 }}>
+            Importa as quantidades originais criando os eventos de split/grupamento na data exata (preservando dividendos históricos e posição atual).
+          </div>
+        </div>
 
         {error && (
           <div
@@ -227,18 +235,31 @@ export default function Investidor10ImportModal({
         </div>
 
         {importResult && (
-          <div
-            data-testid="i10-import-success"
-            className="text-xs font-mono mb-md"
-            style={{
-              padding: '0.75rem 0.9rem',
-              borderRadius: '8px',
-              background: 'rgba(74, 222, 128, 0.1)',
-              border: '1px solid rgba(74, 222, 128, 0.35)',
-              color: 'var(--color-success)',
-            }}
-          >
-            <strong>Importação concluída!</strong> {importResult.success} importados · {importResult.skipped} duplicados ignorados · {importResult.errors?.length ?? 0} erros.
+          <div className="mb-md flex-col gap-xs">
+            <div
+              data-testid="i10-import-success"
+              className="text-xs font-mono"
+              style={{
+                padding: '0.75rem 0.9rem',
+                borderRadius: '8px',
+                background: 'rgba(74, 222, 128, 0.1)',
+                border: '1px solid rgba(74, 222, 128, 0.35)',
+                color: 'var(--color-success)',
+              }}
+            >
+              <strong>Importação concluída!</strong> {importResult.success} importados · {importResult.skipped} duplicados ignorados · {importErrors.length} erros.
+            </div>
+            {importErrors.length > 0 && (
+              <div
+                data-testid="i10-import-errors-list"
+                className="text-xs font-mono"
+                style={{ color: 'var(--color-warning)', maxHeight: '95px', overflowY: 'auto', padding: '0.2rem 0.4rem' }}
+              >
+                {importErrors.slice(0, 10).map((errMsg, idx) => (
+                  <div key={idx}>• {errMsg}</div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -265,7 +286,7 @@ export default function Investidor10ImportModal({
               </div>
             </div>
 
-            {(categoryEntries.length > 0 || currencyEntries.length > 0) && (
+            {(categoryEntries.length > 0 || currencyEntries.length > 0 || reconstructedSplits > 0) && (
               <div className="flex-row gap-xs flex-wrap text-xs font-mono text-secondary">
                 {categoryEntries.map(([cat, count]) => (
                   <span key={cat} style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '6px', padding: '0.2rem 0.5rem' }}>
@@ -277,6 +298,14 @@ export default function Investidor10ImportModal({
                     {cur}: <strong>{count}</strong>
                   </span>
                 ))}
+                {reconstructedSplits > 0 && (
+                  <span
+                    data-testid="i10-reconstructed-splits-badge"
+                    style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '6px', padding: '0.2rem 0.5rem', color: 'var(--color-success)' }}
+                  >
+                    🔄 Splits reconstruídos: <strong>{reconstructedSplits}</strong>
+                  </span>
+                )}
               </div>
             )}
 
@@ -308,7 +337,9 @@ export default function Investidor10ImportModal({
                         <td style={{ textAlign: 'left', padding: '0.3rem 0.5rem', fontWeight: 700 }}>{item.ticker}</td>
                         <td style={{ textAlign: 'left', padding: '0.3rem 0.5rem' }}>{item.type}</td>
                         <td style={{ padding: '0.3rem 0.5rem' }}>{item.quantity}</td>
-                        <td style={{ padding: '0.3rem 0.5rem' }}>{item.currency} {item.unit_price.toFixed(2)}</td>
+                        <td style={{ padding: '0.3rem 0.5rem' }}>
+                          {item.type === 'SPLIT' || item.type === 'REVERSE_SPLIT' ? '—' : `${item.currency} ${item.unit_price.toFixed(2)}`}
+                        </td>
                         <td style={{ textAlign: 'left', padding: '0.3rem 0.5rem', color: item.is_duplicate ? 'var(--text-secondary)' : 'var(--color-success)' }}>
                           {item.is_duplicate ? 'Duplicado' : 'Novo'}
                         </td>

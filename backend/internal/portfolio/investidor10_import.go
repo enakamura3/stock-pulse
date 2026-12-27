@@ -3,9 +3,11 @@ package portfolio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -20,9 +22,12 @@ import (
 
 const (
 	defaultI10BaseURL   = "https://investidor10.com.br"
+	defaultYahooBaseURL = "https://query1.finance.yahoo.com"
 	i10PageSize         = 500
 	i10MaxPages         = 50
 	i10SampleMaxItems   = 50
+	i10MaxResponseBytes = 10 << 20 // 10 MB
+	i10MaxSplitEvents   = 10
 	i10DefaultUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 
@@ -52,14 +57,15 @@ type Investidor10PreviewItem struct {
 
 // Investidor10PreviewResult resume o que será importado antes da confirmação do usuário.
 type Investidor10PreviewResult struct {
-	TotalFetched int                       `json:"total_fetched"`
-	NewCount     int                       `json:"new_count"`
-	SkippedCount int                       `json:"skipped_count"`
-	ErrorCount   int                       `json:"error_count"`
-	ByCategory   map[string]int            `json:"by_category"`
-	ByCurrency   map[string]int            `json:"by_currency"`
-	Errors       []string                  `json:"errors"`
-	Sample       []Investidor10PreviewItem `json:"sample"`
+	TotalFetched        int                       `json:"total_fetched"`
+	NewCount            int                       `json:"new_count"`
+	SkippedCount        int                       `json:"skipped_count"`
+	ErrorCount          int                       `json:"error_count"`
+	ReconstructedSplits int                       `json:"reconstructed_splits,omitempty"`
+	ByCategory          map[string]int            `json:"by_category"`
+	ByCurrency          map[string]int            `json:"by_currency"`
+	Errors              []string                  `json:"errors"`
+	Sample              []Investidor10PreviewItem `json:"sample"`
 }
 
 type flexFloat float64
@@ -106,6 +112,39 @@ type i10EntriesPage struct {
 	Total int        `json:"total"`
 }
 
+type parsedI10Entry struct {
+	ticker    string
+	assetType string
+	currency  string
+	txType    string
+	source    string
+	execTime  time.Time
+	rawQty    float64
+	rawPrice  float64
+	adjQty    float64
+	adjPrice  float64
+}
+
+type yahooSplitEvent struct {
+	Date        time.Time
+	Numerator   float64
+	Denominator float64
+}
+
+type yahooSplitsChartResp struct {
+	Chart struct {
+		Result []struct {
+			Events struct {
+				Splits map[string]struct {
+					Date        int64   `json:"date"`
+					Numerator   float64 `json:"numerator"`
+					Denominator float64 `json:"denominator"`
+				} `json:"splits"`
+			} `json:"events"`
+		} `json:"result"`
+	} `json:"chart"`
+}
+
 type mappedI10Entry struct {
 	tx          *Transaction
 	source      string
@@ -117,6 +156,38 @@ func (s *Service) getInvestidor10BaseURL() string {
 		return strings.TrimRight(s.i10BaseURL, "/")
 	}
 	return defaultI10BaseURL
+}
+
+func (s *Service) getYahooBaseURL() string {
+	if s.yahooBaseURL != "" {
+		return strings.TrimRight(s.yahooBaseURL, "/")
+	}
+	return defaultYahooBaseURL
+}
+
+func (s *Service) newExternalHTTPClient(jar http.CookieJar, baseURL string) *http.Client {
+	allowedHost := ""
+	if parsed, err := url.Parse(baseURL); err == nil {
+		allowedHost = parsed.Host
+	}
+
+	client := &http.Client{
+		Jar:     jar,
+		Timeout: 20 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || !strings.EqualFold(req.URL.Host, allowedHost) {
+				return errors.New("redirecionamento externo bloqueado")
+			}
+			return nil
+		},
+	}
+	if s.i10HTTPClient != nil {
+		client.Transport = s.i10HTTPClient.Transport
+		if s.i10HTTPClient.Timeout > 0 {
+			client.Timeout = s.i10HTTPClient.Timeout
+		}
+	}
+	return client
 }
 
 // parseInvestidor10PublicURL valida estritamente a URL (anti-SSRF) e extrai ID e hash da carteira.
@@ -160,17 +231,7 @@ func newI10Request(ctx context.Context, targetURL, referer string) (*http.Reques
 func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash string) ([]i10Entry, error) {
 	baseURL := s.getInvestidor10BaseURL()
 	jar, _ := cookiejar.New(nil)
-
-	client := &http.Client{
-		Jar:     jar,
-		Timeout: 20 * time.Second,
-	}
-	if s.i10HTTPClient != nil {
-		client.Transport = s.i10HTTPClient.Transport
-		if s.i10HTTPClient.Timeout > 0 {
-			client.Timeout = s.i10HTTPClient.Timeout
-		}
-	}
+	client := s.newExternalHTTPClient(jar, baseURL)
 
 	initURL := fmt.Sprintf("%s/wallet/public/%s/entries?h=%s", baseURL, walletID, url.QueryEscape(hash))
 	initReq, err := newI10Request(ctx, initURL, "")
@@ -182,7 +243,7 @@ func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash s
 	if err != nil {
 		return nil, fmt.Errorf("erro ao acessar o link do Investidor10")
 	}
-	_, _ = io.Copy(io.Discard, initResp.Body)
+	_, _ = io.Copy(io.Discard, io.LimitReader(initResp.Body, i10MaxResponseBytes))
 	initResp.Body.Close()
 	if initResp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("não foi possível acessar o link do Investidor10 (status %d)", initResp.StatusCode)
@@ -208,7 +269,7 @@ func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash s
 		}
 
 		var page i10EntriesPage
-		decodeErr := json.NewDecoder(pageResp.Body).Decode(&page)
+		decodeErr := json.NewDecoder(io.LimitReader(pageResp.Body, i10MaxResponseBytes)).Decode(&page)
 		pageResp.Body.Close()
 		if decodeErr != nil {
 			return nil, fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10")
@@ -234,6 +295,134 @@ func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash s
 	}
 
 	return allEntries, nil
+}
+
+func (s *Service) fetchYahooSplits(ctx context.Context, ticker string, period1, period2 int64) ([]yahooSplitEvent, error) {
+	baseURL := s.getYahooBaseURL()
+	client := s.newExternalHTTPClient(nil, baseURL)
+	apiURL := fmt.Sprintf(
+		"%s/v8/finance/chart/%s?interval=1d&period1=%d&period2=%d&events=splits",
+		baseURL, url.PathEscape(market.ToYahooSymbol(ticker)), period1, period2,
+	)
+
+	req, err := newI10Request(ctx, apiURL, "")
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("yahoo splits retornou status %d", resp.StatusCode)
+	}
+
+	var parsed yahooSplitsChartResp
+	if err := json.NewDecoder(io.LimitReader(resp.Body, i10MaxResponseBytes)).Decode(&parsed); err != nil {
+		return nil, err
+	}
+
+	var events []yahooSplitEvent
+	for _, res := range parsed.Chart.Result {
+		for _, sp := range res.Events.Splits {
+			if sp.Numerator <= 1e-6 || sp.Denominator <= 1e-6 {
+				continue
+			}
+			ratio := sp.Numerator / sp.Denominator
+			if math.Abs(ratio-1.0) <= 1e-4 {
+				continue
+			}
+			t := time.Unix(sp.Date, 0).UTC()
+			events = append(events, yahooSplitEvent{
+				Date:        time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC),
+				Numerator:   sp.Numerator,
+				Denominator: sp.Denominator,
+			})
+		}
+	}
+
+	sort.Slice(events, func(i, j int) bool {
+		return events[i].Date.Before(events[j].Date)
+	})
+
+	return events, nil
+}
+
+func matchesSplitSubset(entries []parsedI10Entry, subset []yahooSplitEvent) bool {
+	for _, e := range entries {
+		factor := 1.0
+		for _, sp := range subset {
+			if sp.Date.After(e.execTime) {
+				factor *= sp.Numerator / sp.Denominator
+			}
+		}
+		expectedAdj := e.rawQty * factor
+		tol := 1e-2 * math.Max(1.0, e.adjQty)
+		matchesLinear := math.Abs(expectedAdj-e.adjQty) <= tol
+		matchesFloored := factor < 1.0 && math.Abs(math.Floor(expectedAdj+1e-6)-e.adjQty) < 1e-4
+		if !matchesLinear && !matchesFloored {
+			return false
+		}
+	}
+	return true
+}
+
+func matchYahooSplitsToEntries(entries []parsedI10Entry, splits []yahooSplitEvent) ([]yahooSplitEvent, bool) {
+	minDate := entries[0].execTime
+	for _, e := range entries[1:] {
+		if e.execTime.Before(minDate) {
+			minDate = e.execTime
+		}
+	}
+
+	var candidates []yahooSplitEvent
+	for _, sp := range splits {
+		if sp.Date.After(minDate) {
+			candidates = append(candidates, sp)
+		}
+	}
+	if len(candidates) > i10MaxSplitEvents {
+		candidates = candidates[len(candidates)-i10MaxSplitEvents:]
+	}
+	if len(candidates) == 0 {
+		return nil, false
+	}
+
+	bestMask := 0
+	bestCount := len(candidates) + 1
+	totalMasks := 1 << len(candidates)
+
+	for mask := 1; mask < totalMasks; mask++ {
+		count := bits.OnesCount(uint(mask))
+		if count >= bestCount {
+			continue
+		}
+		subset := make([]yahooSplitEvent, 0, count)
+		for idx, c := range candidates {
+			if (mask & (1 << idx)) != 0 {
+				subset = append(subset, c)
+			}
+		}
+		if matchesSplitSubset(entries, subset) {
+			bestMask = mask
+			bestCount = count
+		}
+	}
+
+	if bestMask == 0 {
+		return nil, false
+	}
+
+	matched := make([]yahooSplitEvent, 0, bestCount)
+	for idx, c := range candidates {
+		if (bestMask & (1 << idx)) != 0 {
+			matched = append(matched, c)
+		}
+	}
+	return matched, true
 }
 
 func mapInvestidor10AssetType(typeInv string) string {
@@ -282,19 +471,18 @@ func mapInvestidor10TxType(rawType, rawSource string) (string, bool) {
 }
 
 func i10TxSortRank(txType string) int {
-	if txType == "SELL" || txType == "CONVERSION_OUT" {
+	switch txType {
+	case "SPLIT", "REVERSE_SPLIT":
+		return 0
+	case "SELL", "CONVERSION_OUT":
+		return 2
+	default:
 		return 1
 	}
-	return 0
 }
 
-func mapAndClassifyInvestidor10Entries(
-	portfolioID string,
-	entries []i10Entry,
-	existingTxs []Transaction,
-	useAdjusted bool,
-) ([]mappedI10Entry, []string) {
-	var mapped []mappedI10Entry
+func parseInvestidor10Entries(entries []i10Entry) ([]parsedI10Entry, []string) {
+	var parsed []parsedI10Entry
 	var errs []string
 
 	for idx, entry := range entries {
@@ -321,22 +509,22 @@ func mapAndClassifyInvestidor10Entries(
 			}
 		}
 
-		qty := float64(entry.Qty)
-		price := float64(entry.PriceRaw)
-		if useAdjusted {
-			if float64(entry.QtyAdjusted) > 1e-6 {
-				qty = float64(entry.QtyAdjusted)
-			}
-			if float64(entry.PriceAdjustedRaw) > 1e-6 {
-				price = float64(entry.PriceAdjustedRaw)
-			}
+		rawQty := float64(entry.Qty)
+		rawPrice := float64(entry.PriceRaw)
+		adjQty := rawQty
+		if float64(entry.QtyAdjusted) > 1e-6 {
+			adjQty = float64(entry.QtyAdjusted)
+		}
+		adjPrice := rawPrice
+		if float64(entry.PriceAdjustedRaw) > 1e-6 {
+			adjPrice = float64(entry.PriceAdjustedRaw)
 		}
 
-		if qty <= 1e-6 {
+		if rawQty <= 1e-6 {
 			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): quantidade inválida", rowNum, ticker))
 			continue
 		}
-		if price < -1e-6 || (price <= 1e-6 && txType != "BONUS" && txType != "CONVERSION_OUT") {
+		if rawPrice < -1e-6 || (rawPrice <= 1e-6 && txType != "BONUS" && txType != "CONVERSION_OUT") {
 			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): preço inválido", rowNum, ticker))
 			continue
 		}
@@ -346,19 +534,119 @@ func mapAndClassifyInvestidor10Entries(
 			currency = "USD"
 		}
 
-		mapped = append(mapped, mappedI10Entry{
-			tx: &Transaction{
-				PortfolioID: portfolioID,
-				Ticker:      ticker,
-				AssetType:   mapInvestidor10AssetType(entry.TypeInvestment),
-				Currency:    currency,
-				Type:        txType,
-				Quantity:    qty,
-				UnitPrice:   price,
-				ExecutedAt:  execTime.UTC(),
-			},
-			source: strings.TrimSpace(entry.Source),
+		parsed = append(parsed, parsedI10Entry{
+			ticker:    ticker,
+			assetType: mapInvestidor10AssetType(entry.TypeInvestment),
+			currency:  currency,
+			txType:    txType,
+			source:    strings.TrimSpace(entry.Source),
+			execTime:  execTime.UTC(),
+			rawQty:    rawQty,
+			rawPrice:  rawPrice,
+			adjQty:    adjQty,
+			adjPrice:  adjPrice,
 		})
+	}
+
+	return parsed, errs
+}
+
+func (s *Service) mapAndClassifyInvestidor10Entries(
+	ctx context.Context,
+	portfolioID string,
+	entries []i10Entry,
+	existingTxs []Transaction,
+	useAdjusted bool,
+) ([]mappedI10Entry, int, []string) {
+	parsed, errs := parseInvestidor10Entries(entries)
+
+	var tickerOrder []string
+	byTicker := make(map[string][]parsedI10Entry)
+	for _, p := range parsed {
+		if _, seen := byTicker[p.ticker]; !seen {
+			tickerOrder = append(tickerOrder, p.ticker)
+		}
+		byTicker[p.ticker] = append(byTicker[p.ticker], p)
+	}
+
+	var mapped []mappedI10Entry
+	reconstructedSplits := 0
+
+	for _, ticker := range tickerOrder {
+		tEntries := byTicker[ticker]
+		useRawWithSplits := !useAdjusted
+		var synthSplits []yahooSplitEvent
+
+		if useAdjusted {
+			hasSplitDiff := false
+			minDate := tEntries[0].execTime
+			for _, e := range tEntries {
+				if math.Abs(e.adjQty-e.rawQty) > 1e-4 {
+					hasSplitDiff = true
+				}
+				if e.execTime.Before(minDate) {
+					minDate = e.execTime
+				}
+			}
+
+			if !hasSplitDiff {
+				useRawWithSplits = true
+			} else {
+				p1 := minDate.AddDate(0, 0, -5).Unix()
+				p2 := time.Now().UTC().AddDate(0, 0, 2).Unix()
+				if yahooSplits, err := s.fetchYahooSplits(ctx, ticker, p1, p2); err == nil {
+					if matched, ok := matchYahooSplitsToEntries(tEntries, yahooSplits); ok {
+						useRawWithSplits = true
+						synthSplits = matched
+					}
+				}
+			}
+		}
+
+		for _, e := range tEntries {
+			qty := e.adjQty
+			price := e.adjPrice
+			if useRawWithSplits {
+				qty = e.rawQty
+				price = e.rawPrice
+			}
+			mapped = append(mapped, mappedI10Entry{
+				tx: &Transaction{
+					PortfolioID: portfolioID,
+					Ticker:      e.ticker,
+					AssetType:   e.assetType,
+					Currency:    e.currency,
+					Type:        e.txType,
+					Quantity:    qty,
+					UnitPrice:   price,
+					ExecutedAt:  e.execTime,
+				},
+				source: e.source,
+			})
+		}
+
+		for _, sp := range synthSplits {
+			splitType := "SPLIT"
+			splitFactor := sp.Numerator / sp.Denominator
+			if splitFactor < 1.0 {
+				splitType = "REVERSE_SPLIT"
+				splitFactor = sp.Denominator / sp.Numerator
+			}
+			mapped = append(mapped, mappedI10Entry{
+				tx: &Transaction{
+					PortfolioID: portfolioID,
+					Ticker:      ticker,
+					AssetType:   tEntries[0].assetType,
+					Currency:    tEntries[0].currency,
+					Type:        splitType,
+					Quantity:    splitFactor,
+					UnitPrice:   0,
+					ExecutedAt:  sp.Date,
+				},
+				source: "AUTO_SPLIT",
+			})
+			reconstructedSplits++
+		}
 	}
 
 	sort.SliceStable(mapped, func(i, j int) bool {
@@ -388,27 +676,27 @@ func mapAndClassifyInvestidor10Entries(
 		}
 	}
 
-	return mapped, errs
+	return mapped, reconstructedSplits, errs
 }
 
 func (s *Service) resolveInvestidor10Import(
 	ctx context.Context,
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
-) (*Portfolio, []mappedI10Entry, int, []Transaction, []string, error) {
+) (*Portfolio, []mappedI10Entry, int, int, []Transaction, []string, error) {
 	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
 	if err != nil {
-		return nil, nil, 0, nil, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
+		return nil, nil, 0, 0, nil, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
 	}
 
 	walletID, hash, err := parseInvestidor10PublicURL(req.URL)
 	if err != nil {
-		return nil, nil, 0, nil, nil, err
+		return nil, nil, 0, 0, nil, nil, err
 	}
 
 	entries, err := s.fetchInvestidor10Entries(ctx, walletID, hash)
 	if err != nil {
-		return nil, nil, 0, nil, nil, err
+		return nil, nil, 0, 0, nil, nil, err
 	}
 
 	useAdjusted := true
@@ -417,8 +705,8 @@ func (s *Service) resolveInvestidor10Import(
 	}
 
 	existingTxs, _ := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
-	mapped, errs := mapAndClassifyInvestidor10Entries(portfolioID, entries, existingTxs, useAdjusted)
-	return p, mapped, len(entries), existingTxs, errs, nil
+	mapped, reconstructedSplits, errs := s.mapAndClassifyInvestidor10Entries(ctx, portfolioID, entries, existingTxs, useAdjusted)
+	return p, mapped, len(entries), reconstructedSplits, existingTxs, errs, nil
 }
 
 // PreviewInvestidor10Import busca os lançamentos do link restrito sem gravá-los e retorna o resumo para confirmação.
@@ -427,18 +715,19 @@ func (s *Service) PreviewInvestidor10Import(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*Investidor10PreviewResult, error) {
-	_, mapped, totalFetched, _, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	_, mapped, totalFetched, reconstructedSplits, _, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
 
 	res := &Investidor10PreviewResult{
-		TotalFetched: totalFetched,
-		ErrorCount:   len(errs),
-		ByCategory:   make(map[string]int),
-		ByCurrency:   make(map[string]int),
-		Errors:       errs,
-		Sample:       make([]Investidor10PreviewItem, 0),
+		TotalFetched:        totalFetched,
+		ErrorCount:          len(errs),
+		ReconstructedSplits: reconstructedSplits,
+		ByCategory:          make(map[string]int),
+		ByCurrency:          make(map[string]int),
+		Errors:              errs,
+		Sample:              make([]Investidor10PreviewItem, 0),
 	}
 
 	for _, item := range mapped {
@@ -478,7 +767,7 @@ func (s *Service) ImportInvestidor10Portfolio(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*BulkImportResult, error) {
-	p, mapped, _, existingTxs, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	p, mapped, _, _, existingTxs, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -501,6 +790,7 @@ func (s *Service) ImportInvestidor10Portfolio(
 	fxCache := make(map[string]float64)
 	backfillTargets := make(map[string]backfillTarget)
 	allTxs := append([]Transaction(nil), existingTxs...)
+	seqTime := time.Now()
 
 	for _, item := range mapped {
 		if item.isDuplicate {
@@ -545,8 +835,9 @@ func (s *Service) ImportInvestidor10Portfolio(
 			continue
 		}
 
+		seqTime = seqTime.Add(time.Millisecond)
 		appended := *tx
-		appended.CreatedAt = time.Now()
+		appended.CreatedAt = seqTime
 		allTxs = append(allTxs, appended)
 
 		if _, exists := backfillTargets[tx.AssetID]; !exists {

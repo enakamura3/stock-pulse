@@ -69,7 +69,7 @@ describe('Investidor10ImportModal', () => {
     });
   });
 
-  it('previews, toggles adjusted checkbox, confirms import and handles import errors', async () => {
+  it('previews reconstructed splits, toggles checkbox, confirms import and displays partial import errors', async () => {
     render(
       <Investidor10ImportModal
         isOpen={true}
@@ -84,16 +84,17 @@ describe('Investidor10ImportModal', () => {
       ok: true,
       json: () =>
         Promise.resolve({
-          total_fetched: 2,
-          new_count: 1,
+          total_fetched: 3,
+          new_count: 2,
           skipped_count: 1,
           error_count: 1,
-          by_category: { STOCK_BR: 2 },
-          by_currency: { BRL: 2 },
+          reconstructed_splits: 1,
+          by_category: { FII: 3 },
+          by_currency: { BRL: 3 },
           errors: ['Lançamento 3: data inválida'],
           sample: [
             { date: '2025-01-10', ticker: 'PETR4', type: 'BUY', quantity: 10, unit_price: 30, currency: 'BRL', is_duplicate: true },
-            { date: '2025-02-10', ticker: 'VALE3', type: 'BUY', quantity: 5, unit_price: 50, currency: 'BRL', is_duplicate: false },
+            { date: '2025-06-16', ticker: 'ABCD11', type: 'SPLIT', quantity: 10, unit_price: 0, currency: 'BRL', is_duplicate: false },
           ],
         }),
     });
@@ -103,7 +104,9 @@ describe('Investidor10ImportModal', () => {
       expect(screen.getByTestId('i10-preview-panel')).toBeInTheDocument();
     });
     expect(screen.getByText('PETR4')).toBeInTheDocument();
-    expect(screen.getByText('VALE3')).toBeInTheDocument();
+    expect(screen.getByText('ABCD11')).toBeInTheDocument();
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.getByTestId('i10-reconstructed-splits-badge')).toHaveTextContent('1');
     expect(screen.getByText(/data inválida/)).toBeInTheDocument();
 
     // Toggling adjusted resets preview
@@ -111,13 +114,13 @@ describe('Investidor10ImportModal', () => {
     fireEvent.click(checkbox);
     expect(screen.queryByTestId('i10-preview-panel')).not.toBeInTheDocument();
 
-    // Re-preview and test import errors + success
+    // Re-preview without splits/categories and test import errors + partial row errors + clean success
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
       json: () =>
         Promise.resolve({
-          total_fetched: 1,
-          new_count: 1,
+          total_fetched: 2,
+          new_count: 2,
           skipped_count: 0,
           error_count: 0,
           by_category: {},
@@ -146,14 +149,21 @@ describe('Investidor10ImportModal', () => {
       expect(screen.getByTestId('i10-import-error')).toHaveTextContent(/Erro de conexão ao importar/);
     });
 
+    // Confirm import returning partial row errors -> renders i10-import-errors-list
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
-      json: () => Promise.resolve({ success: 1, skipped: 0, errors: [] }),
+      json: () =>
+        Promise.resolve({
+          success: 1,
+          skipped: 0,
+          errors: ['FAIL3 (2025-01-14): ativo não encontrado'],
+        }),
     });
     fireEvent.click(screen.getByTestId('i10-confirm-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('i10-import-success')).toHaveTextContent(/1 importados/);
     });
+    expect(screen.getByTestId('i10-import-errors-list')).toHaveTextContent('FAIL3 (2025-01-14): ativo não encontrado');
     expect(onImportSuccess).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Fechar importação Investidor10' }));

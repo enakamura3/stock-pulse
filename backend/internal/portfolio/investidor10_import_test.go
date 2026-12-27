@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -100,12 +102,107 @@ func TestMapInvestidor10Types(t *testing.T) {
 	assert.False(t, ok)
 }
 
-func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
-	t.Run("Default base URL", func(t *testing.T) {
-		s := &Service{}
-		assert.Equal(t, defaultI10BaseURL, s.getInvestidor10BaseURL())
-	})
+func TestService_YahooSplitsAndMatching_EdgeCases(t *testing.T) {
+	sDefault := &Service{}
+	assert.Equal(t, defaultI10BaseURL, sDefault.getInvestidor10BaseURL())
+	assert.Equal(t, defaultYahooBaseURL, sDefault.getYahooBaseURL())
 
+	// Bad URL
+	sBad := &Service{yahooBaseURL: "http://[::1]:badport"}
+	_, err := sBad.fetchYahooSplits(context.Background(), "ABCD11", 0, 100)
+	assert.Error(t, err)
+
+	// Network failure
+	sNet := &Service{
+		yahooBaseURL:  "http://127.0.0.1:1",
+		i10HTTPClient: &http.Client{Timeout: 50 * time.Millisecond},
+	}
+	_, err = sNet.fetchYahooSplits(context.Background(), "ABCD11", 0, 100)
+	assert.Error(t, err)
+
+	// Non-200 and invalid JSON
+	mode := "status500"
+	yahooSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode {
+		case "status500":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "badjson":
+			_, _ = w.Write([]byte(`{invalid`))
+		default:
+			// Includes invalid (denom 0), trivial (1:1), and 2 out-of-order valid splits
+			_, _ = w.Write([]byte(`{
+				"chart": {
+					"result": [{
+						"events": {
+							"splits": {
+								"bad": {"date": 1700000000, "numerator": 2, "denominator": 0},
+								"noop": {"date": 1700100000, "numerator": 1, "denominator": 1},
+								"s2": {"date": 1716814800, "numerator": 1, "denominator": 10},
+								"s1": {"date": 1695733200, "numerator": 10, "denominator": 1}
+							}
+						}
+					}]
+				}
+			}`))
+		}
+	}))
+	defer yahooSrv.Close()
+
+	sYahoo := &Service{yahooBaseURL: yahooSrv.URL}
+	_, err = sYahoo.fetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
+	assert.Error(t, err)
+
+	mode = "badjson"
+	_, err = sYahoo.fetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
+	assert.Error(t, err)
+
+	mode = "ok"
+	splits, err := sYahoo.fetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
+	require.NoError(t, err)
+	require.Len(t, splits, 2)
+	assert.True(t, splits[0].Date.Before(splits[1].Date))
+
+	// matchYahooSplitsToEntries edge cases:
+	// 1. Out-of-order entries + no candidates after minDate
+	entriesLate := []parsedI10Entry{
+		{execTime: time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC), rawQty: 10, adjQty: 20},
+		{execTime: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), rawQty: 10, adjQty: 20},
+	}
+	_, ok := matchYahooSplitsToEntries(entriesLate, []yahooSplitEvent{
+		{Date: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), Numerator: 2, Denominator: 1},
+	})
+	assert.False(t, ok)
+
+	// 2. > i10MaxSplitEvents truncation + non-matching ratio -> bestMask == 0
+	var manySplits []yahooSplitEvent
+	baseDate := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 12; i++ {
+		manySplits = append(manySplits, yahooSplitEvent{
+			Date:        baseDate.AddDate(0, 0, i+1),
+			Numerator:   3,
+			Denominator: 1,
+		})
+	}
+	_, ok = matchYahooSplitsToEntries(entriesLate, manySplits)
+	assert.False(t, ok)
+
+	// 3. Disambiguates bonus (13:10) vs true split (2:1) and exercises count >= bestCount skip
+	matched, ok := matchYahooSplitsToEntries(
+		[]parsedI10Entry{
+			{execTime: time.Date(2020, 1, 10, 0, 0, 0, 0, time.UTC), rawQty: 10, adjQty: 20},
+			{execTime: time.Date(2022, 1, 10, 0, 0, 0, 0, time.UTC), rawQty: 5, adjQty: 5},
+		},
+		[]yahooSplitEvent{
+			{Date: time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC), Numerator: 13, Denominator: 10},
+			{Date: time.Date(2021, 4, 28, 0, 0, 0, 0, time.UTC), Numerator: 2, Denominator: 1},
+		},
+	)
+	require.True(t, ok)
+	require.Len(t, matched, 1)
+	assert.InDelta(t, 2.0, matched[0].Numerator/matched[0].Denominator, 1e-6)
+}
+
+func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 	t.Run("Unauthorized portfolio and invalid URL", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p-err", "u1").Return((*Portfolio)(nil), errors.New("not found")).Once()
@@ -117,11 +214,21 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	t.Run("Fetch error branches", func(t *testing.T) {
+	t.Run("Fetch error branches and SSRF redirect protection", func(t *testing.T) {
 		sBadURL, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1"}, nil)
 		sBadURL.i10BaseURL = "http://[::1]:badport"
 		_, err := sBadURL.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		assert.Error(t, err)
+
+		// Cross-host redirect blocked (anti-SSRF)
+		srvCrossRedirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://evil.example.com/steal", http.StatusFound)
+		}))
+		defer srvCrossRedirect.Close()
+		sCross, _, _, _ := setupServiceTest()
+		sCross.i10BaseURL = srvCrossRedirect.URL
+		_, err = sCross.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 
 		// Network error on init
@@ -188,14 +295,29 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	t.Run("Preview and import with pagination, dedup, sample cap and validation errors", func(t *testing.T) {
+	t.Run("Preview and import with same-host redirect, fallback adjusted, reverse split, pagination and errors", func(t *testing.T) {
+		// Mock Yahoo server: returns empty splits for IVVB11 (triggers adjusted fallback),
+		// and returns 1:10 reverse split for GRUP3 (triggers floored REVERSE_SPLIT reconstruction).
+		yahooSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "GRUP3") {
+				// Reverse split 1:10 on 2025-03-01 (1740826800)
+				_, _ = w.Write([]byte(`{"chart":{"result":[{"events":{"splits":{"1":{"date":1740826800,"numerator":1,"denominator":10}}}}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"chart":{"result":[{"events":{"splits":{}}}]}}`))
+		}))
+		defer yahooSrv.Close()
+
 		entries := []i10Entry{
 			// Valid duplicate (matches existing PETR4)
 			{ID: 1, TypeInvestment: "Ações", Ticker: "PETR4", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, QtyAdjusted: 10, PriceRaw: 30, PriceAdjustedRaw: 30},
 			// Duplicate entry ID across page boundary (skipped by fetch)
 			{ID: 1, TypeInvestment: "Ações", Ticker: "PETR4", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, QtyAdjusted: 10, PriceRaw: 30, PriceAdjustedRaw: 30},
-			// Valid new USD ETF (falls back to ISO date)
+			// Valid new USD ETF where Yahoo returns no splits -> falls back safely to QtyAdjusted (10) & PriceAdjustedRaw (50)
 			{ID: 2, TypeInvestment: "ETFs Intern.", Ticker: "IVVB11", Date: "2025-02-15", Type: "Compra", Source: "MANUAL", Currency: "US$", Qty: 5, QtyAdjusted: 10, PriceRaw: 100, PriceAdjustedRaw: 50},
+			// Reverse split asset (out-of-order dates to cover minDate update): 155 shares -> 15 floored after 1:10 grupamento on 2025-03-01
+			{ID: 9, TypeInvestment: "Ações", Ticker: "GRUP3", Date: "10/03/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 5, QtyAdjusted: 5, PriceRaw: 20, PriceAdjustedRaw: 20},
+			{ID: 10, TypeInvestment: "Ações", Ticker: "GRUP3", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 155, QtyAdjusted: 15, PriceRaw: 2, PriceAdjustedRaw: 20},
 			// Valid unknown category + BONUS zero price
 			{ID: 3, TypeInvestment: "Outros", Ticker: "VALE3", Date: "20/03/2025", Type: "Compra", Source: "BÔNUS", Currency: "R$", Qty: 2, QtyAdjusted: 2, PriceRaw: 0, PriceAdjustedRaw: 0},
 			// Invalid rows
@@ -205,8 +327,8 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			{ID: 7, TypeInvestment: "Ações", Ticker: "BAD3", Date: "10/01/2025", Type: "Compra", Qty: 0, PriceRaw: 10},
 			{ID: 8, TypeInvestment: "Ações", Ticker: "BAD4", Date: "10/01/2025", Type: "Compra", Qty: 1, PriceRaw: 0},
 		}
-		// Add 52 valid FII entries to exercise sample cap (50) and empty-page stop
-		for i := 0; i < 52; i++ {
+		// Add 50 valid FII entries to exercise sample cap (50) and empty-page stop
+		for i := 0; i < 50; i++ {
 			entries = append(entries, i10Entry{
 				ID:               int64(100 + i),
 				TypeInvestment:   "FIIs",
@@ -224,7 +346,12 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 
 		callCount := 0
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Exercise valid same-host redirect on initial public link
 			if r.URL.Path == "/wallet/public/123456/entries" {
+				http.Redirect(w, r, "/wallet/br/public/123456/entries", http.StatusFound)
+				return
+			}
+			if r.URL.Path == "/wallet/br/public/123456/entries" {
 				w.WriteHeader(http.StatusOK)
 				return
 			}
@@ -243,6 +370,7 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 
 		s, repo, ms, _ := setupServiceTest()
 		s.i10BaseURL = srv.URL
+		s.yahooBaseURL = yahooSrv.URL
 
 		existing := []Transaction{
 			{
@@ -258,13 +386,33 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(existing, nil)
 
 		preview, err := s.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, 1, preview.SkippedCount)
-		assert.Equal(t, 54, preview.NewCount)
+		assert.Equal(t, 1, preview.ReconstructedSplits)
+		// 2 (IVVB11, VALE3) + 2 (GRUP3 buys) + 1 (GRUP3 REVERSE_SPLIT) + 50 (FIIs) = 55 new
+		assert.Equal(t, 55, preview.NewCount)
 		assert.Equal(t, 5, preview.ErrorCount)
 		assert.Len(t, preview.Sample, i10SampleMaxItems)
 		assert.Equal(t, 1, preview.ByCategory["OUTROS"])
 		assert.Equal(t, 1, preview.ByCurrency["USD"])
+
+		// Verify IVVB11 fell back to adjusted quantity (10) while GRUP3 reconstructed REVERSE_SPLIT (10) with raw buy (155)
+		foundIVVB := false
+		foundRevSplit := false
+		for _, item := range preview.Sample {
+			if item.Ticker == "IVVB11" {
+				foundIVVB = true
+				assert.InDelta(t, 10.0, item.Quantity, 1e-6)
+				assert.InDelta(t, 50.0, item.UnitPrice, 1e-6)
+			}
+			if item.Ticker == "GRUP3" && item.Type == "REVERSE_SPLIT" {
+				foundRevSplit = true
+				assert.InDelta(t, 10.0, item.Quantity, 1e-6)
+				assert.InDelta(t, 0.0, item.UnitPrice, 1e-6)
+			}
+		}
+		assert.True(t, foundIVVB)
+		assert.True(t, foundRevSplit)
 
 		// Now test ImportInvestidor10Portfolio with use_adjusted = false:
 		// covers same-day SELL after BUY ordering, zero-price CONVERSION_OUT,
@@ -321,4 +469,133 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		assert.Equal(t, 3, impRes.Success)
 		assert.Len(t, impRes.Errors, 3)
 	})
+}
+
+func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
+	// Scenario:
+	// - 2025-01-10: Bought 10 shares of ABCD11 @ R$ 100.00 (Investidor10 reports qty=10, qty_adjusted=100, price_raw=100, price_adjusted_raw=10)
+	// - 2025-03-10: Dividend paid BEFORE split: R$ 1.00 original per share -> should yield R$ 10.00 (10 * 1.00), NOT R$ 100.00!
+	// - 2025-06-16 (1750081200): 10:1 SPLIT on ABCD11 (10 shares become 100 shares @ PM R$ 10.00)
+	// - 2025-06-16 (same day as split!): Bought 25 more post-split shares @ R$ 10.00 (qty=25, qty_adjusted=25) -> total 125 shares @ PM R$ 10.00
+	// - 2025-07-10: Dividend paid AFTER split: R$ 0.10 per share -> should yield R$ 12.50 (125 * 0.10)!
+	yahooSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"chart":{"result":[{"events":{"splits":{"1":{"date":1750081200,"numerator":10,"denominator":1}}}}]}}`))
+	}))
+	defer yahooSrv.Close()
+
+	i10Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wallet/public/123456/entries" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(i10EntriesPage{
+			Data: []i10Entry{
+				{ID: 1, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, QtyAdjusted: 100, PriceRaw: 100, PriceAdjustedRaw: 10},
+				{ID: 2, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: "16/06/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 25, QtyAdjusted: 25, PriceRaw: 10, PriceAdjustedRaw: 10},
+			},
+			Total: 2,
+		})
+	}))
+	defer i10Srv.Close()
+
+	s, repo, ms, _ := setupServiceTest()
+	s.i10BaseURL = i10Srv.URL
+	s.yahooBaseURL = yahooSrv.URL
+
+	var persisted []Transaction
+	seq := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
+	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil).Once()
+	repo.On("GetAssetMetadataByTicker", mock.Anything, "ABCD11").Return(&AssetMetadata{ID: "a-abcd", Currency: "BRL", AssetType: "FII"}, nil)
+	repo.On("GetAssetByTicker", mock.Anything, "ABCD11").Return("a-abcd", nil).Maybe()
+	repo.On("GetAssetByTicker", mock.Anything, "USDBRL=X").Return("", errors.New("none")).Maybe()
+	repo.On("GetDailyPrices", mock.Anything, "a-abcd", mock.Anything, mock.Anything).Return([]DailyPrice{
+		{AssetID: "a-abcd", PriceDate: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC), ClosePrice: 10.0},
+		{AssetID: "a-abcd", PriceDate: time.Date(2025, 6, 16, 0, 0, 0, 0, time.UTC), ClosePrice: 10.0},
+	}, nil)
+	ms.On("GetHistoricalPrices", mock.Anything, "ABCD11", "10y").Return([]market.HistoricalPrice{}, nil).Maybe()
+	ms.On("GetHistoricalPricesBetween", mock.Anything, "ABCD11", mock.Anything, mock.Anything).Return([]market.HistoricalPrice{}, nil).Maybe()
+
+	repo.On("CreateTransaction", mock.Anything, mock.AnythingOfType("*portfolio.Transaction")).Run(func(args mock.Arguments) {
+		tx := args.Get(1).(*Transaction)
+		seq = seq.Add(time.Second)
+		saved := *tx
+		saved.ID = fmt.Sprintf("tx-%d", len(persisted)+1)
+		saved.CreatedAt = seq
+		persisted = append(persisted, saved)
+	}).Return(&Transaction{ID: "ok"}, nil)
+
+	impRes, err := s.ImportInvestidor10Portfolio(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
+	require.NoError(t, err)
+	assert.Equal(t, 3, impRes.Success)
+	assert.Empty(t, impRes.Errors)
+	require.Len(t, persisted, 3)
+	assert.Equal(t, "BUY", persisted[0].Type)
+	assert.InDelta(t, 10.0, persisted[0].Quantity, 1e-6)
+	assert.Equal(t, "SPLIT", persisted[1].Type)
+	assert.InDelta(t, 10.0, persisted[1].Quantity, 1e-6)
+	assert.Equal(t, "BUY", persisted[2].Type)
+	assert.InDelta(t, 25.0, persisted[2].Quantity, 1e-6)
+
+	// Simulate PostgreSQL GetTransactionsByPortfolioID returning ORDER BY executed_at DESC, created_at DESC
+	dbReversed := []Transaction{persisted[2], persisted[1], persisted[0]}
+	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(dbReversed, nil)
+
+	// 1. Verify current position & average price (125 shares @ R$ 10.00)
+	ms.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Ticker: "ABCD11", Price: 11.0, Currency: "BRL"}, nil).Once()
+	_, positions, err := s.GetPortfolioDetails(context.Background(), "p1", "u1")
+	require.NoError(t, err)
+	require.Len(t, positions, 1)
+	assert.InDelta(t, 125.0, positions[0].Quantity, 1e-6)
+	assert.InDelta(t, 10.0, positions[0].AveragePrice, 1e-6)
+	assert.InDelta(t, 1250.0, positions[0].TotalCost, 1e-6)
+
+	// 2. Verify historical dividends BEFORE and AFTER the split!
+	repo.On("GetAssetEvents", mock.Anything, "a-abcd").Return([]AssetEvent{
+		{
+			ID:          "div-pre",
+			AssetID:     "a-abcd",
+			Type:        "Rendimento",
+			GrossAmount: 1.00, // original pre-split dividend per share
+			NetAmount:   1.00,
+			CumDate:     time.Date(2025, 3, 10, 0, 0, 0, 0, time.UTC),
+			PaymentDate: time.Date(2025, 3, 20, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			ID:          "div-post",
+			AssetID:     "a-abcd",
+			Type:        "Rendimento",
+			GrossAmount: 0.10, // post-split dividend per share
+			NetAmount:   0.10,
+			CumDate:     time.Date(2025, 7, 10, 0, 0, 0, 0, time.UTC),
+			PaymentDate: time.Date(2025, 7, 20, 0, 0, 0, 0, time.UTC),
+		},
+	}, nil).Once()
+
+	divs, err := s.GetPortfolioDividends(context.Background(), "p1", "u1")
+	require.NoError(t, err)
+	require.Len(t, divs, 2)
+	for _, d := range divs {
+		if d.CumDate.Month() == time.March {
+			assert.InDelta(t, 10.0, d.Quantity, 1e-6)
+			assert.InDelta(t, 10.0, d.GrossAmount, 1e-6)
+		} else {
+			assert.InDelta(t, 125.0, d.Quantity, 1e-6)
+			assert.InDelta(t, 12.50, d.GrossAmount, 1e-6)
+		}
+	}
+
+	// 3. Verify performance series handles reconstructed SPLIT + same-day BUY cleanly
+	perf, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, perf)
+	assert.InDelta(t, 1000.0, perf[0].Value, 1e-6)
+	assert.InDelta(t, 1250.0, perf[len(perf)-1].Value, 1e-6)
+
+	// 4. Verify re-import idempotency (all 3 rows skipped, 0 new)
+	rePreview, err := s.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
+	require.NoError(t, err)
+	assert.Equal(t, 3, rePreview.SkippedCount)
+	assert.Equal(t, 0, rePreview.NewCount)
 }
