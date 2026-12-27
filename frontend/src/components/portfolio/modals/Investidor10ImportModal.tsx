@@ -21,16 +21,16 @@ export interface Investidor10PreviewResult {
   reconstructed_splits?: number;
   by_category: Record<string, number>;
   by_currency: Record<string, number>;
-  errors: string[];
-  warnings?: string[];
-  sample: Investidor10PreviewItem[];
+  errors?: string[] | null;
+  warnings?: string[] | null;
+  sample?: Investidor10PreviewItem[] | null;
 }
 
 export interface Investidor10ImportResult {
   success: number;
   skipped: number;
-  errors?: string[];
-  warnings?: string[];
+  errors?: string[] | null;
+  warnings?: string[] | null;
 }
 
 export interface Investidor10ImportModalProps {
@@ -123,7 +123,9 @@ export default function Investidor10ImportModal({
   const reconstructedSplits = preview?.reconstructed_splits ?? 0;
   const importErrors = importResult?.errors ?? [];
   const importWarnings = importResult?.warnings ?? [];
+  const previewErrors = preview?.errors ?? [];
   const previewWarnings = preview?.warnings ?? [];
+  const previewSample = preview?.sample ?? [];
 
   return (
     <div className="modal-overlay" data-testid="i10-import-modal">
@@ -326,12 +328,12 @@ export default function Investidor10ImportModal({
               </div>
             )}
 
-            {preview.errors.length > 0 && (
+            {previewErrors.length > 0 && (
               <div className="text-xs font-mono" style={{ color: 'var(--color-danger)', maxHeight: '90px', overflowY: 'auto' }}>
-                {preview.errors.slice(0, 10).map((errMsg, idx) => (
+                {previewErrors.slice(0, 10).map((errMsg, idx) => (
                   <div key={idx}>• {errMsg}</div>
                 ))}
-                {preview.errors.length > 10 && <div>… e mais {preview.errors.length - 10} alertas.</div>}
+                {previewErrors.length > 10 && <div>… e mais {previewErrors.length - 10} alertas.</div>}
               </div>
             )}
 
@@ -348,7 +350,7 @@ export default function Investidor10ImportModal({
               </div>
             )}
 
-            {preview.sample.length > 0 && (
+            {previewSample.length > 0 && (
               <div style={{ overflowX: 'auto', maxHeight: '220px', border: '1px solid var(--panel-border)', borderRadius: '8px' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
                   <thead>
@@ -362,7 +364,7 @@ export default function Investidor10ImportModal({
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.sample.map((item, idx) => (
+                    {previewSample.map((item, idx) => (
                       <tr key={`${item.ticker}-${item.date}-${idx}`} style={{ borderBottom: '1px solid var(--panel-border)', textAlign: 'right' }}>
                         <td style={{ textAlign: 'left', padding: '0.3rem 0.5rem' }}>{item.date}</td>
                         <td style={{ textAlign: 'left', padding: '0.3rem 0.5rem', fontWeight: 700 }}>{item.ticker}</td>
