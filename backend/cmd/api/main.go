@@ -120,7 +120,12 @@ func main() {
 	fiBcbClient := fixedincome.NewBCBClient()
 	fiAnbimaClient := fixedincome.NewAnbimaClient()
 	fiTesouroClient := fixedincome.NewTesouroClient()
-	fiService := fixedincome.NewService(fiRepo, fiBcbClient).WithTesouroClient(fiTesouroClient)
+	fiService := fixedincome.NewService(fiRepo, fiBcbClient)
+	if setter, ok := fiService.(interface {
+		WithTesouroClient(fixedincome.TesouroClient) fixedincome.Service
+	}); ok {
+		fiService = setter.WithTesouroClient(fiTesouroClient)
+	}
 	fiHandler := fixedincome.NewHandler(fiService, fiRepo)
 
 	// Configuração do Registro Dinâmico de Índices (Gateways com Fallback)
@@ -140,7 +145,10 @@ func main() {
 
 	fiWorker := fixedincome.NewWorker(fiRepo, indexRegistry)
 	fiAnbimaWorker := fixedincome.NewAnbimaHolidayWorker(fiRepo, fiAnbimaClient)
-	fiTreasuryWorker := fixedincome.NewTreasuryPricesWorker(fiRepo, fiTesouroClient)
+	var fiTreasuryWorker *fixedincome.TreasuryPricesWorker
+	if pr, ok := fiRepo.(fixedincome.TreasuryPriceRepository); ok {
+		fiTreasuryWorker = fixedincome.NewTreasuryPricesWorker(pr, fiTesouroClient)
+	}
 
 	// Inicialização de Camadas de Portfólio & Daily Worker
 	uow := database.NewUnitOfWork(dbPool)
@@ -202,7 +210,9 @@ func main() {
 	workerManager.Register(worker.NewWorker("DailyWorker", "Atualiza cotações, categoria, setor e performance diária de todos os ativos", getInterval("DAILY_WORKER_INTERVAL", 6*time.Hour), portfolioWorker.Run))
 	workerManager.Register(worker.NewWorker("FixedIncomeWorker", "Sincroniza taxas e séries históricas de índices de renda fixa (CDI, SELIC, IPCA, etc.)", getInterval("FI_WORKER_INTERVAL", 6*time.Hour), fiWorker.SyncRates))
 	workerManager.Register(worker.NewWorker("AnbimaHolidayWorker", "Sincroniza a tabela de feriados nacionais da ANBIMA para cálculos de dias úteis", getInterval("ANBIMA_WORKER_INTERVAL", 6*time.Hour), fiAnbimaWorker.SyncHolidays))
-	workerManager.Register(worker.NewWorker("TreasuryPricesWorker", "Sincroniza preços unitários (PU) e taxas diárias do Tesouro Transparente e preenche taxas zeradas", getInterval("TREASURY_WORKER_INTERVAL", 6*time.Hour), fiTreasuryWorker.SyncPrices))
+	if fiTreasuryWorker != nil {
+		workerManager.Register(worker.NewWorker("TreasuryPricesWorker", "Sincroniza preços unitários (PU) e taxas diárias do Tesouro Transparente e preenche taxas zeradas", getInterval("TREASURY_WORKER_INTERVAL", 6*time.Hour), fiTreasuryWorker.SyncPrices))
+	}
 	workerManager.Register(worker.NewWorker("AlertWorker", "Verifica os alertas de preços ativos e dispara notificações de push/Telegram", alertWorker.Interval(), alertWorker.CheckActiveAlerts))
 	if telegramBot != nil {
 		dailyDigestWorker := telegram.NewDailyDigestWorker(telegramRepo, telegramService, portfolioService, fiService, telegramBot, rdb)
