@@ -18,9 +18,6 @@ Adicione no `/opt/stock-pulse/.env`:
 ```dotenv
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
 GHCR_OWNER=seu-usuario-github
-
-# Opcional: notificação no Telegram após deploy ou falha
-# DEPLOY_TELEGRAM_CHAT_ID=123456789
 ```
 
 > Com `COMPOSE_FILE` definido, qualquer `docker compose up -d` ou `docker compose ps` manual já usa o perfil de produção com as imagens do `ghcr.io` (e `docker compose up -d --build` continua disponível como fallback para build local).
@@ -51,7 +48,7 @@ O script [deploy-homelab.sh](../scripts/deploy-homelab.sh):
 3. Confirma via `docker manifest inspect` se as imagens `:sha-<commit>` já foram publicadas pelo GitHub Actions; se ainda estiverem em build, aguarda o próximo minuto.
 4. Detecta mudanças em `backend/migrations/` e, quando houver, gera backup comprimido em `backups/postgres/` (mantendo os últimos 5 arquivos).
 5. Executa `git pull --ff-only`, `docker compose pull backend frontend` e `docker compose up -d` (executando o `migrate up` de forma idempotente).
-6. Aguarda o healthcheck interno `http://127.0.0.1:8080/healthz`, remove imagens órfãs (`docker image prune -f`) e envia alerta opcional no Telegram.
+6. Aguarda o healthcheck interno `http://127.0.0.1:8080/healthz` e remove imagens órfãs (`docker image prune -f`).
 
 ## 5. Operações úteis
 - **Ver logs de deploy:**

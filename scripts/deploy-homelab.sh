@@ -95,20 +95,6 @@ log() {
   echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] [deploy] $*"
 }
 
-notify_telegram() {
-  local text="$1"
-  if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${DEPLOY_TELEGRAM_CHAT_ID:-}" ]]; then
-    return 0
-  fi
-  if ! command -v curl >/dev/null 2>&1; then
-    return 0
-  fi
-  curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-    --data-urlencode "chat_id=${DEPLOY_TELEGRAM_CHAT_ID}" \
-    --data-urlencode "text=${text}" \
-    >/dev/null 2>&1 || true
-}
-
 DEPLOY_STARTED=false
 SHORT_SHA="unknown"
 
@@ -117,7 +103,6 @@ on_error() {
   local line_no="$1"
   if [[ "$DEPLOY_STARTED" == "true" ]]; then
     log "Falha no deploy (linha ${line_no}, código ${exit_code})."
-    notify_telegram "❌ Falha no deploy do Stock Pulse (commit ${SHORT_SHA}, linha ${line_no}, código ${exit_code})."
   fi
   exit "$exit_code"
 }
@@ -210,4 +195,3 @@ docker image prune -f >/dev/null 2>&1 || true
 
 COMMIT_MSG="$(git log -1 --pretty=%s)"
 log "Deploy concluído com sucesso: ${SHORT_SHA} — ${COMMIT_MSG}"
-notify_telegram "✅ Stock Pulse atualizado no homelab (${SHORT_SHA}): ${COMMIT_MSG}"
