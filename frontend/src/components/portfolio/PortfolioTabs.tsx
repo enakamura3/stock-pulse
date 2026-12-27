@@ -9,11 +9,12 @@ interface PortfolioTabsProps {
   handleDeletePortfolio: () => void;
   handleExportPortfolio: () => void;
   handleImportPortfolio?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onOpenInvestidor10Import?: () => void;
   handleSetDefaultPortfolio: () => void;
 }
 
 export default function PortfolioTabs({ 
-  portfolios, activePortfolioId, setActivePortfolioId, setShowPortfolioModal, handleDeletePortfolio, handleExportPortfolio, handleImportPortfolio, handleSetDefaultPortfolio
+  portfolios, activePortfolioId, setActivePortfolioId, setShowPortfolioModal, handleDeletePortfolio, handleExportPortfolio, handleImportPortfolio, onOpenInvestidor10Import, handleSetDefaultPortfolio
 }: PortfolioTabsProps) {
   const activeP = portfolios.find(p => p.id === activePortfolioId);
 
@@ -125,6 +126,25 @@ export default function PortfolioTabs({
                 onChange={handleImportPortfolio}
               />
             </label>
+          )}
+
+          {onOpenInvestidor10Import && (
+            <button
+              type="button"
+              data-testid="open-i10-import-btn"
+              onClick={onOpenInvestidor10Import}
+              className="btn-secondary"
+              style={{
+                padding: '0.35rem 0.65rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '0.74rem',
+              }}
+              title="Importar lançamentos do Investidor10 via link restrito"
+            >
+              🔗 Investidor10
+            </button>
           )}
 
           {portfolios.length > 1 && (

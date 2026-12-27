@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/context/AuthContext';
 import { PortfolioProvider, usePortfolio } from '@/context/PortfolioContext';
@@ -26,6 +26,7 @@ import FixedIncomeTab from '@/components/portfolio/FixedIncomeTab';
 import TreasuryTab from '@/components/portfolio/TreasuryTab';
 import PortfolioAnalysis from '@/components/portfolio/PortfolioAnalysis';
 import Modals from '@/components/portfolio/Modals';
+import Investidor10ImportModal from '@/components/portfolio/modals/Investidor10ImportModal';
 
 function buildMixedIncomePills<T>(
   items: T[],
@@ -108,6 +109,8 @@ function PortfolioContent() {
     loadDividends,
     loadPerformance,
   } = portfolio;
+
+  const [showI10ImportModal, setShowI10ImportModal] = useState(false);
 
   // Dynamic categories per active tab without hardcoding
   const dynamicCategories = React.useMemo(() => {
@@ -328,6 +331,7 @@ function PortfolioContent() {
           setShowPortfolioModal={setShowPortfolioModal} handleDeletePortfolio={handleDeletePortfolio} 
           handleExportPortfolio={handleExportPortfolio}
           handleImportPortfolio={handleImportPortfolio}
+          onOpenInvestidor10Import={() => setShowI10ImportModal(true)}
           handleSetDefaultPortfolio={handleSetDefaultPortfolio}
         />
 
@@ -492,6 +496,15 @@ function PortfolioContent() {
 
       {/* Renderizado sem prop drilling! Todos os modais consomem o PortfolioContext */}
       <Modals />
+      <Investidor10ImportModal
+        isOpen={showI10ImportModal}
+        onClose={() => setShowI10ImportModal(false)}
+        portfolioId={activePortfolioId}
+        onImportSuccess={async () => {
+          await loadPortfolioDetails(activePortfolioId);
+          await loadPerformance(activePortfolioId, period);
+        }}
+      />
       </main>
     </div>
   );

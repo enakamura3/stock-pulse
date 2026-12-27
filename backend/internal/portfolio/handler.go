@@ -28,6 +28,8 @@ type PortfolioService interface {
 	UpdateTransaction(ctx context.Context, userID, portfolioID, txID string, tx *Transaction) error
 	ConvertAsset(ctx context.Context, userID, portfolioID string, req ConversionRequest) (*ConversionResult, error)
 	BulkAddTransactions(ctx context.Context, userID, portfolioID string, file multipart.File) (*BulkImportResult, error)
+	PreviewInvestidor10Import(ctx context.Context, userID, portfolioID string, req Investidor10ImportRequest) (*Investidor10PreviewResult, error)
+	ImportInvestidor10Portfolio(ctx context.Context, userID, portfolioID string, req Investidor10ImportRequest) (*BulkImportResult, error)
 	DeleteTransaction(ctx context.Context, txID, portfolioID, userID string) error
 	DeletePortfolio(ctx context.Context, id, userID string) error
 	GetPortfolioPerformance(ctx context.Context, portfolioID, userID, period string, filterTickers []string) ([]PerformancePoint, error)
@@ -687,6 +689,70 @@ func (h *Handler) BulkImportTransactions(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		httputils.RespondWithJSON(w, http.StatusBadRequest, map[string]interface{}{
 			"error":   "Erro durante a importação",
+			"details": err.Error(),
+		})
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) parseInvestidor10Request(w http.ResponseWriter, r *http.Request) (string, string, Investidor10ImportRequest, bool) {
+	userID, ok := r.Context().Value(auth.UserIDKey).(string)
+	if !ok || userID == "" {
+		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+		return "", "", Investidor10ImportRequest{}, false
+	}
+
+	portfolioID := chi.URLParam(r, "id")
+	if portfolioID == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "ID da carteira é obrigatório")
+		return "", "", Investidor10ImportRequest{}, false
+	}
+
+	var req Investidor10ImportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Payload JSON inválido")
+		return "", "", Investidor10ImportRequest{}, false
+	}
+	if strings.TrimSpace(req.URL) == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "Informe o link restrito da carteira do Investidor10")
+		return "", "", Investidor10ImportRequest{}, false
+	}
+
+	return userID, portfolioID, req, true
+}
+
+// PreviewInvestidor10Import pré-visualiza os lançamentos obtidos de um link restrito do Investidor10.
+func (h *Handler) PreviewInvestidor10Import(w http.ResponseWriter, r *http.Request) {
+	userID, portfolioID, req, ok := h.parseInvestidor10Request(w, r)
+	if !ok {
+		return
+	}
+
+	res, err := h.service.PreviewInvestidor10Import(ctxOrDefault(r), userID, portfolioID, req)
+	if err != nil {
+		httputils.RespondWithJSON(w, http.StatusBadRequest, map[string]interface{}{
+			"error":   "Erro ao pré-visualizar importação do Investidor10",
+			"details": err.Error(),
+		})
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, res)
+}
+
+// ImportInvestidor10 importa os lançamentos de um link restrito do Investidor10 para a carteira.
+func (h *Handler) ImportInvestidor10(w http.ResponseWriter, r *http.Request) {
+	userID, portfolioID, req, ok := h.parseInvestidor10Request(w, r)
+	if !ok {
+		return
+	}
+
+	res, err := h.service.ImportInvestidor10Portfolio(ctxOrDefault(r), userID, portfolioID, req)
+	if err != nil {
+		httputils.RespondWithJSON(w, http.StatusBadRequest, map[string]interface{}{
+			"error":   "Erro ao importar carteira do Investidor10",
 			"details": err.Error(),
 		})
 		return

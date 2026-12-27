@@ -1,0 +1,490 @@
+package portfolio
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/onigiri/stock-pulse/backend/internal/market"
+)
+
+const (
+	defaultI10BaseURL   = "https://investidor10.com.br"
+	i10PageSize         = 500
+	i10MaxPages         = 50
+	i10SampleMaxItems   = 50
+	i10DefaultUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+
+var (
+	i10PathRegex = regexp.MustCompile(`^/wallet/(?:[a-z]{2}/)?public/([0-9]+)(?:/[a-z-]+)?/?$`)
+	i10HashRegex = regexp.MustCompile(`^[a-fA-F0-9]{16,128}$`)
+)
+
+// Investidor10ImportRequest define o payload para pré-visualização e importação via link restrito.
+type Investidor10ImportRequest struct {
+	URL         string `json:"url"`
+	UseAdjusted *bool  `json:"use_adjusted,omitempty"`
+}
+
+// Investidor10PreviewItem representa um lançamento normalizado na pré-visualização.
+type Investidor10PreviewItem struct {
+	Date        string  `json:"date"`
+	Ticker      string  `json:"ticker"`
+	AssetType   string  `json:"asset_type,omitempty"`
+	Type        string  `json:"type"`
+	Source      string  `json:"source,omitempty"`
+	Quantity    float64 `json:"quantity"`
+	UnitPrice   float64 `json:"unit_price"`
+	Currency    string  `json:"currency"`
+	IsDuplicate bool    `json:"is_duplicate"`
+}
+
+// Investidor10PreviewResult resume o que será importado antes da confirmação do usuário.
+type Investidor10PreviewResult struct {
+	TotalFetched int                       `json:"total_fetched"`
+	NewCount     int                       `json:"new_count"`
+	SkippedCount int                       `json:"skipped_count"`
+	ErrorCount   int                       `json:"error_count"`
+	ByCategory   map[string]int            `json:"by_category"`
+	ByCurrency   map[string]int            `json:"by_currency"`
+	Errors       []string                  `json:"errors"`
+	Sample       []Investidor10PreviewItem `json:"sample"`
+}
+
+type flexFloat float64
+
+func (f *flexFloat) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		*f = 0
+		return nil
+	}
+	if strings.HasPrefix(s, `"`) {
+		var str string
+		_ = json.Unmarshal(data, &str)
+		s = strings.TrimSpace(strings.ReplaceAll(str, ",", "."))
+		if s == "" {
+			*f = 0
+			return nil
+		}
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	*f = flexFloat(v)
+	return nil
+}
+
+type i10Entry struct {
+	ID               int64     `json:"id"`
+	TypeInvestment   string    `json:"type_investment"`
+	Ticker           string    `json:"ticker"`
+	Date             string    `json:"date"`
+	Type             string    `json:"type"`
+	Source           string    `json:"source"`
+	Currency         string    `json:"currency"`
+	Qty              flexFloat `json:"qty"`
+	QtyAdjusted      flexFloat `json:"qty_adjusted"`
+	PriceRaw         flexFloat `json:"price_raw"`
+	PriceAdjustedRaw flexFloat `json:"price_adjusted_raw"`
+}
+
+type i10EntriesPage struct {
+	Data  []i10Entry `json:"data"`
+	Total int        `json:"total"`
+}
+
+type mappedI10Entry struct {
+	tx          *Transaction
+	source      string
+	isDuplicate bool
+}
+
+func (s *Service) getInvestidor10BaseURL() string {
+	if s.i10BaseURL != "" {
+		return strings.TrimRight(s.i10BaseURL, "/")
+	}
+	return defaultI10BaseURL
+}
+
+// parseInvestidor10PublicURL valida estritamente a URL (anti-SSRF) e extrai ID e hash da carteira.
+func parseInvestidor10PublicURL(rawURL string) (string, string, error) {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "", "", fmt.Errorf("informe o link restrito da carteira do Investidor10")
+	}
+
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "investidor10.com.br") || u.User != nil {
+		return "", "", fmt.Errorf("URL inválida: utilize um link https://investidor10.com.br/wallet/public/...")
+	}
+
+	matches := i10PathRegex.FindStringSubmatch(u.Path)
+	if len(matches) < 2 {
+		return "", "", fmt.Errorf("caminho inválido: utilize o link público da carteira no Investidor10")
+	}
+
+	hash := strings.TrimSpace(u.Query().Get("h"))
+	if !i10HashRegex.MatchString(hash) {
+		return "", "", fmt.Errorf("link incompleto: o parâmetro de acesso 'h' é obrigatório")
+	}
+
+	return matches[1], hash, nil
+}
+
+func newI10Request(ctx context.Context, targetURL, referer string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", i10DefaultUserAgent)
+	if referer != "" {
+		req.Header.Set("Referer", referer)
+		req.Header.Set("Accept", "application/json")
+	}
+	return req, nil
+}
+
+func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash string) ([]i10Entry, error) {
+	baseURL := s.getInvestidor10BaseURL()
+	jar, _ := cookiejar.New(nil)
+
+	client := &http.Client{
+		Jar:     jar,
+		Timeout: 20 * time.Second,
+	}
+	if s.i10HTTPClient != nil {
+		client.Transport = s.i10HTTPClient.Transport
+		if s.i10HTTPClient.Timeout > 0 {
+			client.Timeout = s.i10HTTPClient.Timeout
+		}
+	}
+
+	initURL := fmt.Sprintf("%s/wallet/public/%s/entries?h=%s", baseURL, walletID, url.QueryEscape(hash))
+	initReq, err := newI10Request(ctx, initURL, "")
+	if err != nil {
+		return nil, fmt.Errorf("erro ao preparar consulta ao Investidor10: %w", err)
+	}
+
+	initResp, err := client.Do(initReq)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao acessar o link do Investidor10")
+	}
+	initResp.Body.Close()
+	if initResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("não foi possível acessar o link do Investidor10 (status %d)", initResp.StatusCode)
+	}
+
+	var allEntries []i10Entry
+	seenIDs := make(map[int64]bool)
+	start := 0
+
+	for pageIdx := 0; pageIdx < i10MaxPages; pageIdx++ {
+		pageURL := fmt.Sprintf(
+			"%s/wallet/api/proxy/wallet-app/entries/%s/1?length=%d&start=%d&orderBy=date&raw=1",
+			baseURL, walletID, i10PageSize, start,
+		)
+		pageReq, _ := newI10Request(ctx, pageURL, initURL)
+		pageResp, err := client.Do(pageReq)
+		if err != nil {
+			return nil, fmt.Errorf("erro ao buscar página de lançamentos no Investidor10")
+		}
+		if pageResp.StatusCode != http.StatusOK {
+			pageResp.Body.Close()
+			return nil, fmt.Errorf("falha ao consultar lançamentos do Investidor10 (status %d)", pageResp.StatusCode)
+		}
+
+		var page i10EntriesPage
+		decodeErr := json.NewDecoder(pageResp.Body).Decode(&page)
+		pageResp.Body.Close()
+		if decodeErr != nil {
+			return nil, fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10")
+		}
+		if len(page.Data) == 0 {
+			break
+		}
+
+		for _, entry := range page.Data {
+			if entry.ID > 0 {
+				if seenIDs[entry.ID] {
+					continue
+				}
+				seenIDs[entry.ID] = true
+			}
+			allEntries = append(allEntries, entry)
+		}
+
+		start += len(page.Data)
+		if page.Total > 0 && start >= page.Total {
+			break
+		}
+	}
+
+	return allEntries, nil
+}
+
+func mapInvestidor10AssetType(typeInv string) string {
+	switch strings.ToLower(strings.TrimSpace(typeInv)) {
+	case "ações", "acoes":
+		return "STOCK_BR"
+	case "fiis":
+		return "FII"
+	case "fiagros":
+		return "FIAGRO"
+	case "etfs":
+		return "ETF_BR"
+	case "etfs intern.":
+		return "ETF_US"
+	case "stocks", "reits":
+		return "STOCK_US"
+	case "bdrs":
+		return "BDR"
+	case "criptos", "criptomoedas":
+		return "CRYPTO"
+	default:
+		return ""
+	}
+}
+
+func mapInvestidor10TxType(rawType, rawSource string) (string, bool) {
+	t := strings.ToLower(strings.TrimSpace(rawType))
+	src := strings.ToUpper(strings.TrimSpace(rawSource))
+
+	if strings.Contains(src, "BÔNUS") || strings.Contains(src, "BONUS") {
+		return "BONUS", true
+	}
+	if strings.Contains(src, "CONVERS") {
+		if t == "venda" {
+			return "CONVERSION_OUT", true
+		}
+		return "CONVERSION_IN", true
+	}
+	if t == "compra" {
+		return "BUY", true
+	}
+	if t == "venda" {
+		return "SELL", true
+	}
+	return "", false
+}
+
+func mapAndClassifyInvestidor10Entries(
+	portfolioID string,
+	entries []i10Entry,
+	existingTxs []Transaction,
+	useAdjusted bool,
+) ([]mappedI10Entry, []string) {
+	var mapped []mappedI10Entry
+	var errs []string
+
+	for idx, entry := range entries {
+		rowNum := idx + 1
+		ticker := market.CleanTicker(entry.Ticker)
+		if ticker == "" {
+			errs = append(errs, fmt.Sprintf("Lançamento %d: ticker ausente", rowNum))
+			continue
+		}
+
+		txType, ok := mapInvestidor10TxType(entry.Type, entry.Source)
+		if !ok {
+			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): tipo '%s' não suportado", rowNum, ticker, entry.Type))
+			continue
+		}
+
+		dateStr := strings.TrimSpace(entry.Date)
+		execTime, err := time.Parse("02/01/2006", dateStr)
+		if err != nil {
+			execTime, err = time.Parse("2006-01-02", dateStr)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("Lançamento %d (%s): data '%s' inválida", rowNum, ticker, dateStr))
+				continue
+			}
+		}
+
+		qty := float64(entry.Qty)
+		price := float64(entry.PriceRaw)
+		if useAdjusted {
+			if float64(entry.QtyAdjusted) > 1e-6 {
+				qty = float64(entry.QtyAdjusted)
+			}
+			if float64(entry.PriceAdjustedRaw) > 1e-6 {
+				price = float64(entry.PriceAdjustedRaw)
+			}
+		}
+
+		if qty <= 1e-6 {
+			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): quantidade inválida", rowNum, ticker))
+			continue
+		}
+		if price < -1e-6 || (price <= 1e-6 && txType != "BONUS") {
+			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): preço inválido", rowNum, ticker))
+			continue
+		}
+
+		currency := "BRL"
+		if strings.Contains(strings.ToUpper(entry.Currency), "US") {
+			currency = "USD"
+		}
+
+		mapped = append(mapped, mappedI10Entry{
+			tx: &Transaction{
+				PortfolioID: portfolioID,
+				Ticker:      ticker,
+				AssetType:   mapInvestidor10AssetType(entry.TypeInvestment),
+				Currency:    currency,
+				Type:        txType,
+				Quantity:    qty,
+				UnitPrice:   price,
+				ExecutedAt:  execTime.UTC(),
+			},
+			source: strings.TrimSpace(entry.Source),
+		})
+	}
+
+	sort.SliceStable(mapped, func(i, j int) bool {
+		return mapped[i].tx.ExecutedAt.Before(mapped[j].tx.ExecutedAt)
+	})
+
+	usedExisting := make([]bool, len(existingTxs))
+	for i := range mapped {
+		tx := mapped[i].tx
+		txDateKey := tx.ExecutedAt.Format("2006-01-02")
+		for j, existing := range existingTxs {
+			if usedExisting[j] {
+				continue
+			}
+			if market.CleanTicker(existing.Ticker) == tx.Ticker &&
+				existing.Type == tx.Type &&
+				existing.ExecutedAt.Format("2006-01-02") == txDateKey &&
+				math.Abs(existing.Quantity-tx.Quantity) < 1e-6 &&
+				math.Abs(existing.UnitPrice-tx.UnitPrice) < 1e-6 {
+				usedExisting[j] = true
+				mapped[i].isDuplicate = true
+				break
+			}
+		}
+	}
+
+	return mapped, errs
+}
+
+func (s *Service) resolveInvestidor10Import(
+	ctx context.Context,
+	userID, portfolioID string,
+	req Investidor10ImportRequest,
+) ([]mappedI10Entry, int, []string, error) {
+	if _, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID); err != nil {
+		return nil, 0, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
+	}
+
+	walletID, hash, err := parseInvestidor10PublicURL(req.URL)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+
+	entries, err := s.fetchInvestidor10Entries(ctx, walletID, hash)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+
+	useAdjusted := true
+	if req.UseAdjusted != nil {
+		useAdjusted = *req.UseAdjusted
+	}
+
+	existingTxs, _ := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
+	mapped, errs := mapAndClassifyInvestidor10Entries(portfolioID, entries, existingTxs, useAdjusted)
+	return mapped, len(entries), errs, nil
+}
+
+// PreviewInvestidor10Import busca os lançamentos do link restrito sem gravá-los e retorna o resumo para confirmação.
+func (s *Service) PreviewInvestidor10Import(
+	ctx context.Context,
+	userID, portfolioID string,
+	req Investidor10ImportRequest,
+) (*Investidor10PreviewResult, error) {
+	mapped, totalFetched, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &Investidor10PreviewResult{
+		TotalFetched: totalFetched,
+		ErrorCount:   len(errs),
+		ByCategory:   make(map[string]int),
+		ByCurrency:   make(map[string]int),
+		Errors:       errs,
+		Sample:       make([]Investidor10PreviewItem, 0),
+	}
+
+	for _, item := range mapped {
+		if item.isDuplicate {
+			res.SkippedCount++
+		} else {
+			res.NewCount++
+		}
+		cat := item.tx.AssetType
+		if cat == "" {
+			cat = "OUTROS"
+		}
+		res.ByCategory[cat]++
+		res.ByCurrency[item.tx.Currency]++
+
+		if len(res.Sample) < i10SampleMaxItems {
+			res.Sample = append(res.Sample, Investidor10PreviewItem{
+				Date:        item.tx.ExecutedAt.Format("2006-01-02"),
+				Ticker:      item.tx.Ticker,
+				AssetType:   item.tx.AssetType,
+				Type:        item.tx.Type,
+				Source:      item.source,
+				Quantity:    item.tx.Quantity,
+				UnitPrice:   item.tx.UnitPrice,
+				Currency:    item.tx.Currency,
+				IsDuplicate: item.isDuplicate,
+			})
+		}
+	}
+
+	return res, nil
+}
+
+// ImportInvestidor10Portfolio importa os lançamentos não duplicados do link restrito para a carteira.
+func (s *Service) ImportInvestidor10Portfolio(
+	ctx context.Context,
+	userID, portfolioID string,
+	req Investidor10ImportRequest,
+) (*BulkImportResult, error) {
+	mapped, _, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &BulkImportResult{
+		Errors: errs,
+	}
+
+	for _, item := range mapped {
+		if item.isDuplicate {
+			res.Skipped++
+			continue
+		}
+		if _, err := s.AddTransaction(ctx, userID, item.tx); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %s", item.tx.Ticker, item.tx.ExecutedAt.Format("2006-01-02"), err.Error()))
+			continue
+		}
+		res.Success++
+	}
+
+	return res, nil
+}
