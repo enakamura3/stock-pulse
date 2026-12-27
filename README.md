@@ -15,8 +15,9 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - [📦 Especificação de Importação e Exportação CSV](#especificação-de-importação-e-exportação-csv)
   - [Renda Variável (`transactions/bulk`)](#1-renda-variável-transactionsbulk)
   - [Renda Fixa (`fixed-income/bulk`)](#2-renda-fixa-fixed-incomebulk)
-  - [Backup Completo da Carteira (`.zip`)](#3-backup-completo-da-carteira-zip)
+  - [Backup Completo e Restauração da Carteira (`.zip`)](#3-backup-completo-e-restauração-da-carteira-zip)
   - [Tesouro Direto (`treasury/bulk` e `treasury/export`)](#4-tesouro-direto-treasurybulk-e-treasuryexport)
+  - [Importação via Link Restrito do Investidor10](#5-importação-via-link-restrito-do-investidor10)
 - [📊 Arquitetura Global e Modelagem de Dados](#arquitetura-global-e-modelagem-de-dados)
 - [🔍 Detalhamento de Módulos Core](#detalhamento-de-módulos-core)
   - [1. Autenticação, Segurança e RBAC (Auth)](#1-autenticação-segurança-e-rbac-auth)
@@ -38,8 +39,8 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 ## 🚀 Funcionalidades Core (Core Features)
 
 - **Streaming de Dados em Tempo Real:** Conexões via WebSockets (`internal/websocket`) garantem atualizações instantâneas dos preços dos ativos no painel do usuário sem a necessidade de recarregar a página.
-- **Gestão de Carteiras Modular:** Acompanhe rentabilidade, histórico de transações e preço médio de ativos nacionais (B3) e internacionais em múltiplas carteiras, com suporte à definição de carteira padrão (`is_default`) e página dedicada de detalhe do ativo (`/dashboard/assets/[ticker]`). A interface é organizada em **7 abas especializadas** com atalhos de teclado (`[1-7]`): **Ativos** (Renda Variável), **Renda Fixa**, **Tesouro Direto**, **Operações**, **Proventos**, **Análise** (dividida nas sub-abas exclusivas *Patrimônio & Projeções*, *Alocação, Risco & Macro* e *Renda, Valuation & Impostos*, cobrindo projeções/backtest 5a/10a, origem do patrimônio/XIRR, estresse macro, correlação real, ciclo 52 semanas/prêmio de risco, radar de preço-teto, payback/YoC e exposição setorial) e **Diário de Bordo**. Suporta edição nativa de transações, taxas operacionais (`fee`), desdobramentos (`SPLIT`), grupamentos (`REVERSE_SPLIT`), bonificações (`BONUS`), conversões societárias atômicas (`CONVERSION_OUT` / `CONVERSION_IN` via `UnitOfWork`), importação em lote via CSV e exportação completa em `.zip`.
-- **Mecanismo de Renda Fixa & Tesouro Direto:** Módulo isolado (`internal/fixedincome`) para acompanhamento de renda fixa (CDBs, LCI, LCA, Tesouro Direto) com evolução de juros compostos, `IndexRegistry` multi-provedor (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`) e calendário oficial de feriados da ANBIMA (`DU/252`). O `treasury_service.go` gerencia exclusivamente as aplicações e resgates do Tesouro Direto com controle de lotes FIFO (`treasury_depletions`), cálculo de IOF, IR regressivo e taxa B3, além de endpoints dedicados de exportação e importação em `.csv`.
+- **Gestão de Carteiras Modular:** Acompanhe rentabilidade, histórico de transações e preço médio de ativos nacionais (B3) e internacionais em múltiplas carteiras, com suporte à definição de carteira padrão (`is_default`) e página dedicada de detalhe do ativo (`/dashboard/assets/[ticker]`). A interface é organizada em **7 abas especializadas** com atalhos de teclado (`[1-7]`): **Ativos** (Renda Variável), **Renda Fixa**, **Tesouro Direto**, **Operações**, **Proventos**, **Análise** (com *Visão Completa* e **4 sub-abas temáticas**: *Patrimônio & Projeções*, *Independência (FIRE)*, *Alocação, Risco & Macro* e *Renda, Valuation & Impostos*, cobrindo projeções/backtest 5a/10a, score de saúde, cadência de aportes, desempenho por ativo vs. CDI, origem do patrimônio/XIRR, planejamento FIRE, estresse macro, correlação real, ciclo 52 semanas/prêmio de risco, radar de preço-teto, payback/YoC e exposição setorial) e **Diário de Bordo**. Suporta edição nativa de transações, taxas operacionais (`fee`), desdobramentos (`SPLIT`), grupamentos (`REVERSE_SPLIT`), bonificações (`BONUS`), conversões societárias atômicas (`CONVERSION_OUT` / `CONVERSION_IN` via `UnitOfWork`), importação em lote via CSV, importação via link restrito do Investidor10 (com pré-visualização) e exportação/restauração completa em `.zip`.
+- **Mecanismo de Renda Fixa & Tesouro Direto:** Módulo isolado (`internal/fixedincome`) para acompanhamento de renda fixa (CDBs, LCI, LCA, Tesouro Direto) com evolução de juros compostos, `IndexRegistry` multi-provedor (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`, `SP500TR`, `IDIV`, `USDBRL`) e calendário oficial de feriados da ANBIMA (`DU/252`). O `treasury_service.go` gerencia exclusivamente as aplicações e resgates do Tesouro Direto com controle de lotes FIFO (`treasury_depletions`), cálculo de IOF, IR regressivo e taxa B3, priorizando o **PU diário real de resgate** (`treasury_prices.redemption_price`, sincronizado do CSV oficial do Tesouro Transparente via `TreasuryPricesWorker`, com fallback para a curva da taxa contratada/SELIC), além de endpoints dedicados de exportação e importação em `.csv`.
 - **Motor Financeiro e Precisão Matemática (`calculator`):** Domínio isolado (`internal/calculator`) que executa cálculos de preço médio, ajustes retroativos por splits/grupamentos/bonificações/conversões, TWRR, múltiplos fundamentalistas e comparações financeiras com tolerância a ponto flutuante (`FinancialEpsilon = 1e-6`).
 - **Pipeline Centralizado de Proventos (`internal/dividend`):** Toda coleta, normalização, deduplicação, validação e resolução de proventos é centralizada no pacote `internal/dividend`. O `dividend.Gateway` orquestra rotas sequenciais de fallback entre **Investidor10** (fonte primária universal), **Fundamentus**, **B3** e **StockAnalysis**, aplicando o pipeline `Normalize -> Deduplicate -> Validate -> Resolve` com *fuzzy matching* de R$ 0,10 e *Skip Pattern* (`< 1e-6`) para evitar duplicatas e escritas desnecessárias no banco.
 - **Filtros Inteligentes no Histórico de Operações (Smart Fallback):** O histórico de transações utiliza inicialização dinâmica de filtros: prioriza mês/ano atuais quando há movimentações e faz fallback gracioso para o ano corrente ou para a visão global ("Todos"), impedindo a exibição acidental de tabelas vazias.
@@ -63,7 +64,7 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - **Cache, Sessão e Locks Distribuídos:** Redis 7 através da biblioteca `go-redis/v9` (incluindo Lua Scripts para rotação de tokens, *rate limit* e *Leader Election* do bot do Telegram).
 - **Segurança e Criptografia:** Hashing de senhas com **Argon2id** (concorrência limitada a 8 derivações simultâneas) em conformidade com recomendações do OWASP, JWTs assinados com HMAC-SHA256 (`iss`/`aud` validados) e Refresh Tokens opacos de 32 bytes.
 - **Migrações:** `golang-migrate` (`migrate/migrate:v4.18.1`) para versionamento estrutural das 18 tabelas no PostgreSQL.
-- **Provedores de Mercado e Dados:** Yahoo Finance API (cotações, autocomplete, histórico 10y, câmbio e índices), Investidor10, Fundamentus, API oficial da B3, Finviz, StockAnalysis, Banco Central do Brasil (BCB), BrasilAPI (feriados nacionais) e Brapi.
+- **Provedores de Mercado e Dados:** Yahoo Finance API (cotações, autocomplete, histórico 10y, câmbio e índices), Investidor10 (proventos, segmento de FIIs e importação via link restrito), Fundamentus, API oficial da B3, Finviz, StockAnalysis, Banco Central do Brasil (BCB), BrasilAPI (feriados nacionais), Tesouro Transparente (CSV público de taxas e PUs diários do Tesouro Direto) e Brapi.
 - **Otimização do `DividendWorker` (Skip Pattern):** O `DividendWorker` delega a conciliação para `dividend.Resolve` (`internal/dividend`): se valor bruto (`< 1e-6`), data de pagamento e tipo forem equivalentes ao registro existente no banco, o `UPDATE` é suprimido, evitando escritas desnecessárias no PostgreSQL.
 - **Concorrência:** Uso de Goroutines e `sync.WaitGroup` para enriquecimento paralelo de carteiras, *auto-backfill* histórico assíncrono e execução coordenada de workers em background.
 
@@ -93,9 +94,10 @@ O sistema consulta APIs externas e realiza raspagem estruturada de dados (Web Sc
 - **Busca de Ativos e Setores:** `GET https://query1.finance.yahoo.com/v1/finance/search?q={query}` (autocomplete e fonte primária de `sector` para ações BR, ações US e BDRs).
 - **Cotações e Histórico:** `GET https://query1.finance.yahoo.com/v8/finance/chart/{symbol}` (cotações intradiárias, série histórica de até `10y` para *backfill*, par cambial `BRL=X` para conversão histórica USD/BRL e índices `^GSPC` e fallback para `^BVSP`/`IFIX` — traduzido internamente para `IFIX.SA` no provedor Yahoo).
 
-### 2. Investidor10 (Proventos e Segmento de FIIs)
+### 2. Investidor10 (Proventos, Segmento de FIIs e Importação de Carteira)
 - **Histórico de Proventos (`internal/dividend`):** Fonte primária universal configurada no `dividend.Gateway` para ativos brasileiros (`STOCK_BR`, `FII`, `FIAGRO`, `ETF_BR`, `BDR`) e internacionais (`STOCK_US`, `ETF_US`), extraindo Data Com, Data de Pagamento, Valor Bruto e Tipo via `goquery`.
 - **Tipo e Segmento de FIIs (`internal/market`):** Consulta `/fiis/{ticker}/` para extrair tipo real (**Tijolo / Papel / FII de Fundos / Híbrido**) e segmento (Logística, Shoppings, Lajes, Recebíveis, etc.).
+- **Importação via Link Restrito (`internal/portfolio/investidor10_import.go`):** Consome os lançamentos públicos restritos (`/wallet/public/{id}/entries?h={hash}`), descobrindo dinamicamente os grupos disponíveis (`1..6`) e classificando cada item exclusivamente pelo campo `type_investment` (Renda Variável, Renda Fixa ou Tesouro Direto), sem persistir o link ou credenciais.
 
 ### 3. Fundamentus e B3 (Fundamentos B3 & Fallbacks de Proventos)
 - **Fundamentos (`internal/market`):** Extração via regex (com decodificação ISO-8859-1 via `charmap.ISO8859_1`) de LPA, VPA, VP/Cota, Dividend Yield e fallback de `Setor` (ações) a partir de `/detalhes.php?papel={ticker}` no Fundamentus.
@@ -111,6 +113,10 @@ O sistema consulta APIs externas e realiza raspagem estruturada de dados (Web Sc
 - **BCB (`bcb_client.go` / `bcb_provider.go`):** Séries históricas oficiais de **CDI**, **SELIC** e **IPCA** para rentabilidade de renda fixa e comparação de benchmarks.
 - **Brapi (`brapi_provider.go`):** Provedor primário de séries históricas dos benchmarks **IBOV** e **IFIX** (com fallback automático para Yahoo Finance).
 - **BrasilAPI / Feriados (`anbima_client.go`):** O `AnbimaClient` consulta feriados nacionais via BrasilAPI (`https://brasilapi.com.br/api/feriados/v1/{year}`) e os persiste na tabela `anbima_holidays`, utilizada nos cálculos de dias úteis (`DU/252`) do Tesouro Direto e na supressão de resumos diários em feriados.
+
+### 6. Tesouro Transparente (Taxas e Preços Unitários do Tesouro Direto)
+- **CSV Oficial Público (`tesouro_client.go`):** Faz streaming de `precotaxatesourodireto.csv` (limite de 50 MB, timeout de 45s) para extrair `Taxa Compra Manha`, `PU Compra Manha` e `PU Venda Manha` de todos os tipos oficiais de títulos públicos (`Selic`, `Prefixado`, `IPCA+`, `Renda+`, `Educa+`, `IGPM+`, com ou sem juros semestrais).
+- **Uso no Sistema:** Alimenta `treasury_prices` via `TreasuryPricesWorker` (com *Skip Pattern* quando os valores não mudam em `>= 0.0001`), preenche automaticamente `contracted_rate` durante a importação do Investidor10 e em backfill de registros zerados, e fornece o PU real de resgate (`redemption_price`) para posição e curva de performance do Tesouro Direto (com fallback para a curva teórica por `contracted_rate`/`SELIC`).
 
 ---
 
@@ -150,15 +156,17 @@ Endpoint: `POST /api/v1/portfolios/{id}/transactions/bulk` (`multipart/form-data
 ### 2. Renda Fixa (`fixed-income/bulk`)
 Endpoint: `POST /api/v1/portfolios/{portfolioID}/fixed-income/bulk` (`multipart/form-data`, campo `file`).
 
-- **Delimitador obrigatório:** ponto e vírgula (`;`).
-- **Colunas (7 obrigatórias):** `Date;AssetName;Type;Value;Indexer;Rate;MaturityDate` (cabeçalho iniciado por `Date`/`Data` ignorado automaticamente).
+- **Delimitador:** ponto e vírgula (`;`) ou vírgula (`,`) com fallback automático.
+- **Formatos aceitos** (cabeçalho iniciado por `Date`/`Data` ignorado automaticamente):
+  - **7 colunas (legado):** `Date;AssetName;Type;Value;Indexer;Rate;MaturityDate`
+  - **9 colunas (lossless do backup):** `Date;Institution;AssetType;DebtType;Type;Value;Indexer;Rate;MaturityDate`
 
-### 3. Backup Completo da Carteira (`.zip`)
-Endpoint: `GET /api/v1/portfolios/{id}/export`
-
-Gera e baixa um arquivo `stock-pulse-backup-{nome-da-carteira}.zip` contendo dois CSVs delimitados por `;`:
-- `renda_variavel.csv` (`Date;Ticker;Type;Quantity;UnitPrice;ExchangeRate;Fee`)
-- `renda_fixa.csv` (`Date;AssetName;Type;Value;Indexer;Rate;MaturityDate`)
+### 3. Backup Completo e Restauração da Carteira (`.zip`)
+- **Exportação:** `GET /api/v1/portfolios/{id}/export` — gera `stock-pulse-backup-{nome-da-carteira}.zip` contendo **três CSVs** delimitados por `;`:
+  - `renda_variavel.csv` (`Date;Ticker;Type;Quantity;UnitPrice;ExchangeRate;Fee`)
+  - `renda_fixa.csv` (`Date;Institution;AssetType;DebtType;Type;Value;Indexer;Rate;MaturityDate` — formato lossless de 9 colunas)
+  - `tesouro_direto.csv` (`Date;Ticker;Type;Quantity;UnitPrice;ContractedRate;TreasuryType;MaturityDate;HasCoupons`)
+- **Restauração:** `POST /api/v1/portfolios/{id}/import` (`multipart/form-data`, campo `file`, máx. 15 MB) — aceita o `.zip` e restaura `renda_variavel.csv`, `renda_fixa.csv` e/ou `tesouro_direto.csv`, retornando `PortfolioRestoreResult` (`rv`, `fi`, `treasury`).
 
 ### 4. Tesouro Direto (`treasury/bulk` e `treasury/export`)
 A aba **Tesouro Direto** permite exportar e importar integralmente o histórico de aplicações e resgates via endpoints dedicados no backend:
@@ -182,6 +190,17 @@ A aba **Tesouro Direto** permite exportar e importar integralmente o histórico 
 | `TreasuryType` | Não | string | `SELIC`, `PREFIXADO` ou `IPCA+` (inferido do `Ticker` se omitido) | `SELIC` |
 | `MaturityDate` | Não | date | Data de vencimento `YYYY-MM-DD` ou `DD/MM/YYYY` (inferida do ano no `Ticker` ou +2 anos se omitida) | `2027-03-01` |
 | `HasCoupons` | Não | boolean | Se paga cupons semestrais (`true`/`sim`/`s`/`1`; inferido se omitido) | `false` |
+
+### 5. Importação via Link Restrito do Investidor10
+- **Pré-visualização:** `POST /api/v1/portfolios/{id}/import/investidor10/preview`
+- **Execução:** `POST /api/v1/portfolios/{id}/import/investidor10`
+- **Payload JSON:** `{ "url": "https://investidor10.com.br/wallet/public/123456/entries?h=...", "use_adjusted": false }` (nenhuma credencial ou link é persistido).
+- **Comportamento:**
+  - Percorre dinamicamente os grupos de lançamentos (`1..6`) e classifica cada registro exclusivamente pelo campo `type_investment` (**Renda Variável**, **Renda Fixa** e **Tesouro Direto**).
+  - Interpreta eventos explícitos de `Desdobramento`/`Grupamento` (`SPLIT`/`REVERSE_SPLIT`) e, quando ausentes, reconstrói via Yahoo Finance (`events=splits`) com aviso explícito (`warnings`).
+  - Faz fallback local controlado quando o Yahoo Finance retorna HTTP 404 para ativos deslistados/renomeados (1 aviso por ticker, sem backfill repetido).
+  - Enriquece automaticamente a taxa contratada (`contracted_rate`) dos títulos do Tesouro Direto com o CSV oficial do Tesouro Transparente e dispara sincronização de PUs em background após a importação.
+  - O resultado da pré-visualização retorna contagens separadas (`rv_new_count`, `fi_new_count`, `treasury_new_count`, `skipped_count`, `error_count`), além de `warnings`, `errors` e `sample`.
 
 ---
 
@@ -210,12 +229,13 @@ graph TD
     
     subgraph "Integrações Externas"
         GoAPI -->|"Cotações, Histórico, Setores e Câmbio"| Yahoo["Yahoo Finance API"]
-        GoAPI -->|"Proventos e Setor FII"| Investidor10["Investidor10 Scraper"]
+        GoAPI -->|"Proventos, Setor FII e Importação"| Investidor10["Investidor10"]
         GoAPI -->|"Fundamentos e Proventos BR"| Fundamentus["Fundamentus Scraper"]
         GoAPI -->|"Proventos Oficiais BR"| B3["B3 API"]
         GoAPI -->|"Fundamentos Globais"| Finviz["Finviz Scraper"]
         GoAPI -->|"Proventos US (Fallback)"| StockAnalysis["StockAnalysis Scraper"]
         GoAPI -->|"Taxas, Feriados e Índices"| RFExt["BCB / BrasilAPI / Brapi"]
+        GoAPI -->|"PU e Taxas Tesouro"| Tesouro["Tesouro Transparente CSV"]
         GoAPI -->|"Bot, Alertas e Digest"| Telegram["Telegram Bot API"]
     end
 ```
@@ -265,7 +285,7 @@ A plataforma gerencia a persistência relacional através de **18 tabelas** vers
     - **Propósito:** Histórico de aplicações e resgates associadas aos contratos de renda fixa.
     - **Colunas Principais:** `id` (UUID, PK), `asset_id` (UUID, FK -> `fixed_income_assets`), `type` (VARCHAR), `amount` (NUMERIC(15,4)), `date` (DATE), `created_at`.
 13. **`index_rates`**
-    - **Propósito:** Série temporal de taxas/cotações diárias de indexadores e benchmarks (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`).
+    - **Propósito:** Série temporal de taxas/cotações diárias de indexadores e benchmarks (`CDI`, `SELIC`, `IPCA`, `IFIX`, `IBOV`, `SP500`, `SP500TR`, `IDIV`, `USDBRL`).
     - **Colunas Principais:** `indexer` (VARCHAR), `date` (DATE), `rate` (NUMERIC(15,8)).
     - **Chave Primária:** `PRIMARY KEY (indexer, date)`.
 14. **`anbima_holidays`**
@@ -411,7 +431,7 @@ sequenceDiagram
 O gerenciamento do histórico de transações atua ativamente para garantir consistência cambial, saldo de custódia e séries históricas:
 - **Inserção Individual e Edição:** `POST /api/v1/portfolios/{id}/transactions` e `PUT /api/v1/portfolios/{id}/transactions/{txId}` validam propriedade da carteira (anti-IDOR), saldo disponível para vendas/saídas (`validateSellQuantity`), calculam o `TotalCost` considerando taxas (`fee`) e resolvem o câmbio histórico automático.
 - **Conversões Societárias Atômicas:** `POST /api/v1/portfolios/{id}/conversions` (`portfolio.Service.ConvertAsset`) registra atomicamente via `UnitOfWork` uma saída (`CONVERSION_OUT`) do ativo de origem e uma entrada (`CONVERSION_IN`) no ativo de destino, disparando o *backfill* histórico do ativo destino.
-- **Importação em Massa via CSV:** `POST /api/v1/portfolios/{id}/transactions/bulk` (`portfolio.Service.BulkAddTransactions`) lê arquivos delimitados por `;` linha a linha e chama `s.AddTransaction` individualmente, retornando `BulkImportResult` (contagem de sucessos e lista de erros por linha).
+- **Importação em Massa via CSV:** `POST /api/v1/portfolios/{id}/transactions/bulk` (`portfolio.Service.BulkAddTransactions`) lê arquivos delimitados por `;` linha a linha e chama `s.AddTransaction` individualmente, retornando `BulkImportResult` (`Success`, `Skipped`, `Errors`).
 - **Conversão de Câmbio LOCF (Last Observation Carried Forward):** Para ativos em moeda diferente da base da carteira, consulta no PostgreSQL a cotação cambial da data da operação ou a imediatamente anterior disponível:
   ```sql
   SELECT p.close_price 
@@ -430,7 +450,10 @@ O gerenciamento do histórico de transações atua ativamente para garantir cons
 - `GET /api/v1/portfolios/{id}/transactions`, `POST /api/v1/portfolios/{id}/transactions`, `PUT /api/v1/portfolios/{id}/transactions/{txId}`, `DELETE /api/v1/portfolios/{id}/transactions/{txId}` — CRUD de transações de renda variável.
 - `POST /api/v1/portfolios/{id}/conversions` — Conversão/incorporação societária atômica entre ativos.
 - `POST /api/v1/portfolios/{id}/transactions/bulk` — Importação em lote via CSV (`;`).
-- `GET /api/v1/portfolios/{id}/performance`, `GET /api/v1/portfolios/{id}/dividends`, `GET /api/v1/portfolios/{id}/projection-assumptions`, `GET /api/v1/portfolios/{id}/market-insights`, `GET /api/v1/portfolios/{id}/export` — Rentabilidade com benchmarks, proventos calculados, premissas macro históricas (5a/10a), faixa de 52 semanas/correlação e exportação `.zip`.
+- `GET /api/v1/portfolios/{id}/performance`, `GET /api/v1/portfolios/{id}/dividends`, `GET /api/v1/portfolios/{id}/projection-assumptions`, `GET /api/v1/portfolios/{id}/market-insights`, `GET /api/v1/portfolios/{id}/export`, `POST /api/v1/portfolios/{id}/import` — Rentabilidade com benchmarks, proventos calculados, premissas macro históricas (5a/10a), faixa de 52 semanas/correlação e exportação/restauração `.zip`.
+- `POST /api/v1/portfolios/{id}/import/investidor10/preview` e `POST /api/v1/portfolios/{id}/import/investidor10` — Pré-visualização e importação de Renda Variável, Renda Fixa e Tesouro Direto via link restrito do Investidor10.
+- `GET /api/v1/portfolios/{portfolioID}/fixed-income/{positions|performance|monthly-yields}`, `POST /api/v1/portfolios/{portfolioID}/fixed-income/{assets|bulk}`, `DELETE /api/v1/portfolios/{portfolioID}/fixed-income/assets/{assetID}`, `POST /api/v1/portfolios/{portfolioID}/fixed-income/assets/{assetID}/transactions`, `PUT`/`DELETE /api/v1/portfolios/{portfolioID}/fixed-income/transactions/{txID}` — Gestão de Renda Fixa privada.
+- `GET /api/v1/portfolios/{portfolioID}/treasury/{positions|transactions|performance|monthly-yields|export}`, `POST /api/v1/portfolios/{portfolioID}/treasury/{transactions|bulk}`, `PUT`/`DELETE /api/v1/portfolios/{portfolioID}/treasury/transactions/{txID}` — Gestão completa do Tesouro Direto (FIFO).
 - `GET /api/v1/portfolios/{portfolioID}/history/` — Ledger unificado (`internal/history`: Renda Variável, Renda Fixa e Tesouro Direto).
 - `GET /api/v1/assets/search`, `GET /api/v1/assets/{ticker}`, `GET /api/v1/assets/{ticker}/dividends`, `GET /api/v1/assets/{ticker}/custody`, `GET /api/v1/quotes/{ticker}`, `GET /api/v1/quotes/{ticker}/history`, `GET /api/v1/quotes/{ticker}/fundamentals`, `GET /api/v1/market/benchmarks`, `POST /api/v1/market/quotes/invalidate` — Busca, metadados, proventos de mercado, custódia, cotações, histórico, fundamentos, benchmarks e invalidação de cache.
 - `GET /api/v1/admin/assets` e `PATCH /api/v1/admin/assets/{id}` — Catálogo global e ajuste administrativo de categoria (`asset_type`) e/ou setor econômico (`sector`) (`RequireAdmin`).
@@ -550,8 +573,8 @@ sequenceDiagram
         DB-->>Service: OK
     end
     
-    Service-->>Handler: BulkImportResult (Success, Errors)
-    Handler-->>Cliente: Status 200 OK com BulkImportResult (Success, Errors)
+    Service-->>Handler: BulkImportResult (Success, Skipped, Errors)
+    Handler-->>Cliente: Status 200 OK com BulkImportResult (Success, Skipped, Errors)
 ```
 *Nota: Em Renda Fixa (`/fixed-income/bulk`) e Tesouro Direto (`/treasury/bulk`), erros parciais retornam status `206 Partial Content`.*
 
@@ -767,7 +790,7 @@ O método `portfolio.Service.GetPortfolioDividends` (`portfolio/dividend_service
 
 ### 5. Trabalhadores em Segundo Plano (Background Workers)
 
-A plataforma coordena **6 workers periódicos** através do `worker.Manager` (`backend/internal/worker/manager.go`), cujo estado é mantido em memória e protegido por `sync.Mutex`:
+A plataforma coordena **7 workers periódicos** através do `worker.Manager` (`backend/internal/worker/manager.go`), cujo estado é mantido em memória e protegido por `sync.Mutex`:
 
 ```go
 type Worker struct {
@@ -793,13 +816,14 @@ Exigem sessão com role `ADMIN` ou cabeçalho `X-Admin-Key` correspondente a `AD
 **Workers Registrados (`cmd/api/main.go`):**
 - **`DividendWorker`** (Padrão: **`6h`** via `DIVIDEND_WORKER_INTERVAL`): Sincroniza proventos via `dividend.Gateway` + `dividend.Resolve` com pausa de 2s entre ativos e envia notificações de proventos pagos hoje via Telegram (`NotifyPaidDividends`).
 - **`DailyWorker`** (Padrão: **`6h`** via `DAILY_WORKER_INTERVAL`): Atualiza preços diários de fechamento na tabela `asset_daily_price` com pausa de **350ms** entre ativos.
-- **`FixedIncomeWorker`** (Padrão: **`6h`** via `FI_WORKER_INTERVAL`): Sincroniza séries históricas em `index_rates` usando o `IndexRegistry` para **`CDI`**, **`SELIC`**, **`IPCA`** (BCB), **`IFIX`**, **`IBOV`** (Brapi com fallback Yahoo) e **`SP500`** (Yahoo).
+- **`FixedIncomeWorker`** (Padrão: **`6h`** via `FI_WORKER_INTERVAL`): Sincroniza séries históricas em `index_rates` usando o `IndexRegistry` para **`CDI`**, **`SELIC`**, **`IPCA`** (BCB), **`IFIX`**, **`IBOV`** (Brapi com fallback Yahoo), **`SP500`**, **`SP500TR`**, **`IDIV`** e **`USDBRL`** (Yahoo).
 - **`AnbimaHolidayWorker`** (Padrão: **`6h`** via `ANBIMA_WORKER_INTERVAL`): Sincroniza feriados nacionais da BrasilAPI na tabela `anbima_holidays`.
+- **`TreasuryPricesWorker`** (Padrão: **`6h`** via `TREASURY_WORKER_INTERVAL`): Baixa o CSV oficial do Tesouro Transparente quando há títulos em `treasury_assets`, persiste PUs/taxas em `treasury_prices` (com *Skip Pattern* para diferenças `< 0.0001`) e faz backfill de `contracted_rate` em registros zerados de `treasury_transactions`.
 - **`AlertWorker`** (Padrão: **`1m`** via `ALERT_CHECK_INTERVAL`): Monitora alertas `ACTIVE` agrupando por ticker (evitando N+1), atualiza atomicamente para `TRIGGERED` no PostgreSQL *antes* do envio e notifica via Telegram em goroutine.
 - **`DailyDigestWorker`** (Padrão: **`15m`** via `DAILY_DIGEST_INTERVAL`, ativo quando `TELEGRAM_BOT_TOKEN` está configurado): Envia o resumo diário de fechamento no Telegram às **19:00 BRT** (`TELEGRAM_DIGEST_HOUR`/`TELEGRAM_DIGEST_MINUTE`, com intervalo configurável via `TELEGRAM_DIGEST_PACING_MS`) apenas para a **carteira padrão** (`resolveDefaultPortfolio`) em dias úteis que não sejam feriados ANBIMA, consolidando patrimônio, variação diária, maiores altas/baixas, proventos e vencimentos próximos.
 
 #### Tabelas de Banco Utilizadas:
-- `asset`, `asset_daily_price`, `asset_event`, `alert`, `index_rates`, `anbima_holidays`, `user_telegram_link`.
+- `asset`, `asset_daily_price`, `asset_event`, `alert`, `index_rates`, `anbima_holidays`, `treasury_assets`, `treasury_prices`, `treasury_transactions`, `user_telegram_link`.
 
 ```mermaid
 sequenceDiagram
@@ -943,30 +967,30 @@ sequenceDiagram
 │   │   ├── database/            # Pool pgx/v5 e UnitOfWork transacional
 │   │   ├── dividend/            # DividendGateway (Investidor10, Fundamentus, B3, StockAnalysis) e pipeline
 │   │   ├── docs/                # Handler do Swagger UI e OpenAPI YAML
-│   │   ├── fixedincome/         # Renda Fixa, Tesouro Direto FIFO, BCB, ANBIMA, Brapi e IndexRegistry
+│   │   ├── fixedincome/         # Renda Fixa, Tesouro Direto FIFO, Tesouro Transparente, BCB, ANBIMA, Brapi e IndexRegistry
 │   │   ├── history/             # Ledger unificado (Renda Variável, Renda Fixa e Tesouro)
 │   │   ├── httputils/           # Respostas JSON padronizadas
 │   │   ├── market/              # Provedor Yahoo Finance, scrapers Fundamentus/Finviz/Investidor10, setores e benchmarks
 │   │   ├── middleware/          # AuthRequired, RequireAdmin, CORS, SecurityHeaders, RateLimit, RequestSizeLimit, Metrics
-│   │   ├── portfolio/           # Carteiras, transações, bulk CSV, export ZIP, DailyWorker e DividendWorker
+│   │   ├── portfolio/           # Carteiras, transações, bulk CSV, export/restore ZIP, importação Investidor10, DailyWorker e DividendWorker
 │   │   ├── telegram/            # Bot do Telegram, Leader Election, FSM e DailyDigestWorker
 │   │   ├── watchlist/           # Listas de monitoramento personalizadas
 │   │   ├── websocket/           # Hub e handler WebSocket de cotações em tempo real
 │   │   └── worker/              # Gerenciador centralizado de workers em memória e API admin
-│   ├── migrations/              # 16 pares de migrações SQL (.up.sql / .down.sql) via golang-migrate
+│   ├── migrations/              # 17 pares de migrações SQL (.up.sql / .down.sql) via golang-migrate
 │   ├── Dockerfile               # Imagem multi-stage estática e non-root para produção
 │   └── Dockerfile.dev           # Imagem de desenvolvimento com hot-reload (Air)
 │
 ├── frontend/                    # Frontend Next.js 14 (App Router + TypeScript)
 │   ├── src/
-│   │   ├── app/                 # Páginas e rotas (login, register, dashboard, assets/[ticker], portfolio, alerts, settings)
+│   │   ├── app/                 # Rotas raiz (/, login, register, dashboard/) com subrotas em dashboard/ (assets/[ticker], portfolio, alerts, settings)
 │   │   ├── components/
 │   │   │   ├── asset/           # Página de detalhe do ativo (hero, gráfico, fundamentos, proventos e custódia)
 │   │   │   ├── dashboard/       # Busca de ativos, card de cotação ativa, watchlist e modais de alerta
 │   │   │   ├── portfolio/       # Tabs da carteira e visões modularizadas
-│   │   │   │   ├── analysis/    # Projeções/backtest, origem/XIRR, risco/correlação/estresse macro, ciclo 52s, fundamentos, setores e renda passiva
+│   │   │   │   ├── analysis/    # Projeções/backtest, FIRE, saúde, cadência, ativo vs. CDI, origem/XIRR, risco/correlação/estresse macro, ciclo 52s, fundamentos, setores e renda passiva
 │   │   │   │   ├── daily-report/# Diário de Bordo e cálculos de impacto diário
-│   │   │   │   ├── modals/      # Modais de carteira, transação, renda fixa e edição
+│   │   │   │   ├── modals/      # Modais de carteira, transação, renda fixa, edição e importação Investidor10
 │   │   │   │   ├── transactions/# Tabela de transações com filtros inteligentes
 │   │   │   │   └── treasury/    # Visão do Tesouro Direto (lotes, import/export CSV)
 │   │   │   └── ui/              # Componentes base reutilizáveis (Badge, Button, icons)
@@ -995,7 +1019,7 @@ sequenceDiagram
 ### Pré-requisitos
 - Docker e Docker Compose instalados.
 - Ferramenta `make` (recomendado).
-- Arquivo `.env` configurado com as variáveis obrigatórias (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` com mínimo de 32 caracteres, `GRAFANA_PASSWORD`) e opcionais (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_DIGEST_HOUR`, `TELEGRAM_DIGEST_MINUTE`, `TELEGRAM_DIGEST_PACING_MS`, `DAILY_DIGEST_INTERVAL`, `ADMIN_API_KEY`, `ADMIN_EMAIL`, `BRAPI_TOKEN`, `LOG_LEVEL`, `TRUSTED_PROXIES`, `JWT_ACCESS_TOKEN_TTL`, `JWT_REFRESH_TOKEN_TTL`, `JWT_REFRESH_GRACE_PERIOD`, `REDIS_TTL_QUOTES`, `REDIS_TTL_DIVIDENDS`, `REDIS_TTL_FUNDAMENTALS`, `REDIS_TTL_EXCHANGE_RATES`).
+- Arquivo `.env` configurado com as variáveis obrigatórias (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` com mínimo de 32 caracteres, `GRAFANA_PASSWORD`) e opcionais (`GRAFANA_USER`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_DIGEST_HOUR`, `TELEGRAM_DIGEST_MINUTE`, `TELEGRAM_DIGEST_PACING_MS`, `DAILY_DIGEST_INTERVAL`, `DIVIDEND_WORKER_INTERVAL`, `DAILY_WORKER_INTERVAL`, `FI_WORKER_INTERVAL`, `ANBIMA_WORKER_INTERVAL`, `TREASURY_WORKER_INTERVAL`, `ALERT_CHECK_INTERVAL`, `ADMIN_API_KEY`, `ADMIN_EMAIL`, `BRAPI_TOKEN`, `LOG_LEVEL`, `TRUSTED_PROXIES`, `MOCK_EXTERNAL_APIS`, `FRONTEND_URL`, `NEXT_PUBLIC_API_URL`, `REDIS_PASSWORD`, `JWT_ACCESS_TOKEN_TTL`, `JWT_REFRESH_TOKEN_TTL`, `JWT_REFRESH_GRACE_PERIOD`, `REDIS_TTL_QUOTES`, `REDIS_TTL_DIVIDENDS`, `REDIS_TTL_FUNDAMENTALS`, `REDIS_TTL_EXCHANGE_RATES`, `COMPOSE_FILE`, `GHCR_OWNER`).
 
 ### Execução do Ambiente
 Para inicializar toda a stack integrada (Banco, Redis, Migrate, Backend, Frontend, Caddy, Prometheus, Grafana, Loki, Promtail):
@@ -1042,7 +1066,7 @@ Validações unitárias extensivas cobrindo regras financeiras, handlers, servi�
 ```bash
 cd backend
 ./scripts/check_coverage.sh # Executa go test -race -cover e exige 100% nos 17 pacotes
-# Ou via atalho do Makefile: make test-backend
+# Ou execução rápida (sem -race nem gate de cobertura): make test-backend
 ```
 
 ### Frontend (Next.js)
