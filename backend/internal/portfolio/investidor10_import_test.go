@@ -391,6 +391,10 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 				return
 			}
+			if !strings.HasSuffix(r.URL.Path, "/entries/123456/1") {
+				_ = json.NewEncoder(w).Encode(i10EntriesPage{Data: []i10Entry{}, Total: 0})
+				return
+			}
 			callCount++
 			if callCount == 1 {
 				_ = json.NewEncoder(w).Encode(i10EntriesPage{Data: entries[:2], Total: 0})
@@ -489,6 +493,10 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 				return
 			}
+			if !strings.HasSuffix(r.URL.Path, "/entries/123456/1") {
+				_ = json.NewEncoder(w).Encode(i10EntriesPage{Data: []i10Entry{}, Total: 0})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(i10EntriesPage{
 				Data: []i10Entry{
 					{ID: 1, TypeInvestment: "Ações", Ticker: "PETR4", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, PriceRaw: 30},
@@ -561,6 +569,10 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 	i10Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/wallet/public/123456/entries" {
 			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, "/entries/123456/1") {
+			_ = json.NewEncoder(w).Encode(i10EntriesPage{Data: []i10Entry{}, Total: 0})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(i10EntriesPage{
@@ -693,6 +705,10 @@ func TestService_Investidor10Import_ExplicitSplitAndReverseSplitEventRows(t *tes
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+		if !strings.HasSuffix(r.URL.Path, "/entries/123456/1") {
+			_, _ = w.Write([]byte(`{"data":[],"total":0}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{
 			"data": [
 				{"id":1,"type_investment":"Stocks","ticker":"AAPL","date":"10/01/2025","type":"Compra","qty":"10.00000000","qty_adjusted":"40.00000000","price_raw":"200.00","price_adjusted_raw":"50.00","source":"MANUAL","currency":"US$"},
@@ -757,6 +773,10 @@ func TestService_Investidor10Import_Delisted404FallbackAndNegativeCache(t *testi
 	i10Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/wallet/public/123456/entries" {
 			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, "/entries/123456/1") {
+			_, _ = w.Write([]byte(`{"data":[],"total":0}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{
