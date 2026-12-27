@@ -691,6 +691,81 @@ describe('TransactionHistory Component', () => {
     expect(localSetTicker).toHaveBeenLastCalledWith('');
     expect(await screen.findByText('ABCD11', { selector: 'span' })).toBeInTheDocument();
   });
+
+  it('orders same-day SPLIT before BUY and SELL when computing running balance', () => {
+    const sameDayTxs: UnifiedTransaction[] = [
+      // Incoming DESC order from API (SELL newest, BUY middle, SPLIT oldest, prior BUY earlier day)
+      {
+        id: 'tx-sell',
+        portfolio_id: 'port-1',
+        module: 'RV',
+        date: '2025-06-16',
+        asset_name: 'ABCD11',
+        asset_type: 'FII',
+        type: 'SELL',
+        quantity: 20,
+        unit_price: 12,
+        total_value: 240,
+        currency: 'BRL',
+      },
+      {
+        id: 'tx-buy-post',
+        portfolio_id: 'port-1',
+        module: 'RV',
+        date: '2025-06-16',
+        asset_name: 'ABCD11',
+        asset_type: 'FII',
+        type: 'BUY',
+        quantity: 25,
+        unit_price: 10,
+        total_value: 250,
+        currency: 'BRL',
+      },
+      {
+        id: 'tx-split',
+        portfolio_id: 'port-1',
+        module: 'RV',
+        date: '2025-06-16',
+        asset_name: 'ABCD11',
+        asset_type: 'FII',
+        type: 'SPLIT',
+        quantity: 10,
+        unit_price: 0,
+        total_value: 0,
+        currency: 'BRL',
+      },
+      {
+        id: 'tx-buy-pre',
+        portfolio_id: 'port-1',
+        module: 'RV',
+        date: '2025-01-10',
+        asset_name: 'ABCD11',
+        asset_type: 'FII',
+        type: 'BUY',
+        quantity: 10,
+        unit_price: 100,
+        total_value: 1000,
+        currency: 'BRL',
+      },
+    ];
+
+    render(
+      <TransactionHistory
+        transactions={sameDayTxs}
+        filterTxTicker=""
+        setFilterTxTicker={mockSetFilterTxTicker}
+        handleEditTransaction={mockHandleEditTransaction}
+        handleDeleteTransaction={mockHandleDeleteTransaction}
+        onLaunchOperation={mockOnLaunchOperation}
+        kpiCurrency="BRL"
+      />
+    );
+
+    // 10 * 10 (SPLIT -> 100) + 25 (BUY -> 125) - 20 (SELL -> 105)
+    expect(screen.getByText('100 un.')).toBeInTheDocument();
+    expect(screen.getByText('125 un.')).toBeInTheDocument();
+    expect(screen.getByText('105 un.')).toBeInTheDocument();
+  });
 });
 
 

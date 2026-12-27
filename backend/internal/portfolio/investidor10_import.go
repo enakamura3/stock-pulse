@@ -65,6 +65,7 @@ type Investidor10PreviewResult struct {
 	ByCategory          map[string]int            `json:"by_category"`
 	ByCurrency          map[string]int            `json:"by_currency"`
 	Errors              []string                  `json:"errors"`
+	Warnings            []string                  `json:"warnings,omitempty"`
 	Sample              []Investidor10PreviewItem `json:"sample"`
 }
 
@@ -166,8 +167,10 @@ func (s *Service) getYahooBaseURL() string {
 }
 
 func (s *Service) newExternalHTTPClient(jar http.CookieJar, baseURL string) *http.Client {
+	allowedScheme := ""
 	allowedHost := ""
 	if parsed, err := url.Parse(baseURL); err == nil {
+		allowedScheme = parsed.Scheme
 		allowedHost = parsed.Host
 	}
 
@@ -175,7 +178,7 @@ func (s *Service) newExternalHTTPClient(jar http.CookieJar, baseURL string) *htt
 		Jar:     jar,
 		Timeout: 20 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 || !strings.EqualFold(req.URL.Host, allowedHost) {
+			if len(via) >= 5 || !strings.EqualFold(req.URL.Scheme, allowedScheme) || !strings.EqualFold(req.URL.Host, allowedHost) {
 				return errors.New("redirecionamento externo bloqueado")
 			}
 			return nil
@@ -360,7 +363,7 @@ func matchesSplitSubset(entries []parsedI10Entry, subset []yahooSplitEvent) bool
 			}
 		}
 		expectedAdj := e.rawQty * factor
-		tol := 1e-2 * math.Max(1.0, e.adjQty)
+		tol := 1e-3 * math.Max(1.0, e.adjQty)
 		matchesLinear := math.Abs(expectedAdj-e.adjQty) <= tol
 		matchesFloored := factor < 1.0 && math.Abs(math.Floor(expectedAdj+1e-6)-e.adjQty) < 1e-4
 		if !matchesLinear && !matchesFloored {
@@ -551,13 +554,37 @@ func parseInvestidor10Entries(entries []i10Entry) ([]parsedI10Entry, []string) {
 	return parsed, errs
 }
 
+func hasAdjustedEntriesWithoutSplit(ticker string, tEntries []parsedI10Entry, existingTxs []Transaction) bool {
+	for _, existing := range existingTxs {
+		if market.CleanTicker(existing.Ticker) == ticker && (existing.Type == "SPLIT" || existing.Type == "REVERSE_SPLIT") {
+			return false
+		}
+	}
+	for _, e := range tEntries {
+		if math.Abs(e.adjQty-e.rawQty) <= 1e-4 {
+			continue
+		}
+		dateKey := e.execTime.Format("2006-01-02")
+		for _, existing := range existingTxs {
+			if market.CleanTicker(existing.Ticker) == ticker &&
+				existing.Type == e.txType &&
+				existing.ExecutedAt.Format("2006-01-02") == dateKey &&
+				math.Abs(existing.Quantity-e.adjQty) < 1e-6 &&
+				math.Abs(existing.UnitPrice-e.adjPrice) < 1e-6 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Service) mapAndClassifyInvestidor10Entries(
 	ctx context.Context,
 	portfolioID string,
 	entries []i10Entry,
 	existingTxs []Transaction,
 	useAdjusted bool,
-) ([]mappedI10Entry, int, []string) {
+) ([]mappedI10Entry, int, []string, []string) {
 	parsed, errs := parseInvestidor10Entries(entries)
 
 	var tickerOrder []string
@@ -570,6 +597,7 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 	}
 
 	var mapped []mappedI10Entry
+	var warnings []string
 	reconstructedSplits := 0
 
 	for _, ticker := range tickerOrder {
@@ -591,6 +619,8 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 
 			if !hasSplitDiff {
 				useRawWithSplits = true
+			} else if hasAdjustedEntriesWithoutSplit(ticker, tEntries, existingTxs) {
+				warnings = append(warnings, fmt.Sprintf("Aviso (%s): lançamentos ajustados já existentes detectados; mantendo modo ajustado para evitar duplicidade", ticker))
 			} else {
 				p1 := minDate.AddDate(0, 0, -5).Unix()
 				p2 := time.Now().UTC().AddDate(0, 0, 2).Unix()
@@ -599,6 +629,9 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 						useRawWithSplits = true
 						synthSplits = matched
 					}
+				}
+				if !useRawWithSplits {
+					warnings = append(warnings, fmt.Sprintf("Aviso (%s): não foi possível reconstruir desdobramentos via Yahoo Finance; usando quantidades/preços ajustados", ticker))
 				}
 			}
 		}
@@ -676,27 +709,27 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 		}
 	}
 
-	return mapped, reconstructedSplits, errs
+	return mapped, reconstructedSplits, errs, warnings
 }
 
 func (s *Service) resolveInvestidor10Import(
 	ctx context.Context,
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
-) (*Portfolio, []mappedI10Entry, int, int, []Transaction, []string, error) {
+) (*Portfolio, []mappedI10Entry, int, int, []Transaction, []string, []string, error) {
 	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
+		return nil, nil, 0, 0, nil, nil, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
 	}
 
 	walletID, hash, err := parseInvestidor10PublicURL(req.URL)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, err
+		return nil, nil, 0, 0, nil, nil, nil, err
 	}
 
 	entries, err := s.fetchInvestidor10Entries(ctx, walletID, hash)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, err
+		return nil, nil, 0, 0, nil, nil, nil, err
 	}
 
 	useAdjusted := true
@@ -704,9 +737,12 @@ func (s *Service) resolveInvestidor10Import(
 		useAdjusted = *req.UseAdjusted
 	}
 
-	existingTxs, _ := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
-	mapped, reconstructedSplits, errs := s.mapAndClassifyInvestidor10Entries(ctx, portfolioID, entries, existingTxs, useAdjusted)
-	return p, mapped, len(entries), reconstructedSplits, existingTxs, errs, nil
+	existingTxs, err := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
+	if err != nil {
+		return nil, nil, 0, 0, nil, nil, nil, fmt.Errorf("erro ao carregar transações existentes da carteira: %w", err)
+	}
+	mapped, reconstructedSplits, errs, warnings := s.mapAndClassifyInvestidor10Entries(ctx, portfolioID, entries, existingTxs, useAdjusted)
+	return p, mapped, len(entries), reconstructedSplits, existingTxs, errs, warnings, nil
 }
 
 // PreviewInvestidor10Import busca os lançamentos do link restrito sem gravá-los e retorna o resumo para confirmação.
@@ -715,7 +751,7 @@ func (s *Service) PreviewInvestidor10Import(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*Investidor10PreviewResult, error) {
-	_, mapped, totalFetched, reconstructedSplits, _, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	_, mapped, totalFetched, reconstructedSplits, _, errs, warnings, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -727,6 +763,7 @@ func (s *Service) PreviewInvestidor10Import(
 		ByCategory:          make(map[string]int),
 		ByCurrency:          make(map[string]int),
 		Errors:              errs,
+		Warnings:            warnings,
 		Sample:              make([]Investidor10PreviewItem, 0),
 	}
 
@@ -767,13 +804,14 @@ func (s *Service) ImportInvestidor10Portfolio(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*BulkImportResult, error) {
-	p, mapped, _, _, existingTxs, errs, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	p, mapped, _, _, existingTxs, errs, warnings, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
 
 	res := &BulkImportResult{
-		Errors: errs,
+		Errors:   errs,
+		Warnings: warnings,
 	}
 
 	type cachedAsset struct {
@@ -812,13 +850,17 @@ func (s *Service) ImportInvestidor10Portfolio(
 
 		tx.AssetID = cached.id
 
-		fxKey := cached.currency + "|" + tx.ExecutedAt.Format("2006-01-02")
-		rate, hasRate := fxCache[fxKey]
-		if !hasRate {
-			rate = s.resolveTransactionExchangeRate(ctx, cached.currency, p.BaseCurrency, tx.ExecutedAt, tx.ExchangeRate)
-			fxCache[fxKey] = rate
+		if tx.Type == "SPLIT" || tx.Type == "REVERSE_SPLIT" {
+			tx.ExchangeRate = 1.0
+		} else {
+			fxKey := cached.currency + "|" + tx.ExecutedAt.Format("2006-01-02")
+			rate, hasRate := fxCache[fxKey]
+			if !hasRate {
+				rate = s.resolveTransactionExchangeRate(ctx, cached.currency, p.BaseCurrency, tx.ExecutedAt, tx.ExchangeRate)
+				fxCache[fxKey] = rate
+			}
+			tx.ExchangeRate = rate
 		}
-		tx.ExchangeRate = rate
 
 		if tx.Type == "SELL" || tx.Type == "CONVERSION_OUT" {
 			if err := validateSellQuantityFromTxs(allTxs, tx.AssetID, tx.Ticker, "", tx.Quantity, tx.ExecutedAt); err != nil {

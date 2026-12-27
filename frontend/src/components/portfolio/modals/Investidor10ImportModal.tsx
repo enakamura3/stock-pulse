@@ -22,6 +22,7 @@ export interface Investidor10PreviewResult {
   by_category: Record<string, number>;
   by_currency: Record<string, number>;
   errors: string[];
+  warnings?: string[];
   sample: Investidor10PreviewItem[];
 }
 
@@ -29,6 +30,7 @@ export interface Investidor10ImportResult {
   success: number;
   skipped: number;
   errors?: string[];
+  warnings?: string[];
 }
 
 export interface Investidor10ImportModalProps {
@@ -120,6 +122,8 @@ export default function Investidor10ImportModal({
   const currencyEntries = preview ? Object.entries(preview.by_currency || {}) : [];
   const reconstructedSplits = preview?.reconstructed_splits ?? 0;
   const importErrors = importResult?.errors ?? [];
+  const importWarnings = importResult?.warnings ?? [];
+  const previewWarnings = preview?.warnings ?? [];
 
   return (
     <div className="modal-overlay" data-testid="i10-import-modal">
@@ -187,7 +191,7 @@ export default function Investidor10ImportModal({
             <span>Reconstruir desdobramentos/grupamentos automaticamente (recomendado)</span>
           </label>
           <div className="text-xs text-secondary" style={{ marginTop: '0.2rem', paddingLeft: '1.35rem', opacity: 0.85 }}>
-            Importa as quantidades originais criando os eventos de split/grupamento na data exata (preservando dividendos históricos e posição atual).
+            Importa as quantidades originais criando os eventos de split/grupamento na data exata. Se um ativo não tiver histórico de splits no Yahoo Finance, usa valores ajustados e exibe um alerta.
           </div>
         </div>
 
@@ -253,11 +257,24 @@ export default function Investidor10ImportModal({
               <div
                 data-testid="i10-import-errors-list"
                 className="text-xs font-mono"
-                style={{ color: 'var(--color-warning)', maxHeight: '95px', overflowY: 'auto', padding: '0.2rem 0.4rem' }}
+                style={{ color: 'var(--color-danger)', maxHeight: '95px', overflowY: 'auto', padding: '0.2rem 0.4rem' }}
               >
                 {importErrors.slice(0, 10).map((errMsg, idx) => (
                   <div key={idx}>• {errMsg}</div>
                 ))}
+                {importErrors.length > 10 && <div>… e mais {importErrors.length - 10} erros.</div>}
+              </div>
+            )}
+            {importWarnings.length > 0 && (
+              <div
+                data-testid="i10-import-warnings-list"
+                className="text-xs font-mono"
+                style={{ color: 'var(--color-warning)', maxHeight: '95px', overflowY: 'auto', padding: '0.2rem 0.4rem' }}
+              >
+                {importWarnings.slice(0, 10).map((warnMsg, idx) => (
+                  <div key={idx}>• {warnMsg}</div>
+                ))}
+                {importWarnings.length > 10 && <div>… e mais {importWarnings.length - 10} avisos.</div>}
               </div>
             )}
           </div>
@@ -310,10 +327,24 @@ export default function Investidor10ImportModal({
             )}
 
             {preview.errors.length > 0 && (
-              <div className="text-xs font-mono" style={{ color: 'var(--color-warning)', maxHeight: '90px', overflowY: 'auto' }}>
+              <div className="text-xs font-mono" style={{ color: 'var(--color-danger)', maxHeight: '90px', overflowY: 'auto' }}>
                 {preview.errors.slice(0, 10).map((errMsg, idx) => (
                   <div key={idx}>• {errMsg}</div>
                 ))}
+                {preview.errors.length > 10 && <div>… e mais {preview.errors.length - 10} alertas.</div>}
+              </div>
+            )}
+
+            {previewWarnings.length > 0 && (
+              <div
+                data-testid="i10-preview-warnings-list"
+                className="text-xs font-mono"
+                style={{ color: 'var(--color-warning)', maxHeight: '90px', overflowY: 'auto' }}
+              >
+                {previewWarnings.slice(0, 10).map((warnMsg, idx) => (
+                  <div key={idx}>• {warnMsg}</div>
+                ))}
+                {previewWarnings.length > 10 && <div>… e mais {previewWarnings.length - 10} avisos.</div>}
               </div>
             )}
 

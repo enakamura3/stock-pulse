@@ -503,6 +503,7 @@ function PortfolioContent() {
         onImportSuccess={async () => {
           await loadPortfolioDetails(activePortfolioId);
           await loadPerformance(activePortfolioId, period);
+          await loadDividends(activePortfolioId);
         }}
       />
       </main>

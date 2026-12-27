@@ -14,9 +14,10 @@ import (
 )
 
 type BulkImportResult struct {
-	Success int      `json:"success"`
-	Skipped int      `json:"skipped"`
-	Errors  []string `json:"errors"`
+	Success  int      `json:"success"`
+	Skipped  int      `json:"skipped"`
+	Errors   []string `json:"errors"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func readRVCSVRecords(file multipart.File) ([][]string, error) {

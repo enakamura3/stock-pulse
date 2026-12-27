@@ -877,6 +877,7 @@ describe('PortfolioPage Contextual Filters', () => {
     await waitFor(() => {
       expect(basePortfolioMock.loadPortfolioDetails).toHaveBeenCalledWith('p1');
       expect(basePortfolioMock.loadPerformance).toHaveBeenCalledWith('p1', 'ALL');
+      expect(basePortfolioMock.loadDividends).toHaveBeenCalledWith('p1');
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Fechar importação Investidor10' }));

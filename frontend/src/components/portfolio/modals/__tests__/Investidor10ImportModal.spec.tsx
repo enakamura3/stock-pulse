@@ -69,7 +69,7 @@ describe('Investidor10ImportModal', () => {
     });
   });
 
-  it('previews reconstructed splits, toggles checkbox, confirms import and displays partial import errors', async () => {
+  it('previews reconstructed splits, toggles checkbox, confirms import and displays partial errors and warnings', async () => {
     render(
       <Investidor10ImportModal
         isOpen={true}
@@ -79,6 +79,9 @@ describe('Investidor10ImportModal', () => {
       />
     );
 
+    const previewErrors = Array.from({ length: 11 }, (_, i) => `Lançamento ${i + 1}: data inválida`);
+    const previewWarnings = Array.from({ length: 11 }, (_, i) => `Aviso (TICK${i + 1}): usando valores ajustados`);
+
     fireEvent.change(screen.getByTestId('i10-url-input'), { target: { value: SAMPLE_URL } });
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
@@ -87,11 +90,12 @@ describe('Investidor10ImportModal', () => {
           total_fetched: 3,
           new_count: 2,
           skipped_count: 1,
-          error_count: 1,
+          error_count: 11,
           reconstructed_splits: 1,
           by_category: { FII: 3 },
           by_currency: { BRL: 3 },
-          errors: ['Lançamento 3: data inválida'],
+          errors: previewErrors,
+          warnings: previewWarnings,
           sample: [
             { date: '2025-01-10', ticker: 'PETR4', type: 'BUY', quantity: 10, unit_price: 30, currency: 'BRL', is_duplicate: true },
             { date: '2025-06-16', ticker: 'ABCD11', type: 'SPLIT', quantity: 10, unit_price: 0, currency: 'BRL', is_duplicate: false },
@@ -107,14 +111,17 @@ describe('Investidor10ImportModal', () => {
     expect(screen.getByText('ABCD11')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
     expect(screen.getByTestId('i10-reconstructed-splits-badge')).toHaveTextContent('1');
-    expect(screen.getByText(/data inválida/)).toBeInTheDocument();
+    expect(screen.getByText(/Lançamento 1: data inválida/)).toBeInTheDocument();
+    expect(screen.getByText(/e mais 1 alertas/)).toBeInTheDocument();
+    expect(screen.getByTestId('i10-preview-warnings-list')).toHaveTextContent('Aviso (TICK1)');
+    expect(screen.getByText(/e mais 1 avisos/)).toBeInTheDocument();
 
     // Toggling adjusted resets preview
     const checkbox = screen.getByRole('checkbox');
     fireEvent.click(checkbox);
     expect(screen.queryByTestId('i10-preview-panel')).not.toBeInTheDocument();
 
-    // Re-preview without splits/categories and test import errors + partial row errors + clean success
+    // Re-preview without splits/categories and test import errors + partial row errors/warnings
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
       json: () =>
@@ -149,21 +156,27 @@ describe('Investidor10ImportModal', () => {
       expect(screen.getByTestId('i10-import-error')).toHaveTextContent(/Erro de conexão ao importar/);
     });
 
-    // Confirm import returning partial row errors -> renders i10-import-errors-list
+    // Confirm import returning >10 errors and >10 warnings -> renders both lists and truncation notices
+    const importErrors = Array.from({ length: 11 }, (_, i) => `FAIL${i + 1} (2025-01-14): ativo não encontrado`);
+    const importWarnings = Array.from({ length: 11 }, (_, i) => `Aviso (WARN${i + 1}): fallback ajustado`);
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
       json: () =>
         Promise.resolve({
           success: 1,
           skipped: 0,
-          errors: ['FAIL3 (2025-01-14): ativo não encontrado'],
+          errors: importErrors,
+          warnings: importWarnings,
         }),
     });
     fireEvent.click(screen.getByTestId('i10-confirm-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('i10-import-success')).toHaveTextContent(/1 importados/);
     });
-    expect(screen.getByTestId('i10-import-errors-list')).toHaveTextContent('FAIL3 (2025-01-14): ativo não encontrado');
+    expect(screen.getByTestId('i10-import-errors-list')).toHaveTextContent('FAIL1 (2025-01-14): ativo não encontrado');
+    expect(screen.getByTestId('i10-import-errors-list')).toHaveTextContent(/e mais 1 erros/);
+    expect(screen.getByTestId('i10-import-warnings-list')).toHaveTextContent('Aviso (WARN1): fallback ajustado');
+    expect(screen.getByTestId('i10-import-warnings-list')).toHaveTextContent(/e mais 1 avisos/);
     expect(onImportSuccess).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Fechar importação Investidor10' }));

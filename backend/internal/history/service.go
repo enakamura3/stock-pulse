@@ -31,8 +31,8 @@ func (s *service) GetPortfolioHistory(ctx context.Context, portfolioID, userID s
 		allTransactions = append(allTransactions, txs...)
 	}
 
-	// Sort by date descending (newest first)
-	sort.Slice(allTransactions, func(i, j int) bool {
+	// Sort by date descending (newest first), preserving relative order on same-day ties
+	sort.SliceStable(allTransactions, func(i, j int) bool {
 		return allTransactions[i].Date.After(allTransactions[j].Date)
 	})
 

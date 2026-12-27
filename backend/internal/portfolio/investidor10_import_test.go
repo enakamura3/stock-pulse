@@ -203,7 +203,7 @@ func TestService_YahooSplitsAndMatching_EdgeCases(t *testing.T) {
 }
 
 func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
-	t.Run("Unauthorized portfolio and invalid URL", func(t *testing.T) {
+	t.Run("Unauthorized portfolio, invalid URL and existing transactions DB error", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
 		repo.On("GetPortfolioByID", mock.Anything, "p-err", "u1").Return((*Portfolio)(nil), errors.New("not found")).Once()
 		_, err := s.PreviewInvestidor10Import(context.Background(), "u1", "p-err", Investidor10ImportRequest{URL: testI10URL})
@@ -212,6 +212,20 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1"}, nil).Once()
 		_, err = s.ImportInvestidor10Portfolio(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: "https://example.com"})
 		assert.Error(t, err)
+
+		srvOk := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/wallet/public/123456/entries" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(i10EntriesPage{Data: []i10Entry{}, Total: 0})
+		}))
+		defer srvOk.Close()
+		s.i10BaseURL = srvOk.URL
+		repo.On("GetPortfolioByID", mock.Anything, "p-txerr", "u1").Return(&Portfolio{ID: "p-txerr"}, nil).Once()
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-txerr", "u1").Return(nil, errors.New("db down")).Once()
+		_, err = s.PreviewInvestidor10Import(context.Background(), "u1", "p-txerr", Investidor10ImportRequest{URL: testI10URL})
+		assert.ErrorContains(t, err, "erro ao carregar transações existentes")
 	})
 
 	t.Run("Fetch error branches and SSRF redirect protection", func(t *testing.T) {
@@ -230,6 +244,12 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		sCross.i10BaseURL = srvCrossRedirect.URL
 		_, err = sCross.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
+
+		// HTTPS -> HTTP scheme downgrade blocked on same host
+		client := sCross.newExternalHTTPClient(nil, defaultI10BaseURL)
+		origReq, _ := http.NewRequest(http.MethodGet, defaultI10BaseURL+"/wallet/public/123456/entries", nil)
+		downgradeReq, _ := http.NewRequest(http.MethodGet, "http://investidor10.com.br/wallet/public/123456/entries", nil)
+		assert.Error(t, client.CheckRedirect(downgradeReq, []*http.Request{origReq}))
 
 		// Network error on init
 		sNet, repoNet, _, _ := setupServiceTest()
@@ -395,6 +415,37 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		assert.Len(t, preview.Sample, i10SampleMaxItems)
 		assert.Equal(t, 1, preview.ByCategory["OUTROS"])
 		assert.Equal(t, 1, preview.ByCurrency["USD"])
+		// IVVB11 fell back to adjusted quantities because Yahoo had no split events -> explicit warning emitted
+		assert.NotEmpty(t, preview.Warnings)
+		assert.Contains(t, preview.Warnings[0], "IVVB11")
+
+		// Verify hasAdjustedEntriesWithoutSplit branches:
+		// 1) existing SPLIT present -> returns false
+		assert.False(t, hasAdjustedEntriesWithoutSplit(
+			"ABCD11",
+			[]parsedI10Entry{{ticker: "ABCD11", txType: "BUY", execTime: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC), rawQty: 10, adjQty: 100, rawPrice: 100, adjPrice: 10}},
+			[]Transaction{{Ticker: "ABCD11", Type: "SPLIT", Quantity: 10}},
+		))
+		// 2) existing adjusted entry without SPLIT -> returns true (skips non-split entry first) and emits warning keeping adjusted mode
+		existingAdj := []Transaction{
+			{ID: "adj-1", Ticker: "ABCD11", Type: "BUY", Quantity: 100, UnitPrice: 10, ExecutedAt: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)},
+		}
+		adjEntries := []i10Entry{
+			{ID: 20, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: "20/02/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 5, QtyAdjusted: 5, PriceRaw: 10, PriceAdjustedRaw: 10},
+			{ID: 21, TypeInvestment: "FIIs", Ticker: "ABCD11", Date: "10/01/2025", Type: "Compra", Source: "MANUAL", Currency: "R$", Qty: 10, QtyAdjusted: 100, PriceRaw: 100, PriceAdjustedRaw: 10},
+		}
+		adjMapped, adjSplits, adjErrs, adjWarnings := s.mapAndClassifyInvestidor10Entries(context.Background(), "p1", adjEntries, existingAdj, true)
+		assert.Empty(t, adjErrs)
+		assert.Equal(t, 0, adjSplits)
+		assert.Len(t, adjWarnings, 1)
+		assert.Contains(t, adjWarnings[0], "evitar duplicidade")
+		dupCount := 0
+		for _, m := range adjMapped {
+			if m.isDuplicate {
+				dupCount++
+			}
+		}
+		assert.Equal(t, 1, dupCount)
 
 		// Verify IVVB11 fell back to adjusted quantity (10) while GRUP3 reconstructed REVERSE_SPLIT (10) with raw buy (155)
 		foundIVVB := false

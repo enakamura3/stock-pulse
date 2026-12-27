@@ -710,6 +710,7 @@ func (h *Handler) parseInvestidor10Request(w http.ResponseWriter, r *http.Reques
 		return "", "", Investidor10ImportRequest{}, false
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req Investidor10ImportRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httputils.RespondWithError(w, http.StatusBadRequest, "Payload JSON inválido")
