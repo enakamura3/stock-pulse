@@ -1,14 +1,7 @@
-# Docker Compose - Perfil de Produção (GHCR, Isolamento de Portas, Caddy e Docker Socket Proxy)
+# Docker Compose - Perfil de Produção (Isolamento de Portas, Caddy e Docker Socket Proxy)
 #
-# Uso (imagens pré-compiladas do GHCR):
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+# Uso:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-#
-# Rollback para um commit específico:
-#   IMAGE_TAG=sha-<commit> docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-#
-# Build local (fallback):
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 services:
   caddy:
@@ -28,9 +21,8 @@ services:
       - backend
       - frontend
 
-  # Em produção, utiliza imagens multi-stage não-root publicadas no GHCR (com fallback via --build)
+  # Em produção, utiliza imagens multi-stage não-root sem montagem de código do host
   backend:
-    image: ghcr.io/${GHCR_OWNER:?Defina GHCR_OWNER no .env}/stock-pulse-backend:${IMAGE_TAG:-latest}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -40,7 +32,6 @@ services:
     ports: !reset []
 
   frontend:
-    image: ghcr.io/${GHCR_OWNER:?Defina GHCR_OWNER no .env}/stock-pulse-frontend:${IMAGE_TAG:-latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile

@@ -16,11 +16,11 @@ Este guia descreve como configurar o homelab para atualizar o **Stock Pulse** au
 Adicione no `/opt/stock-pulse/.env`:
 
 ```dotenv
-COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.ghcr.yml
 GHCR_OWNER=seu-usuario-github
 ```
 
-> Com `COMPOSE_FILE` definido, qualquer `docker compose up -d` ou `docker compose ps` manual já usa o perfil de produção com as imagens do `ghcr.io` (e `docker compose up -d --build` continua disponível como fallback para build local).
+> Com `COMPOSE_FILE` definido, qualquer `docker compose up -d` ou `docker compose ps` manual já usa o perfil de produção com as imagens do `ghcr.io`.
 
 ## 3. Instalar e ativar o `systemd timer`
 Ajuste o usuário e o diretório caso não sejam `/opt/stock-pulse`:

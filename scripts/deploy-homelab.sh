@@ -89,6 +89,7 @@ COMPOSE_CMD=(
   docker compose
   -f "$REPO_DIR/docker-compose.yml"
   -f "$REPO_DIR/docker-compose.prod.yml"
+  -f "$REPO_DIR/docker-compose.ghcr.yml"
 )
 
 log() {
