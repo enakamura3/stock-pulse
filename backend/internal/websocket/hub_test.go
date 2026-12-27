@@ -676,3 +676,42 @@ func TestClient_WritePump_CloseWriterError(t *testing.T) {
 	}
 	<-done
 }
+
+func TestHub_Start_BroadcastTickerFires(t *testing.T) {
+	called := make(chan struct{}, 1)
+	ms := new(MockMarketService)
+	ms.On("GetQuote", mock.Anything, "TICK").Run(func(args mock.Arguments) {
+		select {
+		case called <- struct{}{}:
+		default:
+		}
+	}).Return(&market.Quote{Ticker: "TICK", Price: 10.0}, nil)
+
+	hub := NewHub(ms).WithBroadcastInterval(5 * time.Millisecond)
+	client := &Client{
+		Hub:        hub,
+		Send:       make(chan []byte, 16),
+		UserID:     "ticker_user",
+		subscribed: map[string]bool{"TICK": true},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		hub.Start(ctx)
+		close(done)
+	}()
+
+	hub.register <- client
+
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("broadcastTicker did not fire")
+	}
+
+	cancel()
+	<-done
+}
