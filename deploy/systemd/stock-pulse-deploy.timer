@@ -1,0 +1,11 @@
+[Unit]
+Description=Verifica atualizações do Stock Pulse no GHCR a cada 1 minuto
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+RandomizedDelaySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

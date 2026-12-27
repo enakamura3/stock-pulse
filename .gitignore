@@ -29,6 +29,7 @@ postgres-data/
 redis-data/
 grafana-data/
 loki-data/
+backups/
 
 # OS / Editor
 .DS_Store

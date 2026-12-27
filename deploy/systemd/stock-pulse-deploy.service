@@ -1,0 +1,12 @@
+[Unit]
+Description=Stock Pulse Homelab Auto-Deploy (GHCR)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=SEU_USUARIO
+WorkingDirectory=/opt/stock-pulse
+ExecStart=/opt/stock-pulse/scripts/deploy-homelab.sh
+StandardOutput=journal
+StandardError=journal

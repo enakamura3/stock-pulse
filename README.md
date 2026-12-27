@@ -29,6 +29,7 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - [⚙️ Configuração e Desenvolvimento Local](#configuração-e-desenvolvimento-local)
 - [🏗️ Migrações de Banco de Dados](#migrações-de-banco-de-dados)
 - [🧪 Testes Automatizados e Cobertura](#testes-automatizados-e-cobertura)
+- [🏠 Deploy Automático no Homelab (GHCR)](#deploy-automático-no-homelab-ghcr)
 - [☁️ Arquitetura de Implantação Cloud Free-Tier](#arquitetura-de-implantação-cloud-free-tier)
 - [⚖️ Licença (License)](#licença-license)
 
@@ -77,7 +78,8 @@ O **stock-pulse** é uma plataforma abrangente de gestão de carteiras e monitor
 - **Testes de Integração/E2E:** Playwright.
 
 ### Infraestrutura e DevOps
-- **Orquestração:** Docker Compose (`docker-compose.yml` para desenvolvimento local com hot-reload e `docker-compose.prod.yml` com isolamento de portas, imagens multi-stage non-root e `docker-socket-proxy`).
+- **Orquestração:** Docker Compose (`docker-compose.yml` para desenvolvimento local com hot-reload, `docker-compose.prod.yml` com isolamento de portas, imagens multi-stage non-root e `docker-socket-proxy`, e `docker-compose.ghcr.yml` como override para imagens pré-compiladas do `ghcr.io`).
+- **CI/CD & Auto-Deploy (Homelab):** GitHub Actions publica automaticamente `stock-pulse-backend` e `stock-pulse-frontend` no GitHub Container Registry (`ghcr.io`) após o CI na `master`; no homelab, um `systemd timer` executa `scripts/deploy-homelab.sh` (pull-based, com backup pré-migration e healthcheck).
 - **Proxy Reverso:** Caddy 2 (compressão gzip/zstd, roteamento `/api/*` e frontend, cabeçalhos de segurança e bloqueio externo de `/metrics`).
 - **Monitoramento:** Coleta de métricas e agregação de logs com Prometheus, Grafana, Loki e Promtail.
 
@@ -976,9 +978,12 @@ sequenceDiagram
 │   ├── Dockerfile               # Imagem standalone multi-stage non-root para produção
 │   └── Dockerfile.dev           # Imagem de desenvolvimento (next dev)
 │
-├── scripts/                     # Scripts auxiliares e suíte E2E (run-e2e.sh)
+├── deploy/systemd/              # Templates de service/timer do systemd para auto-deploy no homelab
+├── docs/                        # Documentação técnica e guia de deploy no homelab (homelab_deploy.md)
+├── scripts/                     # Scripts auxiliares, auto-deploy (deploy-homelab.sh) e suíte E2E (run-e2e.sh)
 ├── docker-compose.yml           # Orquestração local (Postgres, Redis, Migrate, Go, Next, Caddy, Prometheus, Loki, Promtail, Grafana)
 ├── docker-compose.prod.yml      # Perfil de produção (portas isoladas, Dockerfiles de produção, docker-socket-proxy)
+├── docker-compose.ghcr.yml      # Override opcional para usar imagens pré-compiladas do GHCR (ghcr.io)
 ├── Makefile                     # Atalhos de build, execução, migrações e testes
 └── Caddyfile                    # Configuração do proxy reverso Caddy
 ```
@@ -1054,6 +1059,23 @@ Suíte completa de validação usando **Playwright**.
 ```bash
 make e2e
 ```
+
+---
+
+## 🏠 Deploy Automático no Homelab (GHCR)
+
+O fluxo de entrega contínua para homelab funciona no modelo **pull-based** (sem abrir portas no roteador e sem guardar credenciais do servidor no GitHub):
+
+1. Após o merge na `master` e a aprovação do CI (`Backend CI` + `Frontend CI`), o workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) publica as imagens `stock-pulse-backend` e `stock-pulse-frontend` no **`ghcr.io`** com as tags `:latest`, `:master` e `:sha-<commit>`.
+2. No homelab, basta configurar no `.env`:
+   ```dotenv
+   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.ghcr.yml
+   GHCR_OWNER=seu-usuario-github
+   ```
+   *(Para build local de produção sem GHCR, basta omitir o `docker-compose.ghcr.yml`.)*
+3. Um `systemd timer` executa [`scripts/deploy-homelab.sh`](scripts/deploy-homelab.sh) a cada 1 minuto com trava `flock`, verifica se as imagens `:sha-<commit>` já estão prontas no `ghcr.io`, gera backup automático comprimido do Postgres (`pg_dump | gzip`) antes de novas migrations SQL, executa `git pull --ff-only`, `docker compose pull` / `up -d` e valida `/healthz`.
+
+Consulte o passo a passo completo de instalação, logs, rollback (`IMAGE_TAG=sha-<commit>`) e restauração de backups em [`docs/homelab_deploy.md`](docs/homelab_deploy.md).
 
 ---
 
