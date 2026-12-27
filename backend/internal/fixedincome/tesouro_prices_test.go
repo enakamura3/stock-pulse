@@ -123,9 +123,8 @@ func TestTesouroClient_CSVStreamingAndLookups(t *testing.T) {
 		case "empty":
 			// triggers header read EOF
 		case "badcsv":
+			w.Header().Set("Content-Length", "100")
 			_, _ = w.Write([]byte("H1;H2\n"))
-			// Trigger csv.ErrFieldCount / bare quote? LazyQuotes is true; use invalid UTF/escape?
-			// Actually write a valid header and an unclosed quote? With LazyQuotes true, simulate body read error via hijack after header.
 			if hj, ok := w.(http.Hijacker); ok {
 				if f, ok := w.(http.Flusher); ok {
 					f.Flush()

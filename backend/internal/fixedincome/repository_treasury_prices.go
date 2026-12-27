@@ -3,7 +3,6 @@ package fixedincome
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/onigiri/stock-pulse/backend/internal/database"
 )
