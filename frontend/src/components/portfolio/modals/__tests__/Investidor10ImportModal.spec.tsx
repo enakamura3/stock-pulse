@@ -121,7 +121,7 @@ describe('Investidor10ImportModal', () => {
     fireEvent.click(checkbox);
     expect(screen.queryByTestId('i10-preview-panel')).not.toBeInTheDocument();
 
-    // Re-preview without splits/categories and test import errors + partial row errors/warnings
+    // Re-preview with null errors/sample (Go nil slices serialize to null) and test import errors + partial row errors/warnings
     (apiFetch as any).mockResolvedValueOnce({
       ok: true,
       json: () =>
@@ -132,8 +132,8 @@ describe('Investidor10ImportModal', () => {
           error_count: 0,
           by_category: {},
           by_currency: {},
-          errors: [],
-          sample: [],
+          errors: null,
+          sample: null,
         }),
     });
     fireEvent.click(screen.getByTestId('i10-preview-btn'));

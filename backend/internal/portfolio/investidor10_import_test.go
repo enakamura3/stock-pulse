@@ -716,6 +716,7 @@ func TestService_Investidor10Import_ExplicitSplitAndReverseSplitEventRows(t *tes
 	assert.Equal(t, 4, preview.TotalFetched)
 	assert.Equal(t, 4, preview.NewCount)
 	assert.Equal(t, 0, preview.ErrorCount)
+	assert.NotNil(t, preview.Errors)
 	assert.Empty(t, preview.Warnings)
 	assert.Equal(t, 0, preview.ReconstructedSplits)
 	// AAPL explicit split inherits USD from AAPL trade

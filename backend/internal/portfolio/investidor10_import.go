@@ -520,7 +520,7 @@ func i10TxSortRank(txType string) int {
 
 func parseInvestidor10Entries(entries []i10Entry) ([]parsedI10Entry, []string) {
 	var parsed []parsedI10Entry
-	var errs []string
+	errs := []string{}
 
 	for idx, entry := range entries {
 		rowNum := idx + 1
