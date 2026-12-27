@@ -87,8 +87,11 @@ describe('Investidor10ImportModal', () => {
       ok: true,
       json: () =>
         Promise.resolve({
-          total_fetched: 3,
-          new_count: 2,
+          total_fetched: 5,
+          new_count: 4,
+          rv_new_count: 2,
+          fi_new_count: 1,
+          treasury_new_count: 1,
           skipped_count: 1,
           error_count: 11,
           reconstructed_splits: 1,
@@ -111,6 +114,9 @@ describe('Investidor10ImportModal', () => {
     expect(screen.getByText('ABCD11')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
     expect(screen.getByTestId('i10-reconstructed-splits-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('i10-domain-counts')).toHaveTextContent('RV novos: 2');
+    expect(screen.getByTestId('i10-domain-counts')).toHaveTextContent('Renda Fixa novos: 1');
+    expect(screen.getByTestId('i10-domain-counts')).toHaveTextContent('Tesouro novos: 1');
     expect(screen.getByText(/Lançamento 1: data inválida/)).toBeInTheDocument();
     expect(screen.getByText(/e mais 1 alertas/)).toBeInTheDocument();
     expect(screen.getByTestId('i10-preview-warnings-list')).toHaveTextContent('Aviso (TICK1)');

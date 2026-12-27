@@ -16,6 +16,9 @@ export interface Investidor10PreviewItem {
 export interface Investidor10PreviewResult {
   total_fetched: number;
   new_count: number;
+  rv_new_count?: number;
+  fi_new_count?: number;
+  treasury_new_count?: number;
   skipped_count: number;
   error_count: number;
   reconstructed_splits?: number;
@@ -121,6 +124,9 @@ export default function Investidor10ImportModal({
   const categoryEntries = preview ? Object.entries(preview.by_category || {}) : [];
   const currencyEntries = preview ? Object.entries(preview.by_currency || {}) : [];
   const reconstructedSplits = preview?.reconstructed_splits ?? 0;
+  const rvNewCount = preview?.rv_new_count ?? 0;
+  const fiNewCount = preview?.fi_new_count ?? 0;
+  const treasuryNewCount = preview?.treasury_new_count ?? 0;
   const importErrors = importResult?.errors ?? [];
   const importWarnings = importResult?.warnings ?? [];
   const previewErrors = preview?.errors ?? [];
@@ -156,7 +162,7 @@ export default function Investidor10ImportModal({
 
         <p className="text-xs text-secondary mb-md" style={{ lineHeight: 1.5 }}>
           Cole o <strong>link restrito de compartilhamento</strong> da aba de lançamentos da sua carteira no Investidor10 (ex.:{' '}
-          <code>https://investidor10.com.br/wallet/public/ID/entries?h=...</code>). O link <strong>não é salvo</strong> no banco de dados — após concluir, desative-o no Investidor10.
+          <code>https://investidor10.com.br/wallet/public/ID/entries?h=...</code>). Importa <strong>Renda Variável, Renda Fixa e Tesouro Direto</strong> de forma dinâmica. O link <strong>não é salvo</strong> no banco de dados — após concluir, desative-o no Investidor10.
         </p>
 
         <div className="form-group mb-sm">
@@ -304,6 +310,26 @@ export default function Investidor10ImportModal({
                 </div>
               </div>
             </div>
+
+            {(rvNewCount > 0 || fiNewCount > 0 || treasuryNewCount > 0) && (
+              <div data-testid="i10-domain-counts" className="flex-row gap-xs flex-wrap text-xs font-mono">
+                {rvNewCount > 0 && (
+                  <span style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '6px', padding: '0.2rem 0.5rem', color: 'var(--color-success)' }}>
+                    RV novos: <strong>{rvNewCount}</strong>
+                  </span>
+                )}
+                {fiNewCount > 0 && (
+                  <span style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '6px', padding: '0.2rem 0.5rem', color: 'var(--color-info)' }}>
+                    Renda Fixa novos: <strong>{fiNewCount}</strong>
+                  </span>
+                )}
+                {treasuryNewCount > 0 && (
+                  <span style={{ background: 'var(--input-bg)', border: '1px solid var(--panel-border)', borderRadius: '6px', padding: '0.2rem 0.5rem', color: 'var(--color-warning)' }}>
+                    Tesouro novos: <strong>{treasuryNewCount}</strong>
+                  </span>
+                )}
+              </div>
+            )}
 
             {(categoryEntries.length > 0 || currencyEntries.length > 0 || reconstructedSplits > 0) && (
               <div className="flex-row gap-xs flex-wrap text-xs font-mono text-secondary">

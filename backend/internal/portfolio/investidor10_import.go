@@ -25,6 +25,7 @@ const (
 	defaultYahooBaseURL = "https://query1.finance.yahoo.com"
 	i10PageSize         = 500
 	i10MaxPages         = 50
+	i10MaxEntryGroups   = 6
 	i10SampleMaxItems   = 50
 	i10MaxResponseBytes = 10 << 20 // 10 MB
 	i10MaxSplitEvents   = 10
@@ -59,6 +60,9 @@ type Investidor10PreviewItem struct {
 type Investidor10PreviewResult struct {
 	TotalFetched        int                       `json:"total_fetched"`
 	NewCount            int                       `json:"new_count"`
+	RVNewCount          int                       `json:"rv_new_count,omitempty"`
+	FINewCount          int                       `json:"fi_new_count,omitempty"`
+	TreasuryNewCount    int                       `json:"treasury_new_count,omitempty"`
 	SkippedCount        int                       `json:"skipped_count"`
 	ErrorCount          int                       `json:"error_count"`
 	ReconstructedSplits int                       `json:"reconstructed_splits,omitempty"`
@@ -125,6 +129,7 @@ type i10Entry struct {
 	TypeInvestment   string       `json:"type_investment"`
 	Ticker           string       `json:"ticker"`
 	Date             string       `json:"date"`
+	DueDate          string       `json:"due_date,omitempty"`
 	Type             string       `json:"type"`
 	Source           string       `json:"source"`
 	Currency         string       `json:"currency"`
@@ -133,6 +138,7 @@ type i10Entry struct {
 	QtyAdjusted      flexFloat    `json:"qty_adjusted"`
 	PriceRaw         flexFloat    `json:"price_raw"`
 	PriceAdjustedRaw flexFloat    `json:"price_adjusted_raw"`
+	TotalRaw         flexFloat    `json:"total_raw,omitempty"`
 }
 
 type i10EntriesPage struct {
@@ -281,48 +287,87 @@ func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash s
 	}
 
 	var allEntries []i10Entry
-	seenIDs := make(map[int64]bool)
-	start := 0
+	succeededGroups := 0
+	var firstErr error
 
-	for pageIdx := 0; pageIdx < i10MaxPages; pageIdx++ {
-		pageURL := fmt.Sprintf(
-			"%s/wallet/api/proxy/wallet-app/entries/%s/1?length=%d&start=%d&orderBy=date&raw=1",
-			baseURL, walletID, i10PageSize, start,
-		)
-		pageReq, _ := newI10Request(ctx, pageURL, initURL)
-		pageResp, err := client.Do(pageReq)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao buscar página de lançamentos no Investidor10")
-		}
-		if pageResp.StatusCode != http.StatusOK {
-			pageResp.Body.Close()
-			return nil, fmt.Errorf("falha ao consultar lançamentos do Investidor10 (status %d)", pageResp.StatusCode)
-		}
+	// Descobre dinamicamente os grupos disponíveis (1..6) sem depender de IDs fixos por categoria.
+	// Cada lançamento é classificado posteriormente pelo seu próprio campo type_investment.
+	for group := 1; group <= i10MaxEntryGroups; group++ {
+		seenIDs := make(map[int64]bool)
+		start := 0
+		groupSucceeded := false
 
-		var page i10EntriesPage
-		decodeErr := json.NewDecoder(io.LimitReader(pageResp.Body, i10MaxResponseBytes)).Decode(&page)
-		pageResp.Body.Close()
-		if decodeErr != nil {
-			return nil, fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10 (%T)", decodeErr)
-		}
-		if len(page.Data) == 0 {
-			break
-		}
-
-		for _, entry := range page.Data {
-			if entry.ID > 0 {
-				if seenIDs[entry.ID] {
-					continue
+		for pageIdx := 0; pageIdx < i10MaxPages; pageIdx++ {
+			pageURL := fmt.Sprintf(
+				"%s/wallet/api/proxy/wallet-app/entries/%s/%d?length=%d&start=%d&orderBy=date&raw=1",
+				baseURL, walletID, group, i10PageSize, start,
+			)
+			pageReq, _ := newI10Request(ctx, pageURL, initURL)
+			pageResp, err := client.Do(pageReq)
+			if err != nil {
+				errMsg := fmt.Errorf("erro ao buscar página de lançamentos no Investidor10")
+				if start == 0 && !groupSucceeded {
+					if firstErr == nil {
+						firstErr = errMsg
+					}
+					break
 				}
-				seenIDs[entry.ID] = true
+				return nil, errMsg
 			}
-			allEntries = append(allEntries, entry)
+			if pageResp.StatusCode != http.StatusOK {
+				pageResp.Body.Close()
+				errMsg := fmt.Errorf("falha ao consultar lançamentos do Investidor10 (status %d)", pageResp.StatusCode)
+				if start == 0 && !groupSucceeded {
+					if firstErr == nil {
+						firstErr = errMsg
+					}
+					break
+				}
+				return nil, errMsg
+			}
+
+			var page i10EntriesPage
+			decodeErr := json.NewDecoder(io.LimitReader(pageResp.Body, i10MaxResponseBytes)).Decode(&page)
+			pageResp.Body.Close()
+			if decodeErr != nil {
+				errMsg := fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10 (%T)", decodeErr)
+				if start == 0 && !groupSucceeded {
+					if firstErr == nil {
+						firstErr = errMsg
+					}
+					break
+				}
+				return nil, errMsg
+			}
+
+			groupSucceeded = true
+			if len(page.Data) == 0 {
+				break
+			}
+
+			for _, entry := range page.Data {
+				if entry.ID > 0 {
+					if seenIDs[entry.ID] {
+						continue
+					}
+					seenIDs[entry.ID] = true
+				}
+				allEntries = append(allEntries, entry)
+			}
+
+			start += len(page.Data)
+			if page.Total > 0 && start >= page.Total {
+				break
+			}
 		}
 
-		start += len(page.Data)
-		if page.Total > 0 && start >= page.Total {
-			break
+		if groupSucceeded {
+			succeededGroups++
 		}
+	}
+
+	if succeededGroups == 0 && firstErr != nil {
+		return nil, firstErr
 	}
 
 	return allEntries, nil
@@ -799,24 +844,37 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 	return mapped, reconstructedSplits, errs, warnings
 }
 
+type resolvedInvestidor10Import struct {
+	portfolio           *Portfolio
+	rvMapped            []mappedI10Entry
+	fiMapped            []mappedI10FIEntry
+	treasuryMapped      []mappedI10TreasuryEntry
+	existingTxs         []Transaction
+	existingFIAssets    []fixedincome.Asset
+	totalFetched        int
+	reconstructedSplits int
+	errs                []string
+	warnings            []string
+}
+
 func (s *Service) resolveInvestidor10Import(
 	ctx context.Context,
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
-) (*Portfolio, []mappedI10Entry, int, int, []Transaction, []string, []string, error) {
+) (*resolvedInvestidor10Import, error) {
 	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
+		return nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
 	}
 
 	walletID, hash, err := parseInvestidor10PublicURL(req.URL)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, nil, err
+		return nil, err
 	}
 
 	entries, err := s.fetchInvestidor10Entries(ctx, walletID, hash)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, nil, err
+		return nil, err
 	}
 
 	useAdjusted := true
@@ -824,12 +882,70 @@ func (s *Service) resolveInvestidor10Import(
 		useAdjusted = *req.UseAdjusted
 	}
 
+	var rvEntries, fiEntries, treasuryEntries []i10Entry
+	for _, entry := range entries {
+		switch classifyInvestidor10Domain(entry.TypeInvestment) {
+		case "FI":
+			fiEntries = append(fiEntries, entry)
+		case "TREASURY":
+			treasuryEntries = append(treasuryEntries, entry)
+		default:
+			rvEntries = append(rvEntries, entry)
+		}
+	}
+
 	existingTxs, err := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
 	if err != nil {
-		return nil, nil, 0, 0, nil, nil, nil, fmt.Errorf("erro ao carregar transações existentes da carteira: %w", err)
+		return nil, fmt.Errorf("erro ao carregar transações existentes da carteira: %w", err)
 	}
-	mapped, reconstructedSplits, errs, warnings := s.mapAndClassifyInvestidor10Entries(ctx, portfolioID, entries, existingTxs, useAdjusted)
-	return p, mapped, len(entries), reconstructedSplits, existingTxs, errs, warnings, nil
+	rvMapped, reconstructedSplits, errs, warnings := s.mapAndClassifyInvestidor10Entries(ctx, portfolioID, rvEntries, existingTxs, useAdjusted)
+
+	resolved := &resolvedInvestidor10Import{
+		portfolio:           p,
+		rvMapped:            rvMapped,
+		existingTxs:         existingTxs,
+		totalFetched:        len(entries),
+		reconstructedSplits: reconstructedSplits,
+		errs:                errs,
+		warnings:            warnings,
+	}
+
+	if len(fiEntries) > 0 {
+		if s.fiService == nil {
+			resolved.warnings = append(resolved.warnings, fmt.Sprintf("Aviso: %d lançamentos de Renda Fixa ignorados (serviço de Renda Fixa indisponível)", len(fiEntries)))
+		} else {
+			existingAssets, err := s.fiService.GetAssetsByPortfolio(ctx, portfolioID)
+			if err != nil {
+				return nil, fmt.Errorf("erro ao carregar ativos de renda fixa existentes: %w", err)
+			}
+			existingFITxs, err := s.fiService.GetRawTransactions(ctx, portfolioID)
+			if err != nil {
+				return nil, fmt.Errorf("erro ao carregar transações de renda fixa existentes: %w", err)
+			}
+			fiMapped, fiErrs, fiWarnings := s.mapAndClassifyInvestidor10FIEntries(portfolioID, fiEntries, existingAssets, existingFITxs)
+			resolved.fiMapped = fiMapped
+			resolved.existingFIAssets = existingAssets
+			resolved.errs = append(resolved.errs, fiErrs...)
+			resolved.warnings = append(resolved.warnings, fiWarnings...)
+		}
+	}
+
+	if len(treasuryEntries) > 0 {
+		if s.fiService == nil {
+			resolved.warnings = append(resolved.warnings, fmt.Sprintf("Aviso: %d lançamentos de Tesouro Direto ignorados (serviço de Tesouro indisponível)", len(treasuryEntries)))
+		} else {
+			existingTreasuryTxs, err := s.fiService.GetTreasuryTransactions(ctx, portfolioID)
+			if err != nil {
+				return nil, fmt.Errorf("erro ao carregar transações de Tesouro Direto existentes: %w", err)
+			}
+			trMapped, trErrs, trWarnings := s.mapAndClassifyInvestidor10TreasuryEntries(treasuryEntries, existingTreasuryTxs)
+			resolved.treasuryMapped = trMapped
+			resolved.errs = append(resolved.errs, trErrs...)
+			resolved.warnings = append(resolved.warnings, trWarnings...)
+		}
+	}
+
+	return resolved, nil
 }
 
 // PreviewInvestidor10Import busca os lançamentos do link restrito sem gravá-los e retorna o resumo para confirmação.
@@ -838,27 +954,28 @@ func (s *Service) PreviewInvestidor10Import(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*Investidor10PreviewResult, error) {
-	_, mapped, totalFetched, reconstructedSplits, _, errs, warnings, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	resolved, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
 
 	res := &Investidor10PreviewResult{
-		TotalFetched:        totalFetched,
-		ErrorCount:          len(errs),
-		ReconstructedSplits: reconstructedSplits,
+		TotalFetched:        resolved.totalFetched,
+		ErrorCount:          len(resolved.errs),
+		ReconstructedSplits: resolved.reconstructedSplits,
 		ByCategory:          make(map[string]int),
 		ByCurrency:          make(map[string]int),
-		Errors:              errs,
-		Warnings:            warnings,
+		Errors:              resolved.errs,
+		Warnings:            resolved.warnings,
 		Sample:              make([]Investidor10PreviewItem, 0),
 	}
 
-	for _, item := range mapped {
+	for _, item := range resolved.rvMapped {
 		if item.isDuplicate {
 			res.SkippedCount++
 		} else {
 			res.NewCount++
+			res.RVNewCount++
 		}
 		cat := item.tx.AssetType
 		if cat == "" {
@@ -877,6 +994,52 @@ func (s *Service) PreviewInvestidor10Import(
 				Quantity:    item.tx.Quantity,
 				UnitPrice:   item.tx.UnitPrice,
 				Currency:    item.tx.Currency,
+				IsDuplicate: item.isDuplicate,
+			})
+		}
+	}
+
+	for _, item := range resolved.fiMapped {
+		if item.isDuplicate {
+			res.SkippedCount++
+		} else {
+			res.NewCount++
+			res.FINewCount++
+		}
+		res.ByCategory[item.asset.Type]++
+		res.ByCurrency["BRL"]++
+		if len(res.Sample) < i10SampleMaxItems {
+			res.Sample = append(res.Sample, Investidor10PreviewItem{
+				Date:        item.tx.Date.Format("2006-01-02"),
+				Ticker:      item.asset.Institution,
+				AssetType:   item.asset.Type,
+				Type:        item.tx.Type,
+				Quantity:    1,
+				UnitPrice:   item.tx.Amount,
+				Currency:    "BRL",
+				IsDuplicate: item.isDuplicate,
+			})
+		}
+	}
+
+	for _, item := range resolved.treasuryMapped {
+		if item.isDuplicate {
+			res.SkippedCount++
+		} else {
+			res.NewCount++
+			res.TreasuryNewCount++
+		}
+		res.ByCategory["TESOURO_DIRETO"]++
+		res.ByCurrency["BRL"]++
+		if len(res.Sample) < i10SampleMaxItems {
+			res.Sample = append(res.Sample, Investidor10PreviewItem{
+				Date:        item.req.TransactionDate,
+				Ticker:      item.req.Ticker,
+				AssetType:   "TESOURO_DIRETO",
+				Type:        item.req.Type,
+				Quantity:    item.req.Quantity,
+				UnitPrice:   item.req.UnitPrice,
+				Currency:    "BRL",
 				IsDuplicate: item.isDuplicate,
 			})
 		}
@@ -921,14 +1084,17 @@ func (s *Service) ImportInvestidor10Portfolio(
 	userID, portfolioID string,
 	req Investidor10ImportRequest,
 ) (*BulkImportResult, error) {
-	p, mapped, _, _, existingTxs, errs, warnings, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
+	resolved, err := s.resolveInvestidor10Import(ctx, userID, portfolioID, req)
 	if err != nil {
 		return nil, err
 	}
+	p := resolved.portfolio
+	mapped := resolved.rvMapped
+	existingTxs := resolved.existingTxs
 
 	res := &BulkImportResult{
-		Errors:   errs,
-		Warnings: warnings,
+		Errors:   resolved.errs,
+		Warnings: resolved.warnings,
 	}
 
 	type cachedAsset struct {
@@ -1024,6 +1190,13 @@ func (s *Service) ImportInvestidor10Portfolio(
 
 	for assetID, target := range backfillTargets {
 		s.triggerAssetBackfillAsync(assetID, target.ticker, target.currency, p.BaseCurrency, target.earliestDate)
+	}
+
+	if len(resolved.fiMapped) > 0 && s.fiService != nil {
+		s.importInvestidor10FIEntries(ctx, portfolioID, resolved.fiMapped, resolved.existingFIAssets, res)
+	}
+	if len(resolved.treasuryMapped) > 0 && s.fiService != nil {
+		s.importInvestidor10TreasuryEntries(ctx, portfolioID, resolved.treasuryMapped, res)
 	}
 
 	return res, nil
