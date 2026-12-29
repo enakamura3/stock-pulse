@@ -164,10 +164,24 @@ describe('FirePlanningSection', () => {
       screen.getByText(/Informe um aporte mensal maior que zero para simular ganhos de prazo\./)
     ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Custo de vida mensal FIRE'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Retorno real anual FIRE'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Idade atual FIRE'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Idade alvo aposentadoria FIRE'), { target: { value: '' } });
+    const ageInput = screen.getByLabelText('Idade atual FIRE') as HTMLInputElement;
+    fireEvent.change(ageInput, { target: { value: '4' } });
+    expect(ageInput.value).toBe('4');
+    fireEvent.change(ageInput, { target: { value: '42' } });
+    expect(ageInput.value).toBe('42');
+    fireEvent.blur(ageInput);
+
+    const expInput = screen.getByLabelText('Custo de vida mensal FIRE') as HTMLInputElement;
+    const contribInput = screen.getByLabelText('Aporte mensal FIRE') as HTMLInputElement;
+    const retInput = screen.getByLabelText('Retorno real anual FIRE') as HTMLInputElement;
+    const baristaInput = screen.getByLabelText('Renda complementar Barista') as HTMLInputElement;
+    const targetAgeInput = screen.getByLabelText('Idade alvo aposentadoria FIRE') as HTMLInputElement;
+
+    for (const el of [expInput, contribInput, retInput, baristaInput, ageInput, targetAgeInput]) {
+      fireEvent.change(el, { target: { value: '' } });
+      expect(el.value).toBe('');
+      fireEvent.blur(el);
+    }
     unmount();
     setItemSpy.mockRestore();
 

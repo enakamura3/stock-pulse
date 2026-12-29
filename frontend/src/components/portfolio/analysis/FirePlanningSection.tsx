@@ -14,6 +14,7 @@ import { formatMoney } from '../helpers';
 import {
   AnalysisCard,
   InfoTooltip,
+  NumericInput,
   ProgressBar,
   SectionTitle,
   StatPill,
@@ -291,14 +292,14 @@ export default function FirePlanningSection({
               text="Gasto mensal desejado na independência financeira em valores de hoje (poder de compra real, acima da inflação)."
             />
           </label>
-          <input
+          <NumericInput
             id="fire-expenses"
-            aria-label="Custo de vida mensal FIRE"
-            type="number"
+            ariaLabel="Custo de vida mensal FIRE"
             min={0}
             step={100}
             value={prefs.monthlyExpenses}
-            onChange={e => updatePref('monthlyExpenses', Math.max(0, parseFloat(e.target.value) || 0))}
+            onValueChange={v => updatePref('monthlyExpenses', v)}
+            onEmpty={() => updatePref('monthlyExpenses', 0)}
             style={inputStyle}
           />
         </div>
@@ -334,14 +335,14 @@ export default function FirePlanningSection({
                 </button>
               )}
           </label>
-          <input
+          <NumericInput
             id="fire-contribution"
-            aria-label="Aporte mensal FIRE"
-            type="number"
+            ariaLabel="Aporte mensal FIRE"
             min={0}
             step={100}
             value={prefs.monthlyContribution}
-            onChange={e => updatePref('monthlyContribution', Math.max(0, parseFloat(e.target.value) || 0))}
+            onValueChange={v => updatePref('monthlyContribution', v)}
+            onEmpty={() => updatePref('monthlyContribution', 0)}
             style={inputStyle}
           />
         </div>
@@ -374,15 +375,15 @@ export default function FirePlanningSection({
               </button>
             )}
           </label>
-          <input
+          <NumericInput
             id="fire-real-return"
-            aria-label="Retorno real anual FIRE"
-            type="number"
+            ariaLabel="Retorno real anual FIRE"
             min={1}
             max={15}
             step={0.1}
             value={effectiveRealReturn}
-            onChange={e => updatePref('realReturnOverride', Math.max(1, Math.min(15, parseFloat(e.target.value) || 1)))}
+            onValueChange={v => updatePref('realReturnOverride', v)}
+            onEmpty={() => updatePref('realReturnOverride', null)}
             style={inputStyle}
           />
         </div>
@@ -395,14 +396,14 @@ export default function FirePlanningSection({
               text="Renda mensal de um trabalho parcial ou flexível usada para reduzir o patrimônio necessário no Barista FIRE."
             />
           </label>
-          <input
+          <NumericInput
             id="fire-barista"
-            aria-label="Renda complementar Barista"
-            type="number"
+            ariaLabel="Renda complementar Barista"
             min={0}
             step={100}
             value={prefs.baristaMonthlyIncome}
-            onChange={e => updatePref('baristaMonthlyIncome', Math.max(0, parseFloat(e.target.value) || 0))}
+            onValueChange={v => updatePref('baristaMonthlyIncome', v)}
+            onEmpty={() => updatePref('baristaMonthlyIncome', 0)}
             style={inputStyle}
           />
         </div>
@@ -415,14 +416,14 @@ export default function FirePlanningSection({
               text="Sua idade hoje, usada para calcular quantos anos restam de capitalização até o objetivo do Coast FIRE."
             />
           </label>
-          <input
+          <NumericInput
             id="fire-current-age"
-            aria-label="Idade atual FIRE"
-            type="number"
+            ariaLabel="Idade atual FIRE"
             min={18}
             max={90}
+            integer
             value={prefs.currentAge}
-            onChange={e => updatePref('currentAge', Math.max(18, Math.min(90, parseInt(e.target.value, 10) || 18)))}
+            onValueChange={v => updatePref('currentAge', v)}
             style={inputStyle}
           />
         </div>
@@ -435,14 +436,14 @@ export default function FirePlanningSection({
               text="Idade em que pretende usufruir da independência no Coast FIRE. Quanto maior o prazo, menor o capital exigido hoje."
             />
           </label>
-          <input
+          <NumericInput
             id="fire-target-age"
-            aria-label="Idade alvo aposentadoria FIRE"
-            type="number"
+            ariaLabel="Idade alvo aposentadoria FIRE"
             min={18}
             max={100}
+            integer
             value={prefs.targetRetirementAge}
-            onChange={e => updatePref('targetRetirementAge', Math.max(18, Math.min(100, parseInt(e.target.value, 10) || 18)))}
+            onValueChange={v => updatePref('targetRetirementAge', v)}
             style={inputStyle}
           />
         </div>
