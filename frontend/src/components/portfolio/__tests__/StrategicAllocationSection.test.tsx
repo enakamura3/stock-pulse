@@ -272,6 +272,7 @@ describe('StrategicAllocationSection', () => {
     expect(screen.getByText(/Soma atual das metas:/)).toBeInTheDocument();
 
     // Test entering empty value keeps draft empty and resets to 0 on blur
+    fireEvent.change(inputs[1], { target: { value: '25' } });
     fireEvent.change(inputs[1], { target: { value: '' } });
     expect((inputs[1] as HTMLInputElement).value).toBe('');
     fireEvent.blur(inputs[1]);
