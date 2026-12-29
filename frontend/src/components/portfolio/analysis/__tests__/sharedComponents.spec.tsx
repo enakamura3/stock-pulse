@@ -12,6 +12,7 @@ import {
   InfoTooltip,
   ChartTooltipShell,
   DonutCenterLabel,
+  NumericInput,
 } from '../sharedComponents';
 
 describe('sharedComponents', () => {
@@ -313,6 +314,114 @@ describe('sharedComponents', () => {
       expect(texts[0]).toHaveAttribute('y', '112');
       expect(texts[1]).toHaveAttribute('x', '150');
       expect(texts[1]).toHaveAttribute('y', '134');
+    });
+  });
+
+  describe('NumericInput', () => {
+    it('supports empty editing, null/undefined values, blur without draft and onEmpty callback', () => {
+      const onChange = vi.fn();
+      const onEmpty = vi.fn();
+      const { rerender } = render(
+        <NumericInput ariaLabel="Campo numérico" value={null} onValueChange={onChange} onEmpty={onEmpty} />
+      );
+      const input = screen.getByLabelText('Campo numérico') as HTMLInputElement;
+      expect(input.value).toBe('');
+
+      // Blur without editing does nothing
+      fireEvent.blur(input);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(onEmpty).not.toHaveBeenCalled();
+
+      // Undefined value renders empty
+      rerender(
+        <NumericInput ariaLabel="Campo numérico" value={undefined} onValueChange={onChange} onEmpty={onEmpty} />
+      );
+      expect(input.value).toBe('');
+
+      // Setting a value externally updates display, clearing keeps draft empty until blur
+      rerender(
+        <NumericInput ariaLabel="Campo numérico" value={25} onValueChange={onChange} onEmpty={onEmpty} />
+      );
+      expect(input.value).toBe('25');
+
+      fireEvent.change(input, { target: { value: '' } });
+      expect(input.value).toBe('');
+      expect(onChange).not.toHaveBeenCalled();
+
+      fireEvent.blur(input);
+      expect(onEmpty).toHaveBeenCalledTimes(1);
+
+      // Without onEmpty, clearing and blurring restores the controlled value
+      rerender(
+        <NumericInput ariaLabel="Campo numérico" value={30} onValueChange={onChange} />
+      );
+      fireEvent.change(input, { target: { value: '' } });
+      expect(input.value).toBe('');
+      fireEvent.blur(input);
+      expect(input.value).toBe('30');
+    });
+
+    it('allows out-of-range intermediate drafts and clamps on blur or Enter', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(
+        <NumericInput
+          ariaLabel="Idade"
+          value={35}
+          min={18}
+          max={90}
+          integer
+          onValueChange={onChange}
+        />
+      );
+      const input = screen.getByLabelText('Idade') as HTMLInputElement;
+
+      // Partial digit below min stays as draft without committing
+      fireEvent.change(input, { target: { value: '4' } });
+      expect(input.value).toBe('4');
+      expect(onChange).not.toHaveBeenCalled();
+
+      // Completing a valid value commits immediately
+      fireEvent.change(input, { target: { value: '42' } });
+      expect(input.value).toBe('42');
+      expect(onChange).toHaveBeenLastCalledWith(42);
+
+      // Rerender with same committed value preserves draft
+      rerender(
+        <NumericInput ariaLabel="Idade" value={42} min={18} max={90} integer onValueChange={onChange} />
+      );
+      expect(input.value).toBe('42');
+
+      // Below min clamps on blur
+      fireEvent.change(input, { target: { value: '5' } });
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenLastCalledWith(18);
+
+      // Above max stays as draft; Escape ignores, Enter clamps
+      fireEvent.change(input, { target: { value: '150' } });
+      expect(input.value).toBe('150');
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(input.value).toBe('150');
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onChange).toHaveBeenLastCalledWith(90);
+
+      // Integer rounding
+      fireEvent.change(input, { target: { value: '42.7' } });
+      expect(onChange).toHaveBeenLastCalledWith(43);
+
+      // External value change resets draft
+      fireEvent.change(input, { target: { value: '10' } });
+      rerender(
+        <NumericInput ariaLabel="Idade" value={60} min={18} max={90} integer onValueChange={onChange} />
+      );
+      expect(input.value).toBe('60');
+    });
+
+    it('accepts negative numbers when min/max are omitted', () => {
+      const onChange = vi.fn();
+      render(<NumericInput ariaLabel="Taxa" value={2} onValueChange={onChange} />);
+      const input = screen.getByLabelText('Taxa') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '-5.5' } });
+      expect(onChange).toHaveBeenLastCalledWith(-5.5);
     });
   });
 });

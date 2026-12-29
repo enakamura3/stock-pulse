@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 
 export function SectionTitle({ emoji, title, subtitle }: { emoji: string; title: string; subtitle?: string }) {
@@ -399,5 +399,116 @@ export function DonutCenterLabel({ viewBox, title, value }: { viewBox?: any; tit
         {value}
       </text>
     </g>
+  );
+}
+
+export interface NumericInputProps {
+  id?: string;
+  ariaLabel?: string;
+  value: number | null | undefined;
+  onValueChange: (val: number) => void;
+  onEmpty?: () => void;
+  min?: number;
+  max?: number;
+  step?: number | string;
+  integer?: boolean;
+  placeholder?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
+export function NumericInput({
+  id,
+  ariaLabel,
+  value,
+  onValueChange,
+  onEmpty,
+  min,
+  max,
+  step,
+  integer = false,
+  placeholder,
+  className,
+  style,
+}: NumericInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const lastCommittedRef = useRef<number | null | undefined>(value);
+
+  useEffect(() => {
+    const prev = lastCommittedRef.current;
+    const same =
+      prev === value ||
+      (typeof prev === 'number' && typeof value === 'number' && Math.abs(prev - value) < 1e-9);
+    if (!same) {
+      lastCommittedRef.current = value;
+      setDraft(null);
+    }
+  }, [value]);
+
+  const displayValue =
+    draft !== null ? draft : value === null || value === undefined ? '' : String(value);
+
+  const clampValue = (n: number): number => {
+    let next = integer ? Math.round(n) : n;
+    if (min !== undefined && next < min) next = min;
+    if (max !== undefined && next > max) next = max;
+    return next;
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = parseFloat(trimmed.replace(',', '.'));
+    const normalized = integer ? Math.round(parsed) : parsed;
+    const inMin = min === undefined || normalized >= min;
+    const inMax = max === undefined || normalized <= max;
+    if (Number.isFinite(parsed) && inMin && inMax) {
+      lastCommittedRef.current = normalized;
+      onValueChange(normalized);
+    }
+  };
+
+  const commitDraft = () => {
+    if (draft === null) return;
+    const trimmed = draft.trim();
+    const parsed = parseFloat(trimmed.replace(',', '.'));
+    if (trimmed === '' || !Number.isFinite(parsed)) {
+      setDraft(null);
+      if (onEmpty) {
+        lastCommittedRef.current = null;
+        onEmpty();
+      }
+      return;
+    }
+    const clamped = clampValue(parsed);
+    lastCommittedRef.current = clamped;
+    setDraft(null);
+    onValueChange(clamped);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      commitDraft();
+    }
+  };
+
+  return (
+    <input
+      id={id}
+      aria-label={ariaLabel}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={displayValue}
+      placeholder={placeholder}
+      className={className}
+      style={style}
+      onChange={handleChange}
+      onBlur={commitDraft}
+      onKeyDown={handleKeyDown}
+    />
   );
 }

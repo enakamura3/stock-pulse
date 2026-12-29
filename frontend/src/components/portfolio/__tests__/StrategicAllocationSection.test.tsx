@@ -271,8 +271,11 @@ describe('StrategicAllocationSection', () => {
     fireEvent.change(inputs[0], { target: { value: '50' } });
     expect(screen.getByText(/Soma atual das metas:/)).toBeInTheDocument();
 
-    // Test entering empty value fallback to 0
+    // Test entering empty value keeps draft empty and resets to 0 on blur
+    fireEvent.change(inputs[1], { target: { value: '25' } });
     fireEvent.change(inputs[1], { target: { value: '' } });
+    expect((inputs[1] as HTMLInputElement).value).toBe('');
+    fireEvent.blur(inputs[1]);
 
     // Set target on FIIs to 50% so it becomes suballocated (target 50% > current 12.5%)
     fireEvent.change(inputs[1], { target: { value: '50' } });

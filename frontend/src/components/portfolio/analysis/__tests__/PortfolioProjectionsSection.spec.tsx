@@ -181,8 +181,11 @@ describe('PortfolioProjectionsSection', () => {
     fireEvent.change(screen.getByLabelText(/CDI Base/i), { target: { value: '12' } });
     fireEvent.change(screen.getByLabelText(/IPCA Projetado/i), { target: { value: '5' } });
     fireEvent.change(screen.getByLabelText(/Valorização Real RV/i), { target: { value: '6' } });
-    fireEvent.change(screen.getByLabelText(/DY RV/i), { target: { value: '9' } });
-    fireEvent.change(screen.getByLabelText(/DY RV/i), { target: { value: '' } });
+    const dyInput = screen.getByLabelText(/DY RV/i) as HTMLInputElement;
+    fireEvent.change(dyInput, { target: { value: '9' } });
+    fireEvent.change(dyInput, { target: { value: '' } });
+    expect(dyInput.value).toBe('');
+    fireEvent.blur(dyInput);
     fireEvent.click(screen.getByLabelText(/Corrigir aporte mensal/i));
 
     // Change monthly contribution to 0 -> shows "Informe um aporte > 0"

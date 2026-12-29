@@ -20,7 +20,7 @@ import {
   TreasuryPerfPoint,
 } from '../types';
 import { formatMoney, MacroRates, parseCurrency } from '../helpers';
-import { SectionTitle, AnalysisCard, InfoTooltip } from './sharedComponents';
+import { SectionTitle, AnalysisCard, InfoTooltip, NumericInput } from './sharedComponents';
 import { formatIsoDateBr } from './consolidatedPerformance';
 import { computePortfolioProjections, ProjectionHorizon } from './projections';
 import {
@@ -639,15 +639,14 @@ export default function PortfolioProjectionsSection({
                   text="Taxa anual usada para projetar títulos pós-fixados atrelados ao CDI."
                 />
               </div>
-              <input
+              <NumericInput
                 id="assump-cdi"
-                type="number"
-                step="0.25"
-                min="0"
-                max="40"
+                step={0.25}
+                min={0}
+                max={40}
                 value={cdiAnnual}
-                onChange={(e) => {
-                  setCdiAnnual(Math.max(0, parseFloat(e.target.value) || 0));
+                onValueChange={(v) => {
+                  setCdiAnnual(v);
                   setAssumptionPreset('custom');
                 }}
                 className="input font-mono text-xs"
@@ -666,15 +665,14 @@ export default function PortfolioProjectionsSection({
                   text="Inflação anual usada em títulos IPCA+, correção anual do aporte e desconto para Poder de Compra (Real)."
                 />
               </div>
-              <input
+              <NumericInput
                 id="assump-ipca"
-                type="number"
-                step="0.25"
-                min="0"
-                max="30"
+                step={0.25}
+                min={0}
+                max={30}
                 value={ipcaAnnual}
-                onChange={(e) => {
-                  setIpcaAnnual(Math.max(0, parseFloat(e.target.value) || 0));
+                onValueChange={(v) => {
+                  setIpcaAnnual(v);
                   setAssumptionPreset('custom');
                 }}
                 className="input font-mono text-xs"
@@ -693,15 +691,14 @@ export default function PortfolioProjectionsSection({
                   text="Crescimento anual estimado no preço das ações/cotas acima da inflação (IPCA), sem contar dividendos."
                 />
               </div>
-              <input
+              <NumericInput
                 id="assump-rv-app"
-                type="number"
-                step="0.5"
-                min="-10"
-                max="25"
+                step={0.5}
+                min={-10}
+                max={25}
                 value={rvAppreciationRealAnnual}
-                onChange={(e) => {
-                  setRvAppreciationRealAnnual(parseFloat(e.target.value) || 0);
+                onValueChange={(v) => {
+                  setRvAppreciationRealAnnual(v);
                   setAssumptionPreset('custom');
                 }}
                 className="input font-mono text-xs"
@@ -720,16 +717,18 @@ export default function PortfolioProjectionsSection({
                   text="Dividend Yield anual médio aplicado sobre o saldo de Renda Variável para estimar os proventos mensais (DY ÷ 12)."
                 />
               </div>
-              <input
+              <NumericInput
                 id="assump-rv-dy"
-                type="number"
-                step="0.5"
-                min="0"
-                max="30"
+                step={0.5}
+                min={0}
+                max={30}
                 value={overrideRvDyAnnual ?? projection.impliedRvDyAnnual}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  setOverrideRvDyAnnual(isNaN(val) ? null : Math.max(0, val));
+                onValueChange={(v) => {
+                  setOverrideRvDyAnnual(v);
+                  setAssumptionPreset('custom');
+                }}
+                onEmpty={() => {
+                  setOverrideRvDyAnnual(null);
                   setAssumptionPreset('custom');
                 }}
                 className="input font-mono text-xs"

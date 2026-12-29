@@ -3,7 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { formatMoney, getAssetCategory } from '../helpers';
 import { ALLOCATION_COLORS, CATEGORY_COLORS, EXPOSURE_COLORS, isExposicaoGlobal } from './constants';
-import { SectionTitle, AnalysisCard, ProgressBar, AlertBadge, StatPill } from './sharedComponents';
+import { SectionTitle, AnalysisCard, ProgressBar, AlertBadge, StatPill, NumericInput } from './sharedComponents';
 
 const SECTOR_COLORS = [
   '#00f2fe',
@@ -480,15 +480,16 @@ export default function StrategicAllocationSection({
                 <div key={cat.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', background: 'rgba(255,255,255,0.03)', padding: '0.5rem 0.75rem', borderRadius: '8px' }}>
                   <span style={{ fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 600 }}>{cat.name}</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                      value={targetAlloc[cat.name] ?? ''}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value) || 0;
+                    <NumericInput
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={targetAlloc[cat.name]}
+                      onValueChange={(val) => {
                         saveTargetAlloc({ ...targetAlloc, [cat.name]: val });
+                      }}
+                      onEmpty={() => {
+                        saveTargetAlloc({ ...targetAlloc, [cat.name]: 0 });
                       }}
                       placeholder="0"
                       style={{
