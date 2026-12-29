@@ -6,7 +6,7 @@ import {
   FixedIncomePosition,
   TreasuryPosition,
 } from '../types';
-import { isExposicaoGlobal } from './constants';
+import { classifyGeoExposure } from './constants';
 
 export type AnalysisPeriod = '1M' | '3M' | '6M' | '1Y' | '2Y' | 'YTD' | 'ALL';
 
@@ -65,7 +65,7 @@ export function computeMacroIndexerExposure(
 
   positions.forEach(p => {
     const val = p.current_value || 0;
-    if (isExposicaoGlobal(p.type) || p.type === 'CRYPTO' || (p.currency || '').toUpperCase() === 'USD') {
+    if (classifyGeoExposure(p) !== 'local') {
       globalOrCrypto += val;
     } else {
       rvBrasil += val;

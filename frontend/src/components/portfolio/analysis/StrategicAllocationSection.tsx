@@ -2,8 +2,24 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { Position, FixedIncomePosition, TreasuryPosition } from '../types';
 import { formatMoney, getAssetCategory } from '../helpers';
-import { ALLOCATION_COLORS, CATEGORY_COLORS, EXPOSURE_COLORS, isExposicaoGlobal } from './constants';
-import { SectionTitle, AnalysisCard, ProgressBar, AlertBadge, StatPill, NumericInput } from './sharedComponents';
+import { ALLOCATION_COLORS, CATEGORY_COLORS, classifyGeoExposure, EXPOSURE_COLORS, GeoExposureBucket } from './constants';
+import { SectionTitle, AnalysisCard, ProgressBar, AlertBadge, StatPill, NumericInput, InfoTooltip } from './sharedComponents';
+
+function getIndirectSubLabel(p: Position): string {
+  if (p.type === 'BDR') return 'BDRs';
+  if (p.type === 'CRYPTO') return 'Cripto (BRL)';
+  if ((p.sector || '').trim() === 'ETF — Cripto' || /crypto|cripto|bitcoin|ethereum/i.test(p.name || '')) {
+    return 'ETFs B3 Cripto';
+  }
+  return 'ETFs B3 Internacionais';
+}
+
+function getDirectSubLabel(p: Position): string {
+  if (p.type === 'STOCK_US') return 'Ações EUA';
+  if (p.type === 'ETF_US') return 'ETFs EUA';
+  if (p.type === 'CRYPTO') return 'Cripto (USD)';
+  return 'Ativos em USD';
+}
 
 const SECTOR_COLORS = [
   '#00f2fe',
@@ -181,27 +197,89 @@ export default function StrategicAllocationSection({
     return candidates.slice(0, 6);
   }, [positions, contributionSuggestions]);
 
-  // 1b. Exposição Cambial e Geográfica
+  // 1b. Exposição Cambial e Geográfica (3 faixas: Local, Indireta via B3 e Direta no Exterior)
   const geoExposureData = useMemo(() => {
-    const globalVal = positions
-      .filter(p => isExposicaoGlobal(p.type))
-      .reduce((s, p) => s + (p.current_value || 0), 0);
+    let localVal = 0;
+    let indirectVal = 0;
+    let directVal = 0;
 
-    const localEquity = positions
-      .filter(p => !isExposicaoGlobal(p.type))
-      .reduce((s, p) => s + (p.current_value || 0), 0);
+    const localCats = new Set<string>();
+    const indirectCats = new Set<string>();
+    const directCats = new Set<string>();
+    const indirectTickers = new Set<string>();
+    const directTickers = new Set<string>();
+
+    positions.forEach(p => {
+      const val = p.current_value || 0;
+      if (val <= 1e-6) return;
+      const bucket = classifyGeoExposure(p);
+      if (bucket === 'direct') {
+        directVal += val;
+        directCats.add(getDirectSubLabel(p));
+        directTickers.add(p.ticker);
+      } else if (bucket === 'indirect') {
+        indirectVal += val;
+        indirectCats.add(getIndirectSubLabel(p));
+        indirectTickers.add(p.ticker);
+      } else {
+        localVal += val;
+        localCats.add(getAssetCategory(p.type));
+      }
+    });
 
     const fi = fiPositions.reduce((s, p) => s + p.net_value, 0);
     const td = treasuryPositions.reduce((s, p) => s + p.net_value, 0);
-    const localTotal = localEquity + fi + td;
+    if (fi > 1e-6) localCats.add('Renda Fixa');
+    if (td > 1e-6) localCats.add('Tesouro Direto');
+    localVal += fi + td;
 
-    if (localTotal + globalVal < 1e-6) return [];
-    const total = localTotal + globalVal;
-    return [
-      { name: '🇧🇷 Risco Local', value: localTotal, pct: (localTotal / total) * 100 },
-      { name: '🌍 Exposição Global', value: globalVal, pct: (globalVal / total) * 100 },
-    ].filter(d => d.value > 1e-6);
+    const total = localVal + indirectVal + directVal;
+    if (total < 1e-6) return [];
+
+    const slices: Array<{
+      key: GeoExposureBucket;
+      name: string;
+      color: string;
+      value: number;
+      pct: number;
+      breakdown: string[];
+      tickers: string[];
+    }> = [
+      {
+        key: 'local',
+        name: '🇧🇷 Risco Local',
+        color: EXPOSURE_COLORS.local,
+        value: localVal,
+        pct: (localVal / total) * 100,
+        breakdown: Array.from(localCats),
+        tickers: [],
+      },
+      {
+        key: 'indirect',
+        name: '🌐 Exposição Indireta (via B3)',
+        color: EXPOSURE_COLORS.indirect,
+        value: indirectVal,
+        pct: (indirectVal / total) * 100,
+        breakdown: Array.from(indirectCats),
+        tickers: Array.from(indirectTickers),
+      },
+      {
+        key: 'direct',
+        name: '🌍 Direto no Exterior',
+        color: EXPOSURE_COLORS.global,
+        value: directVal,
+        pct: (directVal / total) * 100,
+        breakdown: Array.from(directCats),
+        tickers: Array.from(directTickers),
+      },
+    ];
+
+    return slices.filter(d => d.value > 1e-6);
   }, [positions, fiPositions, treasuryPositions]);
+
+  const directSlice = geoExposureData.find(d => d.key === 'direct');
+  const indirectSlice = geoExposureData.find(d => d.key === 'indirect');
+  const totalForeignPct = (directSlice?.pct || 0) + (indirectSlice?.pct || 0);
 
   // 1c. Exposição Setorial (apenas Renda Variável; ativos sem setor entram em "Não classificado")
   const sectorBreakdown = useMemo(() => {
@@ -249,6 +327,16 @@ export default function StrategicAllocationSection({
         <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
           {formatMoney(d.value, kpiCurrency)} ({d.pct.toFixed(1)}%)
         </p>
+        {d.breakdown && d.breakdown.length > 0 && (
+          <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+            {d.breakdown.join(' · ')}
+          </p>
+        )}
+        {d.tickers && d.tickers.length > 0 && (
+          <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+            {d.tickers.join(' · ')}
+          </p>
+        )}
       </div>
     );
   };
@@ -323,8 +411,12 @@ export default function StrategicAllocationSection({
 
         {/* Donut: Exposição Geográfica */}
         <div>
-          <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', marginBottom: '0.75rem', textAlign: 'center' }}>
-            Exposição Cambial e Geográfica
+          <p style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', marginBottom: '0.75rem', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
+            <span>Exposição Cambial e Geográfica</span>
+            <InfoTooltip
+              ariaLabel="Sobre Exposição Cambial e Geográfica"
+              text="Risco Local: ativos brasileiros em BRL (Ações B3, FIIs, FIAGROs, ETFs locais, Renda Fixa e Tesouro). Exposição Indireta (via B3): BDRs e ETFs negociados na B3 em BRL com lastro internacional ou cripto. Direto no Exterior: ações, ETFs e ativos custodiados/cotados diretamente fora do Brasil (USD)."
+            />
           </p>
           {geoExposureData.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
@@ -343,8 +435,9 @@ export default function StrategicAllocationSection({
                   animationDuration={800}
                   animationEasing="ease-out"
                 >
-                  <Cell fill={EXPOSURE_COLORS.local} />
-                  <Cell fill={EXPOSURE_COLORS.global} />
+                  {geoExposureData.map((entry) => (
+                    <Cell key={entry.key} fill={entry.color} />
+                  ))}
                 </Pie>
                 <Tooltip content={<PieTooltip />} />
               </PieChart>
@@ -355,15 +448,56 @@ export default function StrategicAllocationSection({
             </div>
           )}
           {/* Legend */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', marginTop: '0.25rem' }}>
-            {geoExposureData.map((d, i) => (
-              <div key={d.name} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <div style={{ width: '10px', height: '10px', borderRadius: '3px', background: i === 0 ? EXPOSURE_COLORS.local : EXPOSURE_COLORS.global }} />
+          <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.6rem 1.1rem', marginTop: '0.25rem' }}>
+            {geoExposureData.map((d) => (
+              <div key={d.key} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <div style={{ width: '10px', height: '10px', borderRadius: '3px', background: d.color }} />
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{d.name}</span>
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{d.pct.toFixed(1)}%</span>
               </div>
             ))}
           </div>
+          {geoExposureData.length > 0 && (
+            <div
+              data-testid="geo-exposure-breakdown"
+              style={{
+                marginTop: '0.75rem',
+                padding: '0.6rem 0.75rem',
+                background: 'rgba(255,255,255,0.02)',
+                borderRadius: '10px',
+                border: '1px solid rgba(255,255,255,0.06)',
+                fontSize: '0.72rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.45,
+              }}
+            >
+              {directSlice || indirectSlice ? (
+                <>
+                  <div style={{ marginBottom: '0.25rem', color: 'var(--text-primary)', fontWeight: 600 }}>
+                    Exposição total ao exterior: {totalForeignPct.toFixed(1)}%
+                    {directSlice ? ` (${directSlice.pct.toFixed(1)}% direto` : ' (0.0% direto'}
+                    {indirectSlice ? ` · ${indirectSlice.pct.toFixed(1)}% indireta via B3)` : ' · 0.0% indireta via B3)'}
+                  </div>
+                  {directSlice && (
+                    <div>
+                      <strong>🌍 Direto no Exterior:</strong> {directSlice.breakdown.join(', ')} —{' '}
+                      <span style={{ fontFamily: 'var(--font-mono)' }}>{directSlice.tickers.join(' · ')}</span>
+                    </div>
+                  )}
+                  {indirectSlice && (
+                    <div>
+                      <strong>🌐 Indireta (via B3):</strong> {indirectSlice.breakdown.join(', ')} —{' '}
+                      <span style={{ fontFamily: 'var(--font-mono)' }}>{indirectSlice.tickers.join(' · ')}</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div>
+                  Sem exposição ao exterior (Direto: Ações/ETFs EUA em USD · Indireta via B3: BDRs e ETFs B3 internacionais).
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

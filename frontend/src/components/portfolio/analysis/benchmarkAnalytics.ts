@@ -6,7 +6,7 @@ import {
 } from '../types';
 import {
   BENCHMARK_COLORS,
-  isExposicaoGlobal,
+  classifyGeoExposure,
   isFII,
   MONTHS_LABEL,
 } from './constants';
@@ -138,7 +138,7 @@ export function computePortfolioMixWeights(
     const val = Math.max(0, p.current_value || 0);
     if (isFII(p.type)) {
       ifixVal += val;
-    } else if (isExposicaoGlobal(p.type) || p.type === 'CRYPTO' || (p.currency || '').toUpperCase() === 'USD') {
+    } else if (classifyGeoExposure(p) !== 'local') {
       sp500Val += val;
     } else {
       ibovVal += val;

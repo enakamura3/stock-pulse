@@ -19,6 +19,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
 
 export const EXPOSURE_COLORS = {
   local: 'var(--color-success)',
+  indirect: 'var(--color-warning)',
   global: 'var(--accent-color)',
 };
 
@@ -48,6 +49,51 @@ export const isRendaVariavel = (type: string) =>
 
 export const isExposicaoGlobal = (type: string) =>
   ['BDR', 'STOCK_US', 'ETF_US'].includes(type);
+
+export type GeoExposureBucket = 'local' | 'indirect' | 'direct';
+
+const INTERNATIONAL_ETF_NAME_RE =
+  /s&p|sp500|nasdaq|dow jones|russell|msci|global|world|internacional|international|china|europa|europe|\beua\b|total stock market|developed|emerging/i;
+
+const CRYPTO_ETF_NAME_RE = /crypto|cripto|bitcoin|ethereum/i;
+
+export const isInternationalB3ETF = (asset: {
+  type?: string;
+  sector?: string;
+  name?: string;
+}): boolean => {
+  const type = (asset.type || '').toUpperCase();
+  if (type !== 'ETF_BR') return false;
+  const sector = (asset.sector || '').trim();
+  if (sector === 'ETF — Internacional' || sector === 'ETF — Cripto') return true;
+  if (sector === 'ETF — Índice Amplo' || sector === 'ETF — Renda Fixa') return false;
+  const name = (asset.name || '').trim();
+  return INTERNATIONAL_ETF_NAME_RE.test(name) || CRYPTO_ETF_NAME_RE.test(name);
+};
+
+export const classifyGeoExposure = (asset: {
+  type?: string;
+  currency?: string;
+  sector?: string;
+  name?: string;
+}): GeoExposureBucket => {
+  const type = (asset.type || '').toUpperCase();
+  const currency = (asset.currency || '').toUpperCase();
+
+  if (type === 'STOCK_US' || type === 'ETF_US' || type === 'REIT') {
+    return 'direct';
+  }
+  if (type === 'CRYPTO') {
+    return currency === 'BRL' ? 'indirect' : 'direct';
+  }
+  if (currency === 'USD') {
+    return 'direct';
+  }
+  if (type === 'BDR' || isInternationalB3ETF(asset)) {
+    return 'indirect';
+  }
+  return 'local';
+};
 
 export const isFII = (type: string) =>
   ['FII', 'FIAGRO'].includes(type);
