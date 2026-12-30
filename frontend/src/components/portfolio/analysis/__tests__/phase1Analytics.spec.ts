@@ -522,6 +522,25 @@ describe('phase1Analytics', () => {
     });
     expect(emptyStress.totalValue).toBe(0);
     expect(emptyStress.equityCrashShock.recoveryMonths20).toBeNull();
+
+    const intlEtfStress = computeMacroStressScenarios({
+      positions: [
+        {
+          ...positions[0],
+          ticker: 'IVVB11',
+          type: 'ETF_BR',
+          currency: 'BRL',
+          sector: 'ETF — Internacional',
+          current_value: 1500,
+        },
+      ],
+      fiPositions: [],
+      treasuryPositions: [],
+      macroRates: { cdiAnnual: 11, selicAnnual: 11, ipcaAnnual: 4.5 },
+      forwardMonthlyIncome: 0,
+      monthlyContribution: 0,
+    });
+    expect(intlEtfStress.fxShock.fxExposedValue).toBe(1500);
   });
 
   it('computes valuation radar (Graham, Bazin, VP) with contribution priority and payback/YoC', () => {

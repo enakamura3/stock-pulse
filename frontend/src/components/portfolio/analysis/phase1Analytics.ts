@@ -6,13 +6,12 @@ import {
   UnifiedTransaction,
 } from '../types';
 import { getAssetCategory, MacroRates } from '../helpers';
-import { isFII } from './constants';
+import { classifyGeoExposure, isFII } from './constants';
 
 const EPS = 1e-6;
 const DAY_MS = 86400000;
 const YEAR_MS = 365.25 * DAY_MS;
 const TAX_FREE_FI_TYPES = new Set(['LCI', 'LCA', 'CRI', 'CRA']);
-const FX_SENSITIVE_TYPES = new Set(['BDR', 'STOCK_US', 'ETF_US', 'REIT', 'CRYPTO']);
 const INFLATION_REAL_RV_TYPES = new Set(['STOCK_BR', 'FII', 'FIAGRO']);
 
 function parseIsoDayMs(iso: string | undefined): number | null {
@@ -319,7 +318,7 @@ export function computeMacroStressScenarios(input: {
     if (INFLATION_REAL_RV_TYPES.has(p.type)) {
       realRvValue += val;
     }
-    if (p.currency === 'USD' || FX_SENSITIVE_TYPES.has(p.type)) {
+    if (classifyGeoExposure(p) !== 'local') {
       fxExposedValue += val;
       const dyPct = p.dividend_yield || 0;
       if (dyPct > EPS) {

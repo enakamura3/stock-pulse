@@ -32,7 +32,17 @@ vi.mock('recharts', async () => {
             {React.cloneElement(content as any, { active: true, payload: [] })}
             {React.cloneElement(content as any, {
               active: true,
-              payload: [{ payload: { name: 'Ações (B3)', value: 3000, pct: 50 } }],
+              payload: [
+                {
+                  payload: {
+                    name: '🌍 Direto no Exterior',
+                    value: 3000,
+                    pct: 50,
+                    breakdown: ['Ações EUA'],
+                    tickers: ['AAPL'],
+                  },
+                },
+              ],
             })}
           </div>
         );
@@ -172,11 +182,68 @@ describe('StrategicAllocationSection', () => {
       <StrategicAllocationSection positions={[mockPositions[0]]} fiPositions={[]} treasuryPositions={[]} kpiCurrency="BRL" />
     );
     expect(screen.getByTestId('sector-exposure')).not.toHaveTextContent(/Concentração setorial/);
+    expect(screen.getByTestId('geo-exposure-breakdown')).toHaveTextContent(/Sem exposição ao exterior/);
 
     rerender(
       <StrategicAllocationSection positions={[]} fiPositions={mockFIPositions} treasuryPositions={[]} kpiCurrency="BRL" />
     );
     expect(screen.queryByTestId('sector-exposure')).not.toBeInTheDocument();
+  });
+
+  it('separates local, indirect (via B3) and direct foreign exposure with explicit breakdown and tooltip', () => {
+    const base = mockPositions[0];
+    const geoPositions: Position[] = [
+      { ...base, asset_id: 'l1', ticker: 'PETR4', type: 'STOCK_BR', currency: 'BRL', current_value: 2000 },
+      { ...base, asset_id: 'z1', ticker: 'ZERO3', type: 'STOCK_BR', currency: 'BRL', current_value: 0 },
+      { ...base, asset_id: 'i1', ticker: 'ABCD34', type: 'BDR', currency: 'BRL', current_value: 1000 },
+      { ...base, asset_id: 'i2', ticker: 'IVVB11', type: 'ETF_BR', currency: 'BRL', sector: 'ETF — Internacional', name: 'S&P 500', current_value: 1000 },
+      { ...base, asset_id: 'i3', ticker: 'HASH11', type: 'ETF_BR', currency: 'BRL', sector: 'ETF — Cripto', name: 'Crypto ETF', current_value: 500 },
+      { ...base, asset_id: 'i4', ticker: 'ETH-BRL', type: 'CRYPTO', currency: 'BRL', current_value: 500 },
+      { ...base, asset_id: 'd1', ticker: 'AAPL', type: 'STOCK_US', currency: 'USD', current_value: 1500 },
+      { ...base, asset_id: 'd2', ticker: 'VOO', type: 'ETF_US', currency: 'USD', current_value: 1000 },
+      { ...base, asset_id: 'd3', ticker: 'BTC-USD', type: 'CRYPTO', currency: 'USD', current_value: 500 },
+      { ...base, asset_id: 'd4', ticker: 'USDX', type: 'REIT', currency: 'USD', current_value: 500 },
+    ];
+
+    const { rerender } = render(
+      <StrategicAllocationSection
+        positions={geoPositions}
+        fiPositions={mockFIPositions}
+        treasuryPositions={mockTreasuryPositions}
+        kpiCurrency="BRL"
+      />
+    );
+
+    const tooltipBtn = screen.getByRole('button', { name: 'Sobre Exposição Cambial e Geográfica' });
+    fireEvent.click(tooltipBtn);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Exposição Indireta \(via B3\)/);
+
+    const panel = screen.getByTestId('geo-exposure-breakdown');
+    expect(panel).toHaveTextContent(/Exposição total ao exterior:/);
+    expect(panel).toHaveTextContent(/Direto no Exterior:/);
+    expect(panel).toHaveTextContent(/Ações EUA/);
+    expect(panel).toHaveTextContent(/ETFs EUA/);
+    expect(panel).toHaveTextContent(/Cripto \(USD\)/);
+    expect(panel).toHaveTextContent(/Ativos em USD/);
+    expect(panel).toHaveTextContent(/Indireta \(via B3\):/);
+    expect(panel).toHaveTextContent(/BDRs/);
+    expect(panel).toHaveTextContent(/ETFs B3 Internacionais/);
+    expect(panel).toHaveTextContent(/ETFs B3 Cripto/);
+    expect(panel).toHaveTextContent(/Cripto \(BRL\)/);
+    expect(panel).toHaveTextContent('IVVB11');
+    expect(panel).toHaveTextContent('ABCD34');
+    expect(panel).toHaveTextContent('AAPL');
+
+    // Only direct foreign exposure (no indirect slice)
+    rerender(
+      <StrategicAllocationSection
+        positions={[geoPositions[6]]}
+        fiPositions={[]}
+        treasuryPositions={[]}
+        kpiCurrency="BRL"
+      />
+    );
+    expect(screen.getByTestId('geo-exposure-breakdown')).toHaveTextContent(/0\.0% indireta via B3/);
   });
 
   it('renders "Sem dados" when all positions and fixed incomes are empty', () => {
