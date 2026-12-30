@@ -27,9 +27,16 @@ describe('analysis constants and geo exposure helpers', () => {
     expect(isInternationalB3ETF({ type: 'ETF_BR', sector: 'ETF — Índice Amplo', name: 'S&P 500' })).toBe(false);
     expect(isInternationalB3ETF({ type: 'ETF_BR', sector: 'ETF — Renda Fixa', name: 'Global Bonds' })).toBe(false);
     expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'iShares S&P 500 FIC' })).toBe(true);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'US Equity High Income Index ETF' })).toBe(true);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'U.S. Dividend Index Fund' })).toBe(true);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'USA Large Cap ETF' })).toBe(true);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'ETF Japão' })).toBe(true);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'ETF Ásia' })).toBe(true);
     expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'Nasdaq Crypto Index ETF' })).toBe(true);
     expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'Hashdex Bitcoin ETF' })).toBe(true);
     expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'iShares Ibovespa' })).toBe(false);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'Fundo de Indústria Local' })).toBe(false);
+    expect(isInternationalB3ETF({ type: 'ETF_BR', name: 'ETF Custódia Plus' })).toBe(false);
     expect(isInternationalB3ETF({})).toBe(false);
   });
 
