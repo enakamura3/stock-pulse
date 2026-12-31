@@ -821,8 +821,15 @@ export function computeAnnualIrpfPreview(input: {
     }
   }
 
+  const getIrpfTxSortRank = (txType: string): number => {
+    if (txType === 'SPLIT' || txType === 'REVERSE_SPLIT') return 0;
+    if (txType === 'SELL' || txType === 'CONVERSION_OUT') return 2;
+    return 1;
+  };
+
   // Realized gains/losses from RV transactions sorted chronologically
-  const validTxs = transactions
+  const validTxs = [...transactions]
+    .reverse()
     .map(tx => ({ tx, parts: parseIsoDateParts(tx.date) }))
     .filter((item): item is { tx: UnifiedTransaction; parts: ParsedDateParts } => {
       if (!item.parts) return false;
@@ -835,7 +842,10 @@ export function computeAnnualIrpfPreview(input: {
       }
       return t === 'SPLIT' || t === 'REVERSE_SPLIT' || t === 'BONUS' || t === 'CONVERSION_IN' || t === 'CONVERSION_OUT';
     })
-    .sort((a, b) => a.parts.ms - b.parts.ms);
+    .sort((a, b) => {
+      if (a.parts.ms !== b.parts.ms) return a.parts.ms - b.parts.ms;
+      return getIrpfTxSortRank(a.tx.type) - getIrpfTxSortRank(b.tx.type);
+    });
 
   const avgCostState = new Map<string, { qty: number; cost: number }>();
   const monthlyClassStats = new Map<string, { year: number; month: number; taxClass: TaxAssetClass; sales: number; gain: number; loss: number }>();
@@ -844,7 +854,7 @@ export function computeAnnualIrpfPreview(input: {
     yearsSet.add(parts.year);
     const qty = tx.quantity || 0;
     const totalVal = Math.abs(tx.total_value || 0);
-    const key = tx.asset_name;
+    const key = (tx.asset_name || '').trim().toUpperCase().replace(/\.SA$/, '');
     const state = avgCostState.get(key) ?? { qty: 0, cost: 0 };
 
     if (tx.type === 'BUY' || tx.type === 'BONUS' || tx.type === 'CONVERSION_IN') {
@@ -856,6 +866,10 @@ export function computeAnnualIrpfPreview(input: {
 
     if (tx.type === 'SPLIT' || tx.type === 'REVERSE_SPLIT') {
       state.qty = applyTxQtyStep(state.qty, tx);
+      if (state.qty <= EPS) {
+        state.qty = 0;
+        state.cost = 0;
+      }
       avgCostState.set(key, state);
       continue;
     }

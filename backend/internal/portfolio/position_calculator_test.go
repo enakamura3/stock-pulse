@@ -66,4 +66,12 @@ func TestPositionCalculator_ApplyAndHelpers(t *testing.T) {
 	}
 	assert.NoError(t, ValidateSellFromTransactions(revTxs, "a2", "ABCD11", "", 2, d3))
 	assert.Error(t, ValidateSellFromTransactions(revTxs, "a2", "ABCD11", "", 3, d3))
+
+	sameDayMidday := time.Date(2026, 3, 10, 14, 30, 0, 0, time.UTC)
+	sameDayMidnight := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	intradayTxs := []Transaction{
+		{ID: "id1", AssetID: "a3", Ticker: "PETR4", Type: "BUY", Quantity: 100, UnitPrice: 35, ExchangeRate: 1, ExecutedAt: sameDayMidday, CreatedAt: sameDayMidday},
+	}
+	assert.NoError(t, ValidateSellFromTransactions(intradayTxs, "a3", "PETR4", "", 100, sameDayMidnight))
+	assert.InDelta(t, 35.0, AveragePriceFromTransactions(intradayTxs, "a3", "PETR4", sameDayMidnight), 1e-6)
 }

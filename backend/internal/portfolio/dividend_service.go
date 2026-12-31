@@ -22,9 +22,13 @@ func (s *Service) resolveUSDDividendFX(ctx context.Context, paymentDate, now tim
 // GetPortfolioDividends calcula todos os dividendos (históricos e futuros) com base na posição da carteira na data com-dividendo (cum-dividend date).
 func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID string) ([]CalculatedDividend, error) {
 	// Verifica a existência do portfólio para garantir autorização
-	_, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
+	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
 	if err != nil {
 		return nil, err
+	}
+	baseCurrency := "BRL"
+	if p != nil && p.BaseCurrency != "" {
+		baseCurrency = p.BaseCurrency
 	}
 
 	// Busca todas as transações para calcular as posições no tempo
@@ -40,7 +44,7 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 	}
 
 	var results []CalculatedDividend
-	now := time.Now()
+	now := time.Now().UTC()
 
 	// Itera por cada ativo para buscar os proventos e aplicar os eventos societários
 	for ticker, txs := range txsByTicker {
@@ -73,8 +77,8 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 				var originalGross float64
 				var originalNet float64
 
-				// Conversão Cambial (Apenas para USD -> BRL)
-				if divCurrency == "USD" {
+				// Conversão Cambial (Apenas para USD -> BRL quando carteira base for BRL)
+				if divCurrency == "USD" && baseCurrency == "BRL" {
 					originalGross = grossAmount
 					originalNet = netAmount
 					exchangeRate = s.resolveUSDDividendFX(ctx, div.PaymentDate, now)

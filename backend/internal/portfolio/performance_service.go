@@ -189,27 +189,28 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 				price := getPriceLOCF(assetID, currDate)
 				cost := calc.TotalCost
 
-				// Se o preço não for encontrado, usa o custo médio de aquisição como fallback temporário
+				// Se o preço não for encontrado, usa o custo acumulado (já na moeda base e pré-split)
+				// como fallback temporário sem reaplicar câmbio nem fator de split futuro.
 				if math.Abs(price) < calculator.FinancialEpsilon {
-					price = cost / qty
-				}
-
-				// Taxa cambial do dia
-				rate := 1.0
-				if dailyCurrencies[assetID] != p.BaseCurrency && p.BaseCurrency == "BRL" && usdBrlID != "" {
-					rate = getPriceLOCF(usdBrlID, currDate)
-					if math.Abs(rate) < calculator.FinancialEpsilon {
-						rate = 5.0 // Fallback seguro
+					totalMarketValue += cost
+				} else {
+					// Taxa cambial do dia
+					rate := 1.0
+					if dailyCurrencies[assetID] != p.BaseCurrency && p.BaseCurrency == "BRL" && usdBrlID != "" {
+						rate = getPriceLOCF(usdBrlID, currDate)
+						if math.Abs(rate) < calculator.FinancialEpsilon {
+							rate = 5.0 // Fallback seguro
+						}
 					}
-				}
 
-				adjFactor := futureSplitFactors[assetID]
-				if math.Abs(adjFactor) < calculator.FinancialEpsilon {
-					adjFactor = 1.0
-				}
-				adjustedQty := qty * adjFactor
+					adjFactor := futureSplitFactors[assetID]
+					if math.Abs(adjFactor) < calculator.FinancialEpsilon {
+						adjFactor = 1.0
+					}
+					adjustedQty := qty * adjFactor
 
-				totalMarketValue += adjustedQty * price * rate
+					totalMarketValue += adjustedQty * price * rate
+				}
 				totalInvested += cost
 			}
 		}

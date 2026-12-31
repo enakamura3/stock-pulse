@@ -119,12 +119,16 @@ func FilterAssetTransactions(txs []Transaction, assetID, ticker, excludeTxID str
 	return relevant
 }
 
+func normalizeDateUTC(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 // QuantityAtDate calcula a quantidade em custódia até a data alvo inclusive (truncada para 00:00:00 UTC).
 func QuantityAtDate(sortedTxs []Transaction, targetDate time.Time) float64 {
-	targetNorm := time.Date(targetDate.Year(), targetDate.Month(), targetDate.Day(), 0, 0, 0, 0, time.UTC)
+	targetNorm := normalizeDateUTC(targetDate)
 	var calc PositionCalculator
 	for _, tx := range sortedTxs {
-		txNorm := time.Date(tx.ExecutedAt.Year(), tx.ExecutedAt.Month(), tx.ExecutedAt.Day(), 0, 0, 0, 0, time.UTC)
+		txNorm := normalizeDateUTC(tx.ExecutedAt)
 		if txNorm.After(targetNorm) {
 			break
 		}
@@ -140,10 +144,11 @@ func ValidateSellFromTransactions(txs []Transaction, assetID, ticker, excludeTxI
 	}
 
 	relevant := FilterAssetTransactions(txs, assetID, ticker, excludeTxID)
+	sellEndOfDay := time.Date(executedAt.Year(), executedAt.Month(), executedAt.Day(), 23, 59, 59, 999999999, time.UTC)
 	relevant = append(relevant, Transaction{
 		Type:       "SELL",
 		Quantity:   sellQty,
-		ExecutedAt: executedAt,
+		ExecutedAt: sellEndOfDay,
 		CreatedAt:  time.Now(),
 	})
 	SortTransactionsChronological(relevant)
@@ -176,9 +181,10 @@ func ValidateSellFromTransactions(txs []Transaction, assetID, ticker, excludeTxI
 // AveragePriceFromTransactions calcula o preço médio na moeda nativa até upToDate inclusive.
 func AveragePriceFromTransactions(txs []Transaction, assetID, ticker string, upToDate time.Time) float64 {
 	relevant := FilterAssetTransactions(txs, assetID, ticker, "")
+	upToNorm := normalizeDateUTC(upToDate)
 	var calc PositionCalculator
 	for _, t := range relevant {
-		if t.ExecutedAt.After(upToDate) {
+		if normalizeDateUTC(t.ExecutedAt).After(upToNorm) {
 			break
 		}
 		calc.Apply(t)
