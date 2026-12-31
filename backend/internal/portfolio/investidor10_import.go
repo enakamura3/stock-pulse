@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/csvutil"
 	"github.com/onigiri/stock-pulse/backend/internal/fixedincome"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
@@ -583,13 +584,10 @@ func parseInvestidor10Entries(entries []i10Entry) ([]parsedI10Entry, []string) {
 		}
 
 		dateStr := strings.TrimSpace(entry.Date)
-		execTime, err := time.Parse("02/01/2006", dateStr)
+		execTime, err := csvutil.ParseDate(dateStr)
 		if err != nil {
-			execTime, err = time.Parse("2006-01-02", dateStr)
-			if err != nil {
-				errs = append(errs, fmt.Sprintf("Lançamento %d (%s): data '%s' inválida", rowNum, ticker, dateStr))
-				continue
-			}
+			errs = append(errs, fmt.Sprintf("Lançamento %d (%s): data '%s' inválida", rowNum, ticker, dateStr))
+			continue
 		}
 
 		rawQty := float64(entry.Qty)

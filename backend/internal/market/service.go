@@ -57,6 +57,15 @@ func NewService(provider QuoteProvider, rdb *redis.Client) *Service {
 	}
 }
 
+func populateQuoteSuggestedType(ticker string, q *Quote) {
+	q.SuggestedAssetType = asset.DetermineType(ticker, asset.ClassificationInput{
+		Name:           q.Name,
+		Currency:       q.Currency,
+		Exchange:       q.Exchange,
+		InstrumentType: q.InstrumentType,
+	})
+}
+
 // GetQuoteWithCacheStatus retorna os dados de cotação atual e um boolean indicando se o resultado veio do cache (Redis).
 func (s *Service) GetQuoteWithCacheStatus(ctx context.Context, ticker string) (*Quote, bool, error) {
 	ticker = CleanTicker(ticker)
@@ -71,6 +80,7 @@ func (s *Service) GetQuoteWithCacheStatus(ctx context.Context, ticker string) (*
 	if err == nil && val != "" {
 		var cachedQuote Quote
 		if err := json.Unmarshal([]byte(val), &cachedQuote); err == nil {
+			populateQuoteSuggestedType(ticker, &cachedQuote)
 			slog.DebugContext(ctx, "cache hit para ativo", slog.String("ticker", ticker))
 			return &cachedQuote, true, nil
 		}
@@ -94,6 +104,7 @@ func (s *Service) GetQuoteWithCacheStatus(ctx context.Context, ticker string) (*
 		}
 	}
 
+	populateQuoteSuggestedType(ticker, quote)
 	return quote, false, nil
 }
 

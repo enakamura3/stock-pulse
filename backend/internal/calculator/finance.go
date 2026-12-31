@@ -2,7 +2,6 @@ package calculator
 
 import (
 	"math"
-	"strings"
 )
 
 // FloatEquals compara dois floats com margem de tolerância financeira (FinancialEpsilon).
@@ -136,55 +135,4 @@ func CalculateBazinValue(currentPrice, dividendYield float64) float64 {
 	}
 	annualDividend := currentPrice * (dividendYield / 100.0)
 	return annualDividend / 0.06
-}
-
-// CalculateTWRR calcula o Time-Weighted Rate of Return para uma série de retornos periódicos.
-func CalculateTWRR(periodReturns []float64) float64 {
-	if len(periodReturns) == 0 {
-		return 0.0
-	}
-	twrr := 1.0
-	for _, r := range periodReturns {
-		twrr *= (1.0 + r)
-	}
-	return (twrr - 1.0) * 100.0
-}
-
-// CalculateDailyFixedIncomeRate calcula a taxa diária equivalente (base 252 dias úteis) para um título de renda fixa.
-func CalculateDailyFixedIncomeRate(indexer string, rate float64, benchmarkAnnualRate float64) float64 {
-	indexerUpper := strings.ToUpper(indexer)
-	var effectiveAnnualRate float64
-
-	switch {
-	case indexerUpper == "PREFIXADO" || indexerUpper == "PRE":
-		effectiveAnnualRate = rate / 100.0
-	case indexerUpper == "CDI" || indexerUpper == "POS":
-		effectiveAnnualRate = (benchmarkAnnualRate / 100.0) * (rate / 100.0)
-	case indexerUpper == "SELIC":
-		if benchmarkAnnualRate > FinancialEpsilon {
-			effectiveAnnualRate = benchmarkAnnualRate / 100.0
-		} else {
-			effectiveAnnualRate = rate / 100.0
-		}
-	case indexerUpper == "IPCA" || indexerUpper == "HIBRIDO":
-		effectiveAnnualRate = rate / 100.0
-	default:
-		effectiveAnnualRate = rate / 100.0
-	}
-
-	if effectiveAnnualRate <= -1.0 {
-		return 0.0
-	}
-
-	// r_dia = (1 + r_anual)^(1/252) - 1
-	dailyRate := math.Pow(1.0+effectiveAnnualRate, 1.0/BusinessDaysPerYear) - 1.0
-	return dailyRate
-}
-
-// CalculateEstimatedDailyGain calcula o ganho financeiro estimado em 1 dia útil para a posição de renda fixa.
-func CalculateEstimatedDailyGain(netValue float64, dailyRate float64) float64 {
-	if netValue < FinancialEpsilon || dailyRate < FinancialEpsilon {
-		return 0.0
-	}
-	return netValue * dailyRate
 }

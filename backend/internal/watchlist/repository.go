@@ -128,34 +128,6 @@ func (r *Repository) DeleteWatchlist(ctx context.Context, id, userID string) err
 	return nil
 }
 
-// GetAssetByTicker verifica se o ativo com o ticker especificado existe e retorna seu ID.
-func (r *Repository) GetAssetByTicker(ctx context.Context, ticker string) (string, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
-	query := `SELECT id FROM asset WHERE ticker = $1`
-	var id string
-	err := database.GetDB(ctx, r.db).QueryRow(ctx, query, ticker).Scan(&id)
-	if err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-// CreateAsset cria um registro inédito de ativo no banco de dados.
-func (r *Repository) CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
-	query := `
-		INSERT INTO asset (ticker, name, asset_type, currency, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, NOW(), NOW())
-		RETURNING id
-	`
-	var id string
-	err := database.GetDB(ctx, r.db).QueryRow(ctx, query, ticker, name, assetType, currency).Scan(&id)
-	if err != nil {
-		return "", fmt.Errorf("erro ao inserir ativo: %w", err)
-	}
-	return id, nil
-}
-
 // AddWatchlistItem vincula um ativo a uma lista de favoritos.
 func (r *Repository) AddWatchlistItem(ctx context.Context, watchlistID, assetID string) (*Item, error) {
 	query := `

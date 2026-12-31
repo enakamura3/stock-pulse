@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -37,14 +38,6 @@ func (m *MockWatchlistRepo) GetWatchlistByID(ctx context.Context, id, userID str
 }
 func (m *MockWatchlistRepo) DeleteWatchlist(ctx context.Context, id, userID string) error {
 	return m.Called(ctx, id, userID).Error(0)
-}
-func (m *MockWatchlistRepo) GetAssetByTicker(ctx context.Context, ticker string) (string, error) {
-	args := m.Called(ctx, ticker)
-	return args.String(0), args.Error(1)
-}
-func (m *MockWatchlistRepo) CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error) {
-	args := m.Called(ctx, ticker, name, assetType, currency)
-	return args.String(0), args.Error(1)
 }
 func (m *MockWatchlistRepo) AddWatchlistItem(ctx context.Context, watchlistID, assetID string) (*Item, error) {
 	args := m.Called(ctx, watchlistID, assetID)
@@ -84,48 +77,24 @@ func (m *MockMarketService) GetFundamentals(ctx context.Context, ticker string) 
 	return nil, args.Error(1)
 }
 
-type MockMarketProvider struct {
+type MockAssetEnsurer struct {
 	mock.Mock
 }
 
-func (m *MockMarketProvider) GetQuote(ctx context.Context, ticker string) (*market.Quote, error) {
-	args := m.Called(ctx, ticker)
+func (m *MockAssetEnsurer) EnsureAsset(ctx context.Context, ticker, requestedAssetType string) (*asset.Asset, error) {
+	args := m.Called(ctx, ticker, requestedAssetType)
 	if args.Get(0) != nil {
-		return args.Get(0).(*market.Quote), args.Error(1)
+		return args.Get(0).(*asset.Asset), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockMarketProvider) SearchAssets(ctx context.Context, query string) ([]market.SearchResult, error) {
-	args := m.Called(ctx, query)
-	if args.Get(0) != nil {
-		return args.Get(0).([]market.SearchResult), args.Error(1)
-	}
-	return nil, args.Error(1)
-}
-
-func (m *MockMarketProvider) GetHistoricalPrices(ctx context.Context, ticker string, rangePeriod string) ([]market.HistoricalPrice, error) {
-	args := m.Called(ctx, ticker, rangePeriod)
-	if args.Get(0) != nil {
-		return args.Get(0).([]market.HistoricalPrice), args.Error(1)
-	}
-	return nil, args.Error(1)
-}
-
-func (m *MockMarketProvider) GetHistoricalPricesBetween(ctx context.Context, ticker string, period1, period2 int64) ([]market.HistoricalPrice, error) {
-	args := m.Called(ctx, ticker, period1, period2)
-	if args.Get(0) != nil {
-		return args.Get(0).([]market.HistoricalPrice), args.Error(1)
-	}
-	return nil, args.Error(1)
-}
-
-func setupServiceTest() (*Service, *MockWatchlistRepo, *MockMarketService, *MockMarketProvider) {
+func setupServiceTest() (*Service, *MockWatchlistRepo, *MockMarketService, *MockAssetEnsurer) {
 	repo := new(MockWatchlistRepo)
 	ms := new(MockMarketService)
-	mp := new(MockMarketProvider)
-	s := NewService(repo, ms, mp)
-	return s, repo, ms, mp
+	ae := new(MockAssetEnsurer)
+	s := NewService(repo, ms, ae)
+	return s, repo, ms, ae
 }
 
 func TestService_CreateWatchlist(t *testing.T) {
@@ -238,9 +207,9 @@ func TestService_AddAssetToWatchlist(t *testing.T) {
 	})
 
 	t.Run("Existing Asset", func(t *testing.T) {
-		s, repo, _, _ := setupServiceTest()
+		s, repo, _, ae := setupServiceTest()
 		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "AAPL").Return("a1", nil)
+		ae.On("EnsureAsset", mock.Anything, "AAPL", "").Return(&asset.Asset{ID: "a1", Ticker: "AAPL"}, nil)
 		repo.On("AddWatchlistItem", mock.Anything, "w1", "a1").Return(&Item{ID: "i1"}, nil)
 
 		item, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "aapl")
@@ -248,64 +217,24 @@ func TestService_AddAssetToWatchlist(t *testing.T) {
 		assert.Equal(t, "i1", item.ID)
 	})
 
-	t.Run("New Asset - Provider Error", func(t *testing.T) {
-		s, repo, _, mp := setupServiceTest()
+	t.Run("EnsureAsset Error", func(t *testing.T) {
+		s, repo, _, ae := setupServiceTest()
 		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "INVALID").Return("", errors.New("not found"))
-		mp.On("GetQuote", mock.Anything, "INVALID").Return(nil, errors.New("not found"))
+		ae.On("EnsureAsset", mock.Anything, "INVALID", "").Return((*asset.Asset)(nil), errors.New("não encontrado"))
 
 		_, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "INVALID")
-		assert.ErrorContains(t, err, "não é suportado")
+		assert.ErrorContains(t, err, "não encontrado")
 	})
 
-	t.Run("New Asset - Creation Error", func(t *testing.T) {
-		s, repo, _, mp := setupServiceTest()
+	t.Run("New Asset - Success", func(t *testing.T) {
+		s, repo, _, ae := setupServiceTest()
 		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "AAPL").Return("", errors.New("not found"))
-		mp.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Name: "Apple", Currency: "USD"}, nil)
-		repo.On("CreateAsset", mock.Anything, "AAPL", "Apple", "STOCK_US", "USD").Return("", errors.New("db error"))
-
-		_, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "AAPL")
-		assert.ErrorContains(t, err, "erro ao registrar novo")
-	})
-
-	t.Run("New Crypto Asset - Success", func(t *testing.T) {
-		s, repo, _, mp := setupServiceTest()
-		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "BTC-USD").Return("", errors.New("not found"))
-		mp.On("GetQuote", mock.Anything, "BTC-USD").Return(&market.Quote{Name: "Bitcoin", Currency: "USD"}, nil)
-		repo.On("CreateAsset", mock.Anything, "BTC-USD", "Bitcoin", "CRYPTO", "USD").Return("a2", nil)
-		repo.On("AddWatchlistItem", mock.Anything, "w1", "a2").Return(&Item{ID: "i2"}, nil)
-
-		item, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "BTC-USD")
-		assert.NoError(t, err)
-		assert.Equal(t, "i2", item.ID)
-	})
-
-	t.Run("New Default Asset - Success", func(t *testing.T) {
-		s, repo, _, mp := setupServiceTest()
-		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "PETR4").Return("", errors.New("not found"))
-		mp.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Name: "Petrobras", Currency: "BRL"}, nil)
-		repo.On("CreateAsset", mock.Anything, "PETR4", "Petrobras", "STOCK_BR", "BRL").Return("a3", nil)
+		ae.On("EnsureAsset", mock.Anything, "PETR4", "").Return(&asset.Asset{ID: "a3", Ticker: "PETR4"}, nil)
 		repo.On("AddWatchlistItem", mock.Anything, "w1", "a3").Return(&Item{ID: "i3"}, nil)
 
 		item, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "PETR4.SA")
 		assert.NoError(t, err)
 		assert.Equal(t, "i3", item.ID)
-	})
-
-	t.Run("New Crypto Asset - Crypto Branch", func(t *testing.T) {
-		s, repo, _, mp := setupServiceTest()
-		repo.On("GetWatchlistByID", mock.Anything, "w1", "u1").Return(&Watchlist{}, nil)
-		repo.On("GetAssetByTicker", mock.Anything, "BTC-BRL").Return("", errors.New("not found"))
-		mp.On("GetQuote", mock.Anything, "BTC-BRL").Return(&market.Quote{Name: "Bitcoin", Currency: "BRL"}, nil)
-		repo.On("CreateAsset", mock.Anything, "BTC-BRL", "Bitcoin", "CRYPTO", "BRL").Return("a4", nil)
-		repo.On("AddWatchlistItem", mock.Anything, "w1", "a4").Return(&Item{ID: "i4"}, nil)
-
-		item, err := s.AddAssetToWatchlist(context.Background(), "w1", "u1", "BTC-BRL")
-		assert.NoError(t, err)
-		assert.Equal(t, "i4", item.ID)
 	})
 }
 

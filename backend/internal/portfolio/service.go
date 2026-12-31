@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/onigiri/stock-pulse/backend/internal/asset"
+	"github.com/onigiri/stock-pulse/backend/internal/assetcatalog"
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/database"
 	"github.com/onigiri/stock-pulse/backend/internal/dividend"
@@ -89,11 +89,17 @@ type DividendProvider interface {
 	GetDividends(ctx context.Context, ticker string, assetType string) ([]dividend.Event, error)
 }
 
+// AssetEnsurer define o contrato para consulta e auto-cadastro de ativos no catálogo global.
+type AssetEnsurer interface {
+	EnsureAsset(ctx context.Context, ticker, requestedAssetType string) (*asset.Asset, error)
+}
+
 // Service gerencia as regras de negócio de carteiras, transações e histórico.
 type Service struct {
 	repo             PortfolioRepository
 	marketService    MarketService
 	marketProvider   market.QuoteProvider
+	assetEnsurer     AssetEnsurer
 	fiService        fixedincome.Service
 	uow              database.UnitOfWork
 	dividendProvider DividendProvider
@@ -109,9 +115,16 @@ func NewService(repo PortfolioRepository, marketService MarketService, marketPro
 		repo:           repo,
 		marketService:  marketService,
 		marketProvider: marketProvider,
+		assetEnsurer:   assetcatalog.NewService(repo, marketProvider, nil),
 		fiService:      fiService,
 		uow:            uow,
 	}
+}
+
+// WithAssetEnsurer injeta o serviço centralizado de onboarding de ativos.
+func (s *Service) WithAssetEnsurer(ae AssetEnsurer) *Service {
+	s.assetEnsurer = ae
+	return s
 }
 
 // WithDividendProvider injeta o provedor de proventos para consultas sob demanda de ativos fora da carteira.
@@ -356,34 +369,11 @@ type ConversionResult struct {
 }
 
 func (s *Service) resolveOrCreateAsset(ctx context.Context, ticker, requestedAssetType string) (string, string, error) {
-	meta, err := s.repo.GetAssetMetadataByTicker(ctx, ticker)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", "", fmt.Errorf("erro ao consultar ativo no banco: %w", err)
+	ensured, err := s.assetEnsurer.EnsureAsset(ctx, ticker, requestedAssetType)
+	if err != nil {
+		return "", "", err
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		slog.InfoContext(ctx, "ativo não existe na base, importando", slog.String("ticker", ticker))
-		quote, err := s.marketProvider.GetQuote(ctx, ticker)
-		if err != nil {
-			return "", "", fmt.Errorf("ativo '%s' não encontrado no mercado: %w", ticker, err)
-		}
-
-		assetType := strings.ToUpper(strings.TrimSpace(requestedAssetType))
-		if assetType == "" {
-			assetType = asset.DetermineType(ticker, asset.ClassificationInput{
-				Name:           quote.Name,
-				Currency:       quote.Currency,
-				Exchange:       quote.Exchange,
-				InstrumentType: quote.InstrumentType,
-			})
-		}
-
-		assetID, err := s.repo.CreateAsset(ctx, ticker, quote.Name, assetType, quote.Currency)
-		if err != nil {
-			return "", "", fmt.Errorf("erro ao registrar ativo localmente: %w", err)
-		}
-		return assetID, quote.Currency, nil
-	}
-	return meta.ID, meta.Currency, nil
+	return ensured.ID, ensured.Currency, nil
 }
 
 func (s *Service) triggerAssetBackfillAsync(assetID, ticker, currency, baseCurrency string, executedAt time.Time) {

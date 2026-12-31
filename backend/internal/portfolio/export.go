@@ -45,9 +45,8 @@ type PortfolioRestoreResult struct {
 
 // ExportPortfolio gera e baixa um ZIP com o backup completo em CSV (RV, RF e Tesouro Direto).
 func (h *Handler) ExportPortfolio(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -197,9 +196,8 @@ func (h *Handler) ExportPortfolio(w http.ResponseWriter, r *http.Request) {
 
 // ImportPortfolio restaura um backup ZIP contendo renda_variavel.csv, renda_fixa.csv e/ou tesouro_direto.csv.
 func (h *Handler) ImportPortfolio(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 

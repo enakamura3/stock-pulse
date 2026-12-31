@@ -113,34 +113,6 @@ func TestRepository_DeleteWatchlist_NotFound(t *testing.T) {
 	assert.ErrorContains(t, err, "não encontrada")
 }
 
-func TestRepository_GetAssetByTicker(t *testing.T) {
-	mock, repo := setupRepoTest(t)
-	defer mock.Close()
-
-	rows := pgxmock.NewRows([]string{"id"}).AddRow("a1")
-	mock.ExpectQuery(`SELECT id FROM asset`).
-		WithArgs("AAPL").
-		WillReturnRows(rows)
-
-	id, err := repo.GetAssetByTicker(context.Background(), "aapl")
-	assert.NoError(t, err)
-	assert.Equal(t, "a1", id)
-}
-
-func TestRepository_CreateAsset(t *testing.T) {
-	mock, repo := setupRepoTest(t)
-	defer mock.Close()
-
-	rows := pgxmock.NewRows([]string{"id"}).AddRow("a1")
-	mock.ExpectQuery(`INSERT INTO asset`).
-		WithArgs("AAPL", "Apple", "stock", "USD").
-		WillReturnRows(rows)
-
-	id, err := repo.CreateAsset(context.Background(), "aapl", "Apple", "stock", "USD")
-	assert.NoError(t, err)
-	assert.Equal(t, "a1", id)
-}
-
 func TestRepository_AddWatchlistItem(t *testing.T) {
 	mock, repo := setupRepoTest(t)
 	defer mock.Close()
@@ -252,30 +224,6 @@ func TestRepository_DeleteWatchlist_ExecError(t *testing.T) {
 
 	err := repo.DeleteWatchlist(context.Background(), "1", "u1")
 	assert.ErrorContains(t, err, "exec error")
-}
-
-func TestRepository_GetAssetByTicker_Error(t *testing.T) {
-	mock, repo := setupRepoTest(t)
-	defer mock.Close()
-
-	mock.ExpectQuery(`SELECT id FROM asset`).
-		WithArgs("AAPL").
-		WillReturnError(errors.New("db error"))
-
-	_, err := repo.GetAssetByTicker(context.Background(), "aapl")
-	assert.ErrorContains(t, err, "db error")
-}
-
-func TestRepository_CreateAsset_Error(t *testing.T) {
-	mock, repo := setupRepoTest(t)
-	defer mock.Close()
-
-	mock.ExpectQuery(`INSERT INTO asset`).
-		WithArgs("AAPL", "Apple", "stock", "USD").
-		WillReturnError(errors.New("insert error"))
-
-	_, err := repo.CreateAsset(context.Background(), "aapl", "Apple", "stock", "USD")
-	assert.ErrorContains(t, err, "erro ao inserir ativo")
 }
 
 func TestRepository_AddWatchlistItem_Error(t *testing.T) {

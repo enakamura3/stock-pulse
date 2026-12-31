@@ -185,23 +185,3 @@ func (r *Repository) MarkAlertTriggered(ctx context.Context, id string) error {
 	}
 	return nil
 }
-
-// GetAssetByTicker verifica se o ativo com o ticker especificado existe no banco de dados.
-func (r *Repository) GetAssetByTicker(ctx context.Context, ticker string) (string, error) {
-	query := `SELECT id FROM asset WHERE ticker = UPPER($1)`
-	var id string
-	err := database.GetDB(ctx, r.db).QueryRow(ctx, query, ticker).Scan(&id)
-	return id, err
-}
-
-// CreateAsset cria um registro inédito de ativo no banco de dados.
-func (r *Repository) CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error) {
-	query := `
-		INSERT INTO asset (ticker, name, asset_type, currency, created_at, updated_at)
-		VALUES (UPPER($1), $2, $3, $4, NOW(), NOW())
-		RETURNING id
-	`
-	var id string
-	err := database.GetDB(ctx, r.db).QueryRow(ctx, query, ticker, name, assetType, currency).Scan(&id)
-	return id, err
-}

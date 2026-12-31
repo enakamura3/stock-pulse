@@ -39,9 +39,8 @@ type CreateReq struct {
 
 // CreateAlert cria um novo alerta de preço associado ao usuário logado.
 func (h *Handler) CreateAlert(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Sessão não autorizada ou expirada")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -64,9 +63,8 @@ func (h *Handler) CreateAlert(w http.ResponseWriter, r *http.Request) {
 
 // GetAlerts lista todos os alertas do usuário autenticado.
 func (h *Handler) GetAlerts(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Sessão não autorizada ou expirada")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -83,9 +81,8 @@ func (h *Handler) GetAlerts(w http.ResponseWriter, r *http.Request) {
 
 // ToggleAlert altera o status de ativação de um alerta específico do usuário (Anti-IDOR).
 func (h *Handler) ToggleAlert(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Sessão não autorizada ou expirada")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -111,9 +108,8 @@ func (h *Handler) ToggleAlert(w http.ResponseWriter, r *http.Request) {
 
 // DeleteAlert exclui permanentemente o alerta do usuário autenticado (Anti-IDOR).
 func (h *Handler) DeleteAlert(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Sessão não autorizada ou expirada")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 

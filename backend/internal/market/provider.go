@@ -22,9 +22,10 @@ type Quote struct {
 	High          float64 `json:"high"`
 	Low           float64 `json:"low"`
 	Volume         int64   `json:"volume"`
-	Currency       string  `json:"currency"`
-	InstrumentType string  `json:"instrument_type,omitempty"`
-	Exchange       string  `json:"exchange,omitempty"`
+	Currency           string  `json:"currency"`
+	InstrumentType     string  `json:"instrument_type,omitempty"`
+	Exchange           string  `json:"exchange,omitempty"`
+	SuggestedAssetType string  `json:"suggested_asset_type,omitempty"`
 }
 
 // SearchResult representa um resultado de busca autocomplete de ativo.

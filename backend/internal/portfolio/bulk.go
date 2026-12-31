@@ -2,14 +2,12 @@ package portfolio
 
 import (
 	"context"
-	"encoding/csv"
 	"fmt"
 	"math"
 	"mime/multipart"
-	"strconv"
 	"strings"
-	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/csvutil"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
@@ -20,38 +18,6 @@ type BulkImportResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-func readRVCSVRecords(file multipart.File) ([][]string, error) {
-	reader := csv.NewReader(file)
-	reader.Comma = ';'
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
-	if err != nil {
-		if _, seekErr := file.Seek(0, 0); seekErr == nil {
-			reader = csv.NewReader(file)
-			reader.Comma = ','
-			reader.FieldsPerRecord = -1
-			records, err = reader.ReadAll()
-		}
-		if err != nil {
-			return nil, fmt.Errorf("erro ao ler arquivo CSV: %w", err)
-		}
-	} else if len(records) > 0 && len(records[0]) == 1 && strings.Contains(records[0][0], ",") {
-		if _, seekErr := file.Seek(0, 0); seekErr == nil {
-			reader = csv.NewReader(file)
-			reader.Comma = ','
-			reader.FieldsPerRecord = -1
-			if r2, err2 := reader.ReadAll(); err2 == nil {
-				records = r2
-			}
-		}
-	}
-
-	if len(records) == 0 {
-		return nil, fmt.Errorf("arquivo CSV vazio")
-	}
-	return records, nil
-}
-
 func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID string, file multipart.File) (*BulkImportResult, error) {
 	// Anti-IDOR: Valida se a carteira pertence ao usuário logado
 	_, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
@@ -59,7 +25,7 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 		return nil, fmt.Errorf("carteira não encontrada ou acesso não autorizado")
 	}
 
-	records, err := readRVCSVRecords(file)
+	records, err := csvutil.ReadRecords(file)
 	if err != nil {
 		return nil, err
 	}
@@ -97,32 +63,29 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 			continue
 		}
 
-		qty, err := strconv.ParseFloat(qtyStr, 64)
+		qty, err := csvutil.ParseFloat(qtyStr)
 		if err != nil || qty <= 1e-6 {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: quantidade '%s' inválida", lineNum, qtyStr))
 			continue
 		}
 
-		price, err := strconv.ParseFloat(priceStr, 64)
+		price, err := csvutil.ParseFloat(priceStr)
 		if err != nil || price < -1e-6 || (price <= 1e-6 && (txType == "BUY" || txType == "SELL" || txType == "CONVERSION_IN")) {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: preço '%s' inválido", lineNum, priceStr))
 			continue
 		}
 
-		execTime, err := time.Parse("2006-01-02", dateStr)
+		execTime, err := csvutil.ParseDate(dateStr)
 		if err != nil {
-			execTime, err = time.Parse("02/01/2006", dateStr)
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: data '%s' inválida (use AAAA-MM-DD)", lineNum, dateStr))
-				continue
-			}
+			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: data '%s' inválida (use AAAA-MM-DD)", lineNum, dateStr))
+			continue
 		}
 
 		exchangeRate := 0.0
 		if len(row) >= 6 {
 			erStr := strings.TrimSpace(row[5])
 			if erStr != "" {
-				if parsedER, err := strconv.ParseFloat(erStr, 64); err == nil {
+				if parsedER, err := csvutil.ParseFloat(erStr); err == nil {
 					exchangeRate = parsedER
 				}
 			}
@@ -132,7 +95,7 @@ func (s *Service) BulkAddTransactions(ctx context.Context, userID, portfolioID s
 		if len(row) >= 7 {
 			feeStr := strings.TrimSpace(row[6])
 			if feeStr != "" {
-				if parsedFee, err := strconv.ParseFloat(feeStr, 64); err == nil && parsedFee >= -1e-6 {
+				if parsedFee, err := csvutil.ParseFloat(feeStr); err == nil && parsedFee >= -1e-6 {
 					fee = parsedFee
 				}
 			}

@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/onigiri/stock-pulse/backend/internal/alert"
+	"github.com/onigiri/stock-pulse/backend/internal/assetcatalog"
 	"github.com/onigiri/stock-pulse/backend/internal/auth"
 	"github.com/onigiri/stock-pulse/backend/internal/config"
 	"github.com/onigiri/stock-pulse/backend/internal/database"
@@ -110,9 +111,13 @@ func main() {
 	marketService := market.NewService(marketProvider, rdb)
 	marketHandler := market.NewHandler(marketService)
 
+	// Inicialização do Catálogo Global de Ativos (DRY: compartilhado entre portfolio, watchlist e alert)
+	portfolioRepo := portfolio.NewRepository(dbPool)
+	assetCatalog := assetcatalog.NewService(portfolioRepo, marketProvider, marketService)
+
 	// Inicialização de Camadas de Watchlist
 	watchlistRepo := watchlist.NewRepository(dbPool)
-	watchlistService := watchlist.NewService(watchlistRepo, marketService, marketProvider)
+	watchlistService := watchlist.NewService(watchlistRepo, marketService, assetCatalog)
 	watchlistHandler := watchlist.NewHandler(watchlistService)
 
 	// Inicialização de Camadas de Renda Fixa (Fase 5)
@@ -152,10 +157,9 @@ func main() {
 
 	// Inicialização de Camadas de Portfólio & Daily Worker
 	uow := database.NewUnitOfWork(dbPool)
-	portfolioRepo := portfolio.NewRepository(dbPool)
 	portfolioService := portfolio.NewService(portfolioRepo, marketService, marketProvider, fiService, uow)
 	dividendGateway := dividend.NewDefaultGateway(rdb, config.Envs.RedisTTLDividends)
-	portfolioService.WithDividendProvider(dividendGateway).WithCache(rdb)
+	portfolioService.WithAssetEnsurer(assetCatalog).WithDividendProvider(dividendGateway).WithCache(rdb)
 	portfolioHandler := portfolio.NewHandler(portfolioService)
 	portfolioWorker := portfolio.NewDailyWorker(portfolioRepo, marketProvider).WithAssetClassifier(marketService)
 	dividendWorker := portfolio.NewDividendWorker(portfolioRepo, dividendGateway)
@@ -166,7 +170,7 @@ func main() {
 	wsHandler := websocket.NewHandler(wsHub)
 
 	alertRepo := alert.NewRepository(dbPool)
-	alertService := alert.NewService(alertRepo, marketProvider)
+	alertService := alert.NewService(alertRepo, assetCatalog)
 	alertHandler := alert.NewHandler(alertService)
 
 	historyService := history.NewService(portfolioService, fiService)

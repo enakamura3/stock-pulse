@@ -34,8 +34,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 func (h *Handler) getHistory(w http.ResponseWriter, r *http.Request) {
 	portfolioID := chi.URLParam(r, "portfolioID")
 
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
+	userID, ok := auth.UserIDFromContext(r.Context())
+	if !ok {
 		httputils.RespondWithError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}

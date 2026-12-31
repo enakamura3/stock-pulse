@@ -5,8 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/onigiri/stock-pulse/backend/internal/market"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
@@ -15,16 +14,6 @@ import (
 
 type MockAlertRepo struct {
 	mock.Mock
-}
-
-func (m *MockAlertRepo) GetAssetByTicker(ctx context.Context, ticker string) (string, error) {
-	args := m.Called(ctx, ticker)
-	return args.String(0), args.Error(1)
-}
-
-func (m *MockAlertRepo) CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error) {
-	args := m.Called(ctx, ticker, name, assetType, currency)
-	return args.String(0), args.Error(1)
 }
 
 func (m *MockAlertRepo) CreateAlert(ctx context.Context, a *Alert) error {
@@ -63,49 +52,25 @@ func (m *MockAlertRepo) ToggleAlertStatus(ctx context.Context, id string, userID
 	return args.String(0), args.Error(1)
 }
 
-type MockMarketService struct {
+type MockAssetEnsurer struct {
 	mock.Mock
 }
 
-func (m *MockMarketService) GetQuote(ctx context.Context, ticker string) (*market.Quote, error) {
-	args := m.Called(ctx, ticker)
+func (m *MockAssetEnsurer) EnsureAsset(ctx context.Context, ticker, requestedAssetType string) (*asset.Asset, error) {
+	args := m.Called(ctx, ticker, requestedAssetType)
 	if args.Get(0) != nil {
-		return args.Get(0).(*market.Quote), args.Error(1)
-	}
-	return nil, args.Error(1)
-}
-
-func (m *MockMarketService) SearchAssets(ctx context.Context, query string) ([]market.SearchResult, error) {
-	args := m.Called(ctx, query)
-	if args.Get(0) != nil {
-		return args.Get(0).([]market.SearchResult), args.Error(1)
-	}
-	return nil, args.Error(1)
-}
-
-func (m *MockMarketService) GetHistoricalPrices(ctx context.Context, ticker string, rangePeriod string) ([]market.HistoricalPrice, error) {
-	args := m.Called(ctx, ticker, rangePeriod)
-	if args.Get(0) != nil {
-		return args.Get(0).([]market.HistoricalPrice), args.Error(1)
-	}
-	return nil, args.Error(1)
-}
-
-func (m *MockMarketService) GetHistoricalPricesBetween(ctx context.Context, ticker string, period1, period2 int64) ([]market.HistoricalPrice, error) {
-	args := m.Called(ctx, ticker, period1, period2)
-	if args.Get(0) != nil {
-		return args.Get(0).([]market.HistoricalPrice), args.Error(1)
+		return args.Get(0).(*asset.Asset), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
 // Tests
 
-func setupServiceTest() (*Service, *MockAlertRepo, *MockMarketService) {
+func setupServiceTest() (*Service, *MockAlertRepo, *MockAssetEnsurer) {
 	repo := new(MockAlertRepo)
-	mp := new(MockMarketService)
-	svc := NewService(repo, mp)
-	return svc, repo, mp
+	ae := new(MockAssetEnsurer)
+	svc := NewService(repo, ae)
+	return svc, repo, ae
 }
 
 func TestService_CreateAlert(t *testing.T) {
@@ -123,9 +88,9 @@ func TestService_CreateAlert(t *testing.T) {
 	})
 
 	t.Run("Asset Exists Locally", func(t *testing.T) {
-		svc, repo, _ := setupServiceTest()
+		svc, repo, ae := setupServiceTest()
 
-		repo.On("GetAssetByTicker", mock.Anything, "AAPL").Return("a1", nil)
+		ae.On("EnsureAsset", mock.Anything, "AAPL", "").Return(&asset.Asset{ID: "a1", Ticker: "AAPL"}, nil)
 		repo.On("CreateAlert", mock.Anything, mock.MatchedBy(func(a *Alert) bool {
 			return a.AssetID == "a1" && a.TargetPrice == 150.0 && a.Condition == "ABOVE"
 		})).Return(nil)
@@ -134,82 +99,23 @@ func TestService_CreateAlert(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "AAPL", alert.Ticker)
 		repo.AssertExpectations(t)
+		ae.AssertExpectations(t)
 	})
 
-	t.Run("Asset Not Found Locally - Provider Error", func(t *testing.T) {
-		svc, repo, mp := setupServiceTest()
+	t.Run("EnsureAsset Error", func(t *testing.T) {
+		svc, _, ae := setupServiceTest()
 
-		repo.On("GetAssetByTicker", mock.Anything, "INVALID").Return("", pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "INVALID").Return((*market.Quote)(nil), errors.New("api error"))
+		ae.On("EnsureAsset", mock.Anything, "INVALID", "").Return((*asset.Asset)(nil), errors.New("api error"))
 
 		_, err := svc.CreateAlert(context.Background(), "u1", "INVALID", 150.0, "ABOVE")
-		assert.ErrorContains(t, err, "provedor")
-		repo.AssertExpectations(t)
-		mp.AssertExpectations(t)
-	})
-
-	t.Run("Asset Lookup DB Error", func(t *testing.T) {
-		svc, repo, _ := setupServiceTest()
-
-		repo.On("GetAssetByTicker", mock.Anything, "FAIL").Return("", errors.New("connection failed"))
-
-		_, err := svc.CreateAlert(context.Background(), "u1", "FAIL", 150.0, "ABOVE")
-		assert.ErrorContains(t, err, "erro ao consultar ativo no banco")
-	})
-
-	t.Run("Asset Created - Crypto", func(t *testing.T) {
-		svc, repo, mp := setupServiceTest()
-
-		repo.On("GetAssetByTicker", mock.Anything, "BTC-USD").Return("", pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "BTC-USD").Return(&market.Quote{Name: "Bitcoin", Currency: "USD"}, nil)
-		repo.On("CreateAsset", mock.Anything, "BTC-USD", "Bitcoin", "CRYPTO", "USD").Return("a1", nil)
-		repo.On("CreateAlert", mock.Anything, mock.Anything).Return(nil)
-
-		_, err := svc.CreateAlert(context.Background(), "u1", "BTC-USD", 50000.0, "ABOVE")
-		assert.NoError(t, err)
-		repo.AssertExpectations(t)
-		mp.AssertExpectations(t)
-	})
-
-	t.Run("Asset Created - US Stock", func(t *testing.T) {
-		svc, repo, mp := setupServiceTest()
-
-		repo.On("GetAssetByTicker", mock.Anything, "AAPL").Return("", pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Name: "Apple", Currency: "USD"}, nil)
-		repo.On("CreateAsset", mock.Anything, "AAPL", "Apple", "STOCK_US", "USD").Return("a1", nil)
-		repo.On("CreateAlert", mock.Anything, mock.Anything).Return(nil)
-
-		_, err := svc.CreateAlert(context.Background(), "u1", "AAPL", 150.0, "ABOVE")
-		assert.NoError(t, err)
-	})
-
-	t.Run("Asset Created - BR Stock", func(t *testing.T) {
-		svc, repo, mp := setupServiceTest()
-
-		repo.On("GetAssetByTicker", mock.Anything, "PETR4").Return("", pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Name: "Petrobras", Currency: "BRL"}, nil)
-		repo.On("CreateAsset", mock.Anything, "PETR4", "Petrobras", "STOCK_BR", "BRL").Return("a1", nil)
-		repo.On("CreateAlert", mock.Anything, mock.Anything).Return(nil)
-
-		_, err := svc.CreateAlert(context.Background(), "u1", "PETR4.SA", 30.0, "ABOVE")
-		assert.NoError(t, err)
-	})
-
-	t.Run("Asset Creation DB Error", func(t *testing.T) {
-		svc, repo, mp := setupServiceTest()
-
-		repo.On("GetAssetByTicker", mock.Anything, "AAPL").Return("", pgx.ErrNoRows)
-		mp.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Name: "Apple", Currency: "USD"}, nil)
-		repo.On("CreateAsset", mock.Anything, "AAPL", "Apple", "STOCK_US", "USD").Return("", errors.New("db err"))
-
-		_, err := svc.CreateAlert(context.Background(), "u1", "AAPL", 150.0, "ABOVE")
-		assert.ErrorContains(t, err, "banco de dados")
+		assert.ErrorContains(t, err, "api error")
+		ae.AssertExpectations(t)
 	})
 
 	t.Run("Alert Creation DB Error", func(t *testing.T) {
-		svc, repo, _ := setupServiceTest()
+		svc, repo, ae := setupServiceTest()
 
-		repo.On("GetAssetByTicker", mock.Anything, "AAPL").Return("a1", nil)
+		ae.On("EnsureAsset", mock.Anything, "AAPL", "").Return(&asset.Asset{ID: "a1", Ticker: "AAPL"}, nil)
 		repo.On("CreateAlert", mock.Anything, mock.Anything).Return(errors.New("db err"))
 
 		_, err := svc.CreateAlert(context.Background(), "u1", "AAPL", 150.0, "ABOVE")
