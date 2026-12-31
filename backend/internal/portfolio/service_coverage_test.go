@@ -105,7 +105,7 @@ func TestServiceCoverage_GetPortfolioPerformance_SplitsAndExchange(t *testing.T)
 
 	// One point inside 1M, one point outside 1M
 	repo.On("GetDailyPrices", mock.Anything, "a1", mock.Anything, mock.Anything).Return([]DailyPrice{
-		{PriceDate: time.Now().AddDate(0, -2, 0), ClosePrice: 110.0},
+		{AssetID: "a1", PriceDate: time.Now().AddDate(0, -2, 0), ClosePrice: 110.0},
 	}, nil)
 
 	// Exchange success
