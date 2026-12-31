@@ -106,3 +106,28 @@ func TestDomain_AssetMethods(t *testing.T) {
 	assert.Greater(t, (Asset{DebtType: "HIBRIDO", Rate: 6}).DailyAccrualFactor(bizDay, map[string]float64{}, holidays), 1.0)
 	assert.Equal(t, 1.0, (Asset{DebtType: "UNKNOWN", Rate: 10}).DailyAccrualFactor(bizDay, rates, holidays))
 }
+
+func TestSimulateAssetAccrual_PartialRedemptionPreservesYield(t *testing.T) {
+	start := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	redDate := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
+	today := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
+
+	a := Asset{
+		ID:           "a1",
+		PortfolioID:  "p1",
+		Institution:  "Banco A",
+		Type:         "CDB",
+		DebtType:     "PRE",
+		Rate:         12.0,
+		MaturityDate: time.Date(2028, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+	txs := []Transaction{
+		{ID: "t1", AssetID: "a1", Type: "SUBSCRIPTION", Amount: 1000.0, Date: start},
+		{ID: "t2", AssetID: "a1", Type: "REDEMPTION", Amount: 1000.0, Date: redDate},
+	}
+
+	res := simulateAssetAccrual(a, txs, nil, map[string]bool{}, today)
+	assert.NotNil(t, res.position)
+	assert.Greater(t, res.position.GrossValue, 0.0)
+	assert.Greater(t, res.position.TotalInvested, 0.0)
+}

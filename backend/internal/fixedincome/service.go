@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/history"
 )
 
@@ -220,7 +221,7 @@ func simulateAssetAccrual(asset Asset, txs []Transaction, indexRates map[string]
 	}
 
 	isTaxExempt := asset.IsTaxExempt()
-	var totalInvested, grossValue, currentQty float64
+	var totalInvested, grossValue float64
 	currDate := startDate
 	txIndex := 0
 
@@ -230,22 +231,20 @@ func simulateAssetAccrual(asset Asset, txs []Transaction, indexRates map[string]
 			if tx.Type == "SUBSCRIPTION" {
 				totalInvested += tx.Amount
 				grossValue += tx.Amount
-				currentQty += tx.Amount
 			} else if tx.Type == "REDEMPTION" {
-				if grossValue > 0 {
+				if grossValue > calculator.FinancialEpsilon {
 					withdrawalRatio := tx.Amount / grossValue
 					if withdrawalRatio > 1 {
 						withdrawalRatio = 1
 					}
 					totalInvested -= totalInvested * withdrawalRatio
 					grossValue -= tx.Amount
-					currentQty -= tx.Amount
 				}
 			}
 			txIndex++
 		}
 
-		if currentQty <= 0 {
+		if grossValue <= calculator.FinancialEpsilon {
 			grossValue = 0
 			totalInvested = 0
 		} else {
@@ -269,7 +268,7 @@ func simulateAssetAccrual(asset Asset, txs []Transaction, indexRates map[string]
 	netValue, taxes := CalculateNetValue(grossValue, totalInvested, daysHeld, isTaxExempt)
 
 	netReturnPercent := 0.0
-	if totalInvested > 0 {
+	if totalInvested > calculator.FinancialEpsilon {
 		netReturnPercent = ((netValue / totalInvested) - 1) * 100
 	}
 
@@ -309,7 +308,8 @@ func (s *service) loadAssetAccrual(ctx context.Context, asset Asset, holidays ma
 	}
 
 	var indexRates map[string]float64
-	if asset.DebtType == "POS" || asset.DebtType == "HIBRIDO" {
+	debtUpper := strings.ToUpper(strings.TrimSpace(asset.DebtType))
+	if debtUpper == "POS" || debtUpper == "HIBRIDO" {
 		indexRates = make(map[string]float64)
 		rates, _ := s.repo.GetIndexRates(ctx, asset.Indexer, txs[0].Date, limitDate)
 		for _, r := range rates {
@@ -501,14 +501,7 @@ func (s *service) GetUnifiedTransactions(ctx context.Context, portfolioID, userI
 			continue // Should not happen with foreign keys, but just in case
 		}
 
-		rateStr := fmt.Sprintf("%.2f%% %s", asset.Rate, asset.Indexer)
-		if asset.DebtType == "PREFIXADO" {
-			rateStr = fmt.Sprintf("%.2f%% a.a.", asset.Rate)
-		} else if asset.DebtType == "HIBRIDO" {
-			rateStr = fmt.Sprintf("%s + %.2f%%", asset.Indexer, asset.Rate)
-		}
-
-		assetName := fmt.Sprintf("%s %s - %s", asset.Type, rateStr, asset.Institution)
+		assetName := asset.DisplayName()
 
 		unified = append(unified, history.UnifiedTransaction{
 			ID:           tx.ID,
@@ -605,7 +598,7 @@ func (s *service) calculateAssetMonthlyYieldsWithHolidays(ctx context.Context, a
 	startDate := accrual.position.StartDate
 
 	for monthStr, grossYield := range accrual.monthlyGross {
-		if grossYield <= 0 {
+		if grossYield <= calculator.FinancialEpsilon {
 			continue
 		}
 
