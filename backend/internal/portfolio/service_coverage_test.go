@@ -103,9 +103,10 @@ func TestServiceCoverage_GetPortfolioPerformance_SplitsAndExchange(t *testing.T)
 	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
 	repo.On("GetOldestPriceDate", mock.Anything, "a1").Return(time.Now().AddDate(0, 0, -30), nil)
 
-	// One point inside 1M, one point outside 1M
+	// One point inside 1M, one point outside 1M (plus extra asset ID to cover map initialization guard)
 	repo.On("GetDailyPrices", mock.Anything, "a1", mock.Anything, mock.Anything).Return([]DailyPrice{
 		{AssetID: "a1", PriceDate: time.Now().AddDate(0, -2, 0), ClosePrice: 110.0},
+		{AssetID: "other", PriceDate: time.Now().AddDate(0, -2, 0), ClosePrice: 1.0},
 	}, nil)
 
 	// Exchange success
