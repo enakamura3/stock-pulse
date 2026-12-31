@@ -37,5 +37,7 @@ END {
 }'; then
   echo "🔎 Uncovered functions:"
   go tool cover -func="$cover_file" | grep -v "100.0%" | grep -v "^total:" || true
+  echo "🔎 Uncovered blocks:"
+  awk 'NR>1 && $3==0 {print}' "$cover_file" || true
   exit 1
 fi
