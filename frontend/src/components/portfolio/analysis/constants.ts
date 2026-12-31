@@ -47,13 +47,10 @@ export const MONTHS_LABEL = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'A
 export const isRendaVariavel = (type: string) =>
   ['STOCK_BR', 'FII', 'FIAGRO', 'ETF_BR', 'BDR', 'STOCK_US', 'ETF_US', 'CRYPTO'].includes(type);
 
-export const isExposicaoGlobal = (type: string) =>
-  ['BDR', 'STOCK_US', 'ETF_US'].includes(type);
-
 export type GeoExposureBucket = 'local' | 'indirect' | 'direct';
 
 const INTERNATIONAL_ETF_NAME_RE =
-  /s&p|sp500|nasdaq|dow jones|russell|msci|global|world|internacional|international|china|europa|europe|\beua\b|\bu\.s\b|\busa?\b|united states|american|\bnyse\b|japan|jap[aã]o|\basia\b|ásia|total stock market|developed|emerging/i;
+  /s&p|sp500|nasdaq|dow jones|russell|msci|global|world|internacional|international|china|europa|europe|\beua\b|\bu\.s\b|\busa?\b|\busd\b|united states|american|\bnyse\b|japan|jap[aã]o|\basia\b|ásia|dollar|d[oó]lar|total stock market|developed|emerging/i;
 
 const CRYPTO_ETF_NAME_RE = /crypto|cripto|bitcoin|ethereum/i;
 
@@ -65,28 +62,38 @@ export const isInternationalB3ETF = (asset: {
   const type = (asset.type || '').toUpperCase();
   if (type !== 'ETF_BR') return false;
   const sector = (asset.sector || '').trim();
-  if (sector === 'ETF — Internacional' || sector === 'ETF — Cripto') return true;
+  if (
+    sector === 'ETF — Internacional' ||
+    sector === 'ETF — Renda Fixa Internacional' ||
+    sector === 'ETF — Cripto'
+  ) {
+    return true;
+  }
   if (sector === 'ETF — Índice Amplo' || sector === 'ETF — Renda Fixa') return false;
   const name = (asset.name || '').trim();
   return INTERNATIONAL_ETF_NAME_RE.test(name) || CRYPTO_ETF_NAME_RE.test(name);
 };
 
-export const classifyGeoExposure = (asset: {
-  type?: string;
-  currency?: string;
-  sector?: string;
-  name?: string;
-}): GeoExposureBucket => {
+export const classifyGeoExposure = (
+  asset: {
+    type?: string;
+    currency?: string;
+    sector?: string;
+    name?: string;
+  },
+  baseCurrency = 'BRL'
+): GeoExposureBucket => {
   const type = (asset.type || '').toUpperCase();
   const currency = (asset.currency || '').toUpperCase();
+  const base = (baseCurrency || 'BRL').toUpperCase();
 
-  if (type === 'STOCK_US' || type === 'ETF_US' || type === 'REIT') {
+  if (type === 'STOCK_US' || type === 'ETF_US') {
     return 'direct';
   }
   if (type === 'CRYPTO') {
-    return currency === 'BRL' ? 'indirect' : 'direct';
+    return currency === base ? 'indirect' : 'direct';
   }
-  if (currency === 'USD') {
+  if (currency && currency !== base) {
     return 'direct';
   }
   if (type === 'BDR' || isInternationalB3ETF(asset)) {

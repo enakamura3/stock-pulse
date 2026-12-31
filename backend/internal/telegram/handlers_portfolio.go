@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/fixedincome"
 	"github.com/onigiri/stock-pulse/backend/internal/portfolio"
 	"golang.org/x/text/language"
@@ -571,16 +572,20 @@ func getMacroCategoryKey(assetType, ticker string) string {
 	if strings.Contains(typeUpper, "RF") || strings.Contains(typeUpper, "FIXED") {
 		return "RF"
 	}
-	if typeUpper == "FII" || typeUpper == "FIAGRO" {
+	if typeUpper == asset.TypeFII || typeUpper == asset.TypeFIAGRO {
 		return "FII"
 	}
 	if strings.Contains(typeUpper, "STOCK") {
 		return "STOCK"
 	}
-	if strings.HasSuffix(cleanTickerForDisplay(tUpper), "11") {
-		return "FII"
+	switch asset.DetermineType(tUpper, asset.ClassificationInput{}) {
+	case asset.TypeCrypto:
+		return "CRYPTO"
+	case asset.TypeBDR:
+		return "BDR"
+	default:
+		return "STOCK"
 	}
-	return "STOCK"
 }
 
 func (h *Handlers) HandleChangePortfolio(c telebot.Context) error {

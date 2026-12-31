@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/portfolio"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -68,31 +69,30 @@ func getAssetTypeEmoji(assetType, ticker string) string {
 	typeUpper := strings.ToUpper(strings.TrimSpace(assetType))
 
 	switch typeUpper {
-	case "FII", "FIAGRO":
+	case asset.TypeFII, asset.TypeFIAGRO:
 		return "🏢"
-	case "ETF_BR", "ETF", "ETF_US":
+	case asset.TypeETFBR, "ETF", asset.TypeETFUS:
 		return "📊"
-	case "BDR":
+	case asset.TypeBDR:
 		return "🌐"
-	case "CRYPTO":
+	case asset.TypeCrypto:
 		return "🪙"
-	case "STOCK_BR":
+	case asset.TypeStockBR:
 		return "📈"
-	case "STOCK_US":
+	case asset.TypeStockUS:
 		return "🇺🇸"
 	}
 
-	if !isB3Ticker(tickerUpper) {
-		if strings.Contains(tickerUpper, "-") {
-			return "🪙"
-		}
+	switch asset.DetermineType(tickerUpper, asset.ClassificationInput{}) {
+	case asset.TypeCrypto:
+		return "🪙"
+	case asset.TypeBDR:
+		return "🌐"
+	case asset.TypeStockBR:
+		return "📈"
+	default:
 		return "🇺🇸"
 	}
-
-	if typeUpper != "STOCK" && strings.HasSuffix(cleanTickerForDisplay(tickerUpper), "11") {
-		return "🏢"
-	}
-	return "📈"
 }
 
 func filterDividendsByTicker(divs []portfolio.CalculatedDividend, tickerFilter string) []portfolio.CalculatedDividend {

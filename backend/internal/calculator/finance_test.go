@@ -20,62 +20,6 @@ func TestFloatEqualsAndIsZero(t *testing.T) {
 	}
 }
 
-func TestDetermineAssetType(t *testing.T) {
-	tests := []struct {
-		ticker   string
-		name     string
-		currency string
-		expected string
-	}{
-		{"BTC-USD", "Bitcoin", "USD", "CRYPTO"},
-		{"AAPL", "Apple Inc.", "USD", "STOCK_US"},
-		{"VOO", "Vanguard S&P 500 ETF", "USD", "ETF_US"},
-		{"SPY", "SPDR S&P 500 Trust", "USD", "ETF_US"},
-		{"VTI", "Vanguard Index Fund", "USD", "ETF_US"},
-		{"PETR4.SA", "Petroleo Brasileiro SA", "BRL", "STOCK_BR"},
-		{"VALE3.SA", "Vale SA", "BRL", "STOCK_BR"},
-		{"HGLG11.SA", "CSHG Logistica FII", "BRL", "FII"},
-		{"MXRF11.SA", "Maxi Renda FII", "BRL", "FII"},
-		{"KNRI11.SA", "Kinea Renda Imobiliaria", "BRL", "FII"},
-		{"BTLG11.SA", "BTG Pactual Logistica", "BRL", "FII"},
-		{"XPML11.SA", "XP Malls FII", "BRL", "FII"},
-		{"VISC11.SA", "Vinci Shopping Centers", "BRL", "FII"},
-		{"ABC11.SA", "Fundo Imobiliario Generico", "BRL", "FII"},
-		{"RZAG11.SA", "Fundo Fiagro Agro", "BRL", "FIAGRO"},
-		{"IVVB11.SA", "iShares S&P 500 Fundo de Indice", "BRL", "ETF_BR"},
-		{"SPYI11.SA", "SPYI ETF", "BRL", "ETF_BR"},
-		{"QQQI11.SA", "QQQI ETF", "BRL", "ETF_BR"},
-		{"NASD11.SA", "Nasdaq 11 ETF", "BRL", "ETF_BR"},
-		{"BOVA11.SA", "iShares Ibovespa ETF", "BRL", "ETF_BR"},
-		{"ETF11.SA", "ETF Generico", "BRL", "ETF_BR"},
-		{"UNKNOWN11.SA", "", "BRL", "STOCK_BR"},
-		{"IND11.SA", "Fundo de Índice", "BRL", "ETF_BR"},
-		{"FDO11.SA", "Fdo Imob", "BRL", "FII"},
-		{"LAJ11.SA", "Lajes Corporativas", "BRL", "FII"},
-		{"SHP11.SA", "Shopping Center Fdo", "BRL", "FII"},
-		{"AGRO11.SA", "Agro Investimento", "BRL", "FIAGRO"},
-		{"AAPL34.SA", "Apple Inc BDR", "BRL", "BDR"},
-		{"MELI35.SA", "Mercado Libre BDR", "BRL", "BDR"},
-		{"BERK39.SA", "Berkshire BDR", "BRL", "BDR"},
-		{"TAEE11", "Transmissora Aliança de Energia Elétrica S.A.", "BRL", "STOCK_BR"},
-		{"SANB11", "Banco Santander Brasil S.A.", "BRL", "STOCK_BR"},
-		{"PETR4", "Petrobras PN", "", "STOCK_BR"},
-		{"PETR4F", "Petrobras Fracionario", "", "STOCK_BR"},
-		{"PETR4.SA", "Petrobras PN", "", "STOCK_BR"},
-		{"ABCD123", "Invalid", "", "STOCK_US"},
-		{"ABCD1X", "Invalid", "", "STOCK_US"},
-		{"12345", "Invalid", "", "STOCK_US"},
-		{"ABCD", "Invalid", "", "STOCK_US"},
-	}
-
-	for _, tt := range tests {
-		got := DetermineAssetType(tt.ticker, tt.name, tt.currency)
-		if got != tt.expected {
-			t.Errorf("DetermineAssetType(%s, %s) = %s, want %s", tt.ticker, tt.name, got, tt.expected)
-		}
-	}
-}
-
 func TestUpdatePositionOnTransaction(t *testing.T) {
 	// 1. Initial Buy without fee and zero fxRate fallback
 	qty, totalCost, avgPrice := UpdatePositionOnTransaction(0, 0, 0, "BUY", 100, 30.0, 0.0, 0.0)

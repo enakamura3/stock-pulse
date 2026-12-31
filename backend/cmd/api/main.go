@@ -157,7 +157,7 @@ func main() {
 	dividendGateway := dividend.NewDefaultGateway(rdb, config.Envs.RedisTTLDividends)
 	portfolioService.WithDividendProvider(dividendGateway).WithCache(rdb)
 	portfolioHandler := portfolio.NewHandler(portfolioService)
-	portfolioWorker := portfolio.NewDailyWorker(portfolioRepo, marketProvider).WithSectorRefresher(marketService)
+	portfolioWorker := portfolio.NewDailyWorker(portfolioRepo, marketProvider).WithAssetClassifier(marketService)
 	dividendWorker := portfolio.NewDividendWorker(portfolioRepo, dividendGateway)
 
 	// Inicialização das Camadas da Fase 3 (Alertas & Tempo Real)

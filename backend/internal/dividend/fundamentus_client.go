@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -31,7 +32,7 @@ func NewFundamentusClient() *FundamentusClient {
 }
 
 func (c *FundamentusClient) FetchDividends(ctx context.Context, ticker string) ([]FundamentusRawDividend, string, error) {
-	cleanTicker := strings.TrimSuffix(ticker, ".SA")
+	cleanTicker := asset.StripB3FractionalSuffix(ticker)
 
 	raw, err := c.fetchAndScrape(ctx, fmt.Sprintf("https://www.fundamentus.com.br/proventos.php?papel=%s&tipo=2", url.QueryEscape(cleanTicker)), "acao")
 	if err == nil && len(raw) > 0 {

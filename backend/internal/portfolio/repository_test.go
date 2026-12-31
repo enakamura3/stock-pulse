@@ -725,6 +725,23 @@ func TestRepository_UpdateAssetSector(t *testing.T) {
 	})
 }
 
+func TestRepository_UpdateAssetCurrencyAndName(t *testing.T) {
+	mock, repo := setupRepoTest(t)
+	defer mock.Close()
+
+	mock.ExpectExec(`UPDATE asset SET currency = \$1, updated_at = NOW\(\) WHERE id = \$2 AND currency <> \$1`).
+		WithArgs("BRL", "a1").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	assert.NoError(t, repo.UpdateAssetCurrency(context.Background(), "a1", "BRL"))
+
+	mock.ExpectExec(`UPDATE asset SET name = \$1, updated_at = NOW\(\) WHERE id = \$2 AND name <> \$1`).
+		WithArgs("Example Name", "a1").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	assert.NoError(t, repo.UpdateAssetName(context.Background(), "a1", "Example Name"))
+
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestRepository_SetDefaultPortfolio_Branches(t *testing.T) {
 	t.Run("Portfolio Not Found or Query Error", func(t *testing.T) {
 		mock, repo := setupRepoTest(t)

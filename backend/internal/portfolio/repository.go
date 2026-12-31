@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/database"
 )
 
@@ -425,15 +426,8 @@ func (r *Repository) GetAssetAndCurrencyByTicker(ctx context.Context, ticker str
 	return id, currency, nil
 }
 
-// AssetMetadata representa os metadados de um ativo cadastrado no sistema.
-type AssetMetadata struct {
-	ID        string `json:"id"`
-	Ticker    string `json:"ticker"`
-	Name      string `json:"name"`
-	AssetType string `json:"asset_type"`
-	Sector    string `json:"sector"`
-	Currency  string `json:"currency"`
-}
+// AssetMetadata é um alias para a entidade de domínio asset.Asset (tabela asset).
+type AssetMetadata = asset.Asset
 
 // GetAssetMetadataByTicker busca os metadados completos de um ativo pelo ticker.
 func (r *Repository) GetAssetMetadataByTicker(ctx context.Context, ticker string) (*AssetMetadata, error) {
@@ -457,6 +451,20 @@ func (r *Repository) UpdateAssetType(ctx context.Context, assetID, assetType str
 func (r *Repository) UpdateAssetSector(ctx context.Context, assetID, sector string) error {
 	query := `UPDATE asset SET sector = $1, updated_at = NOW() WHERE id = $2 AND sector <> $1`
 	_, err := database.GetDB(ctx, r.db).Exec(ctx, query, sector, assetID)
+	return err
+}
+
+// UpdateAssetCurrency atualiza a moeda de negociação de um ativo cadastrado (somente se diferente).
+func (r *Repository) UpdateAssetCurrency(ctx context.Context, assetID, currency string) error {
+	query := `UPDATE asset SET currency = $1, updated_at = NOW() WHERE id = $2 AND currency <> $1`
+	_, err := database.GetDB(ctx, r.db).Exec(ctx, query, currency, assetID)
+	return err
+}
+
+// UpdateAssetName atualiza o nome descritivo de um ativo cadastrado (somente se diferente).
+func (r *Repository) UpdateAssetName(ctx context.Context, assetID, name string) error {
+	query := `UPDATE asset SET name = $1, updated_at = NOW() WHERE id = $2 AND name <> $1`
+	_, err := database.GetDB(ctx, r.db).Exec(ctx, query, name, assetID)
 	return err
 }
 

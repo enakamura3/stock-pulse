@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/onigiri/stock-pulse/backend/internal/calculator"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
@@ -67,7 +67,12 @@ func (s *Service) CreateAlert(ctx context.Context, userID, ticker string, target
 		}
 
 		// 3. Cadastra o ativo de forma inteligente no banco local
-		assetType := calculator.DetermineAssetType(ticker, quote.Name, quote.Currency)
+		assetType := asset.DetermineType(ticker, asset.ClassificationInput{
+			Name:           quote.Name,
+			Currency:       quote.Currency,
+			Exchange:       quote.Exchange,
+			InstrumentType: quote.InstrumentType,
+		})
 
 		assetID, err = s.repo.CreateAsset(ctx, ticker, quote.Name, assetType, quote.Currency)
 		if err != nil {

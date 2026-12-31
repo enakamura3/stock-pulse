@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/auth"
 	"github.com/onigiri/stock-pulse/backend/internal/fixedincome"
 	"github.com/onigiri/stock-pulse/backend/internal/httputils"
@@ -849,7 +850,7 @@ func (h *Handler) UpdateAssetTypeAdmin(w http.ResponseWriter, r *http.Request) {
 
 	if payload.Sector != nil {
 		sector := strings.TrimSpace(*payload.Sector)
-		if !market.IsValidSector(sector) {
+		if !asset.IsValidSector(sector) {
 			httputils.RespondWithError(w, http.StatusBadRequest, "Setor inválido")
 			return
 		}

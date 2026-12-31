@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 )
 
 // Investidor10RawDividend contém os dados brutos extraídos da tabela HTML do Investidor10.
@@ -43,9 +44,7 @@ func (c *Investidor10Client) WithHTTPClient(client *http.Client) *Investidor10Cl
 // FetchDividends busca os proventos no Investidor10.
 // Determina as rotas a tentar com base no assetType (ex: "etfs", "fiis", "acoes", "bdrs", "stocks", "etfs-global", "reits").
 func (c *Investidor10Client) FetchDividends(ctx context.Context, ticker string, assetType string) ([]Investidor10RawDividend, error) {
-	cleanTicker := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(ticker), ".SA"))
-	cleanTicker = strings.TrimSuffix(cleanTicker, ".sa")
-	cleanTicker = strings.TrimSpace(cleanTicker)
+	cleanTicker := strings.ToLower(asset.StripB3FractionalSuffix(ticker))
 	if cleanTicker == "" {
 		return nil, fmt.Errorf("ticker inválido para investidor10")
 	}

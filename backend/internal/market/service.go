@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/config"
 	"github.com/redis/go-redis/v9"
@@ -224,7 +225,7 @@ func (s *Service) GetFundamentals(ctx context.Context, ticker string) (*Fundamen
 		return nil, fmt.Errorf("símbolo do ativo inválido")
 	}
 
-	key := fmt.Sprintf("fundamentals:v3:%s", ticker)
+	key := fmt.Sprintf("fundamentals:v4:%s", ticker)
 
 	// Tenta buscar no Redis (Cache Hit)
 	val, err := s.rdb.Get(ctx, key).Result()
@@ -446,6 +447,47 @@ func (s *Service) ResolveAssetSector(ctx context.Context, ticker, assetType stri
 // ideal para execução periódica no DailyWorker (incluindo classificação de ETFs e criptoativos).
 func (s *Service) RefreshAssetSector(ctx context.Context, ticker, name, assetType string) (string, error) {
 	return s.resolveAssetSector(ctx, ticker, name, assetType, true)
+}
+
+// ClassifyAsset orquestra metadados do Quote, descoberta dinâmica na B3 (código 11)
+// e resolução de setor para devolver o ativo classificado pelas regras puras de domínio.
+func (s *Service) ClassifyAsset(ctx context.Context, current asset.Asset, quote *Quote) (asset.Asset, error) {
+	in := asset.ClassificationInput{
+		Name:     current.Name,
+		Currency: current.Currency,
+	}
+	if quote != nil {
+		if qn := strings.TrimSpace(quote.Name); qn != "" && (strings.TrimSpace(in.Name) == "" || len(qn) > len(strings.TrimSpace(in.Name))) {
+			in.Name = qn
+		}
+		if qc := strings.TrimSpace(quote.Currency); qc != "" {
+			in.Currency = qc
+		}
+		in.Exchange = quote.Exchange
+		in.InstrumentType = quote.InstrumentType
+	}
+
+	suffix, isB3 := asset.B3NumericSuffix(current.Ticker)
+	upperInstr := strings.ToUpper(strings.TrimSpace(in.InstrumentType))
+	if isB3 && suffix == 11 && upperInstr != "ETF" && upperInstr != "MUTUALFUND" {
+		if cs, ok := s.scraper.(B3CategoryScraper); ok {
+			if cat, sec, err := cs.DetectB3Category(ctx, current.Ticker); err == nil && cat != "" {
+				in.ExternalCategory = cat
+				in.ExternalSector = sec
+			}
+		}
+	}
+
+	classified := current
+	classified.Classify(in)
+
+	if classified.AssetType != asset.TypeCrypto && classified.AssetType != asset.TypeETFBR && classified.AssetType != asset.TypeETFUS && in.ExternalSector == "" {
+		if sec, err := s.RefreshAssetSector(ctx, classified.Ticker, in.Name, classified.AssetType); err == nil && sec != "" {
+			classified.Sector = sec
+		}
+	}
+
+	return classified, nil
 }
 
 func (s *Service) resolveAssetSector(ctx context.Context, ticker, name, assetType string, bypassMissCache bool) (string, error) {

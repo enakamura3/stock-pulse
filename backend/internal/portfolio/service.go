@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/database"
 	"github.com/onigiri/stock-pulse/backend/internal/dividend"
@@ -24,7 +25,10 @@ import (
 
 // determineAssetType define a categoria oficial do ativo no banco
 func determineAssetType(ticker, name, currency string) string {
-	return calculator.DetermineAssetType(ticker, name, currency)
+	return asset.DetermineType(ticker, asset.ClassificationInput{
+		Name:     name,
+		Currency: currency,
+	})
 }
 
 // PortfolioRepository define as operações de banco necessárias para o portfólio.
@@ -365,7 +369,12 @@ func (s *Service) resolveOrCreateAsset(ctx context.Context, ticker, requestedAss
 
 		assetType := strings.ToUpper(strings.TrimSpace(requestedAssetType))
 		if assetType == "" {
-			assetType = determineAssetType(ticker, quote.Name, quote.Currency)
+			assetType = asset.DetermineType(ticker, asset.ClassificationInput{
+				Name:           quote.Name,
+				Currency:       quote.Currency,
+				Exchange:       quote.Exchange,
+				InstrumentType: quote.InstrumentType,
+			})
 		}
 
 		assetID, err := s.repo.CreateAsset(ctx, ticker, quote.Name, assetType, quote.Currency)

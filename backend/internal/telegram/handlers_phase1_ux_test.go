@@ -26,9 +26,12 @@ func TestPhase1_UnitsClassificationAndAssetEmoji(t *testing.T) {
 		assert.Equal(t, "BDR", getMacroCategoryKey("BDR", "AAPL34.SA"))
 		assert.Equal(t, "CRYPTO", getMacroCategoryKey("CRYPTO", "BTC-USD"))
 		assert.Equal(t, "RF", getMacroCategoryKey("FIXED_INCOME", "CDB"))
-		assert.Equal(t, "FII", getMacroCategoryKey("", "HGLG11.SA"))
-		assert.Equal(t, "FII", getMacroCategoryKey("", "MXRF11"))
+		assert.Equal(t, "STOCK", getMacroCategoryKey("", "HGLG11.SA"))
+		assert.Equal(t, "STOCK", getMacroCategoryKey("", "MXRF11"))
 		assert.Equal(t, "STOCK", getMacroCategoryKey("", "PETR4.SA"))
+		assert.Equal(t, "CRYPTO", getMacroCategoryKey("", "BTC-USD"))
+		assert.Equal(t, "BDR", getMacroCategoryKey("", "ABCD34F"))
+		assert.Equal(t, "STOCK", getMacroCategoryKey("", "XXXX-B"))
 	})
 
 	t.Run("getAssetTypeEmoji respects STOCK_BR units, STOCK_US, ETF_US, and fallbacks", func(t *testing.T) {
@@ -38,7 +41,7 @@ func TestPhase1_UnitsClassificationAndAssetEmoji(t *testing.T) {
 		assert.Equal(t, "📊", getAssetTypeEmoji("ETF_US", "VOO"))
 		assert.Equal(t, "🪙", getAssetTypeEmoji("", "BTC-USD"))
 		assert.Equal(t, "📈", getAssetTypeEmoji("", "PETR4"))
-		assert.Equal(t, "🏢", getAssetTypeEmoji("", "HGLG11"))
+		assert.Equal(t, "📈", getAssetTypeEmoji("", "HGLG11"))
 	})
 
 	t.Run("getCurrencySymbol handles both ISO codes and symbols", func(t *testing.T) {

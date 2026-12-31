@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/onigiri/stock-pulse/backend/internal/calculator"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
@@ -139,7 +139,12 @@ func (s *Service) AddAssetToWatchlist(ctx context.Context, watchlistID, userID, 
 		}
 
 		// Passo 3: Cria o ativo localmente salvando Ticker, Nome, Tipo e Moeda
-		assetType := calculator.DetermineAssetType(ticker, quote.Name, quote.Currency)
+		assetType := asset.DetermineType(ticker, asset.ClassificationInput{
+			Name:           quote.Name,
+			Currency:       quote.Currency,
+			Exchange:       quote.Exchange,
+			InstrumentType: quote.InstrumentType,
+		})
 
 		assetID, err = s.repo.CreateAsset(ctx, ticker, quote.Name, assetType, quote.Currency)
 		if err != nil {
