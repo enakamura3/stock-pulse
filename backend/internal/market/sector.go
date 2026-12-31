@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	investidor10FIIRe   = regexp.MustCompile(`(?i)tipo\s+(?:de\s+)?(Fundo\s+[^.,]+?)\s+e\s+do\s+segmento\s+([^.,]+)`)
-	investidor10SetorRe = regexp.MustCompile(`(?is)<span[^>]*class="title"[^>]*>\s*Setor\s*</span>.*?<span[^>]*class="value"[^>]*>\s*([^<]+?)\s*</span>`)
+	investidor10FIIRe      = regexp.MustCompile(`(?i)tipo\s+(?:de\s+)?(Fundo\s+[^.,]+?)\s+e\s+do\s+segmento\s+([^.,]+)`)
+	investidor10SetorRe    = regexp.MustCompile(`(?is)<span[^>]*class="title"[^>]*>\s*Setor\s*</span>.*?<span[^>]*class="value"[^>]*>\s*([^<]+?)\s*</span>`)
+	internationalETFNameRe = regexp.MustCompile(`(?i)(s&p|sp500|nasdaq|dow jones|russell|msci|global|world|internacional|international|china|europa|europe|\beua\b|\bu\.s\b|\busa?\b|united states|american|\bnyse\b|japan|jap[aã]o|\basia\b|ásia|total stock market|developed|emerging)`)
 
 	// CanonicalSectors define a lista oficial de setores/segmentos permitidos para cadastro manual no admin.
 	CanonicalSectors = []string{
@@ -137,13 +138,7 @@ func ClassifyETFSector(name string) string {
 		strings.Contains(lower, "bond") || strings.Contains(lower, "treasury") ||
 		strings.Contains(lower, "debênt") || strings.Contains(lower, "debent"):
 		return "ETF — Renda Fixa"
-	case strings.Contains(lower, "s&p") || strings.Contains(lower, "sp500") || strings.Contains(lower, "nasdaq") ||
-		strings.Contains(lower, "dow jones") || strings.Contains(lower, "russell") || strings.Contains(lower, "msci") ||
-		strings.Contains(lower, "global") || strings.Contains(lower, "world") ||
-		strings.Contains(lower, "internacional") || strings.Contains(lower, "international") ||
-		strings.Contains(lower, "china") || strings.Contains(lower, "europa") || strings.Contains(lower, "europe") ||
-		strings.Contains(lower, "eua") || strings.Contains(lower, "total stock market") ||
-		strings.Contains(lower, "developed") || strings.Contains(lower, "emerging"):
+	case internationalETFNameRe.MatchString(lower):
 		return "ETF — Internacional"
 	default:
 		return "ETF — Índice Amplo"

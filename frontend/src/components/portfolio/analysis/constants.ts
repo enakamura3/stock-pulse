@@ -53,7 +53,7 @@ export const isExposicaoGlobal = (type: string) =>
 export type GeoExposureBucket = 'local' | 'indirect' | 'direct';
 
 const INTERNATIONAL_ETF_NAME_RE =
-  /s&p|sp500|nasdaq|dow jones|russell|msci|global|world|internacional|international|china|europa|europe|\beua\b|total stock market|developed|emerging/i;
+  /s&p|sp500|nasdaq|dow jones|russell|msci|global|world|internacional|international|china|europa|europe|\beua\b|\bu\.s\b|\busa?\b|united states|american|\bnyse\b|japan|jap[aã]o|\basia\b|ásia|total stock market|developed|emerging/i;
 
 const CRYPTO_ETF_NAME_RE = /crypto|cripto|bitcoin|ethereum/i;
 
