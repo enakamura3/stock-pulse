@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/onigiri/stock-pulse/backend/internal/asset"
+	"github.com/onigiri/stock-pulse/backend/internal/market"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
@@ -50,6 +51,42 @@ func (m *MockAlertRepo) MarkAlertTriggered(ctx context.Context, id string) error
 func (m *MockAlertRepo) ToggleAlertStatus(ctx context.Context, id string, userID string) (string, error) {
 	args := m.Called(ctx, id, userID)
 	return args.String(0), args.Error(1)
+}
+
+type MockMarketService struct {
+	mock.Mock
+}
+
+func (m *MockMarketService) GetQuote(ctx context.Context, ticker string) (*market.Quote, error) {
+	args := m.Called(ctx, ticker)
+	if args.Get(0) != nil {
+		return args.Get(0).(*market.Quote), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockMarketService) SearchAssets(ctx context.Context, query string) ([]market.SearchResult, error) {
+	args := m.Called(ctx, query)
+	if args.Get(0) != nil {
+		return args.Get(0).([]market.SearchResult), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockMarketService) GetHistoricalPrices(ctx context.Context, ticker string, rangePeriod string) ([]market.HistoricalPrice, error) {
+	args := m.Called(ctx, ticker, rangePeriod)
+	if args.Get(0) != nil {
+		return args.Get(0).([]market.HistoricalPrice), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockMarketService) GetHistoricalPricesBetween(ctx context.Context, ticker string, period1, period2 int64) ([]market.HistoricalPrice, error) {
+	args := m.Called(ctx, ticker, period1, period2)
+	if args.Get(0) != nil {
+		return args.Get(0).([]market.HistoricalPrice), args.Error(1)
+	}
+	return nil, args.Error(1)
 }
 
 type MockAssetEnsurer struct {

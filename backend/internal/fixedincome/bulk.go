@@ -218,7 +218,7 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 }
 
 func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID string, file multipart.File) (*BulkImportResult, error) {
-	records, err := readCSVRecords(file)
+	records, err := csvutil.ReadRecords(file)
 	if err != nil {
 		return nil, err
 	}
