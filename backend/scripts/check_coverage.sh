@@ -3,12 +3,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+cover_file=$(mktemp)
+trap 'rm -f "$cover_file"' EXIT
+
 echo "🧪 Running backend test suite with race detector and coverage..."
-test_output=$(go test -v -race -cover ./internal/...) || { echo "$test_output"; exit 1; }
+test_output=$(go test -v -race -cover -coverprofile="$cover_file" ./internal/...) || { echo "$test_output"; exit 1; }
 echo "$test_output"
 
 echo "📊 Verifying 100% statement coverage across all packages..."
-echo "$test_output" | awk '
+if ! echo "$test_output" | awk '
 /^ok[ \t]+/ && /coverage:/ {
   count++
   for (i=1; i<=NF; i++) {
@@ -31,4 +34,8 @@ END {
     exit 1
   }
   print "✅ All " count " backend packages reached 100.0% statement coverage!"
-}'
+}'; then
+  echo "🔎 Uncovered functions:"
+  go tool cover -func="$cover_file" | grep -v "100.0%" | grep -v "^total:" || true
+  exit 1
+fi
