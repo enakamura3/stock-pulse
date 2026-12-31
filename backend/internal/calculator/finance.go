@@ -65,8 +65,14 @@ func UpdatePositionOnTransaction(
 	case "REVERSE_SPLIT":
 		if currentQty > FinancialEpsilon && txQty > FinancialEpsilon {
 			newQty = math.Floor(currentQty / txQty)
-			newTotalCost = currentTotalCost
-			newAvgPrice = currentAvgPrice * txQty
+			if newQty > FinancialEpsilon {
+				newTotalCost = currentTotalCost
+				newAvgPrice = currentAvgPrice * txQty
+			} else {
+				newQty = 0
+				newTotalCost = 0
+				newAvgPrice = 0
+			}
 		} else {
 			newQty = currentQty
 			newTotalCost = currentTotalCost

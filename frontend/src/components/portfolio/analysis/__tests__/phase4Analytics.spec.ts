@@ -365,7 +365,7 @@ describe('phase4Analytics', () => {
 
     const txs: UnifiedTransaction[] = [
       makeTx({ id: 'skip-mod', module: 'RF', date: '2025-01-01', asset_name: 'CDB', type: 'BUY', total_value: 1000 }),
-      makeTx({ id: 'skip-type', date: '2025-01-01', asset_name: 'PETR4', type: 'BONUS', total_value: 1000 }),
+      makeTx({ id: 'skip-type', date: '2025-01-01', asset_name: 'PETR4', type: 'OTHER', total_value: 1000 }),
       makeTx({ id: 'skip-date', date: 'bad', asset_name: 'PETR4', type: 'BUY', total_value: 1000 }),
       // Ações B3: buy 30000, sell at loss (-2000), exempt gain (+1000, sales <= 20k does NOT reduce loss), taxable gain (+500, sales > 20k reduces loss)
       makeTx({ id: 'b1', date: '2025-01-10', asset_name: 'PETR4', asset_type: 'STOCK_BR', type: 'BUY', quantity: 300, total_value: 30000 }),
@@ -406,6 +406,66 @@ describe('phase4Analytics', () => {
     // In 2026 Ações B3 gain 1000 with sales 21000 > 20000 reduces loss pool to 1000
     expect(res.byYear[2026].classes.find(c => c.taxClass === 'Ações B3')?.accumulatedLossEndOfYear).toBeCloseTo(1000, 6);
     expect(res.totalCostBasis).toBeCloseTo(12000, 6);
+  });
+
+  it('adjusts IRPF average cost across SPLIT, REVERSE_SPLIT, BONUS, CONVERSION_IN and CONVERSION_OUT', () => {
+    const txs: UnifiedTransaction[] = [
+      makeTx({ id: 'zero-qty', date: '2025-01-01', asset_name: 'PETR4', asset_type: 'STOCK_BR', type: 'SPLIT', quantity: 0, total_value: 0 }),
+      makeTx({ id: 'zero-buy', date: '2025-01-01', asset_name: 'PETR4', asset_type: 'STOCK_BR', type: 'BUY', quantity: 10, total_value: 0 }),
+      makeTx({ id: 'conv-empty', date: '2025-01-02', asset_name: 'ORIG11.SA', asset_type: 'FII', type: 'CONVERSION_OUT', quantity: 10, total_value: 0 }),
+      makeTx({ id: 'f-buy', date: '2025-01-05', asset_name: 'ABCD11', asset_type: 'FII', type: 'BUY', quantity: 100, total_value: 2000 }),
+      makeTx({ id: 'f-bonus', date: '2025-01-10', asset_name: 'ABCD11', asset_type: 'FII', type: 'BONUS', quantity: 25, total_value: 0 }),
+      makeTx({ id: 'f-split', date: '2025-01-15', asset_name: 'ABCD11', asset_type: 'FII', type: 'SPLIT', quantity: 2, total_value: 0 }),
+      makeTx({ id: 'f-rev', date: '2025-01-20', asset_name: 'ABCD11', asset_type: 'FII', type: 'REVERSE_SPLIT', quantity: 5, total_value: 0 }),
+      makeTx({ id: 'f-cin', date: '2025-01-25', asset_name: 'ABCD11', asset_type: 'FII', type: 'CONVERSION_IN', quantity: 50, total_value: 3000 }),
+      makeTx({ id: 'f-cout', date: '2025-01-28', asset_name: 'ABCD11', asset_type: 'FII', type: 'CONVERSION_OUT', quantity: 20, total_value: 0 }),
+      makeTx({ id: 'f-sell', date: '2025-02-01', asset_name: 'ABCD11', asset_type: 'FII', type: 'SELL', quantity: 80, total_value: 4800 }),
+    ];
+
+    const res = computeAnnualIrpfPreview({
+      positions: [],
+      fiPositions: [],
+      treasuryPositions: [],
+      dividends: [],
+      transactions: txs,
+      referenceDate: refDate,
+    });
+
+    const fiiClass = res.byYear[2025].classes.find(c => c.taxClass === 'FIIs / FIAGRO');
+    expect(fiiClass?.salesVolume).toBeCloseTo(4800, 6);
+    expect(fiiClass?.realizedGain).toBeCloseTo(800, 6);
+    expect(fiiClass?.realizedLoss).toBeCloseTo(0, 6);
+  });
+
+  it('handles same-day newest-first ordering, .SA ticker normalization, and sub-lot REVERSE_SPLIT cost reset in IRPF preview', () => {
+    const txs: UnifiedTransaction[] = [
+      // Sub-lot REVERSE_SPLIT on ABCD11 resets cost to 0 before subsequent BUY/SELL
+      makeTx({ id: 'abcd-sell', date: '2025-07-15', asset_name: 'ABCD11', asset_type: 'FII', type: 'SELL', quantity: 10, total_value: 120 }),
+      makeTx({ id: 'abcd-buy2', date: '2025-07-10', asset_name: 'ABCD11', asset_type: 'FII', type: 'BUY', quantity: 10, total_value: 100 }),
+      makeTx({ id: 'abcd-rev', date: '2025-07-05', asset_name: 'ABCD11', asset_type: 'FII', type: 'REVERSE_SPLIT', quantity: 10, total_value: 0 }),
+      makeTx({ id: 'abcd-buy1', date: '2025-07-01', asset_name: 'ABCD11', asset_type: 'FII', type: 'BUY', quantity: 5, total_value: 50 }),
+      // Same-day SPLIT + SELL (newest-first) on DEST11.SA
+      makeTx({ id: 'dest-sell', date: '2025-06-10', asset_name: 'DEST11.SA', asset_type: 'FII', type: 'SELL', quantity: 20, total_value: 240 }),
+      makeTx({ id: 'dest-split', date: '2025-06-10', asset_name: 'DEST11.SA', asset_type: 'FII', type: 'SPLIT', quantity: 2, total_value: 0 }),
+      makeTx({ id: 'dest-buy', date: '2025-06-01', asset_name: 'DEST11.SA', asset_type: 'FII', type: 'BUY', quantity: 10, total_value: 200 }),
+      // Same-day SELL (listed first) + BUY with .SA suffix on ORIG11
+      makeTx({ id: 'orig-sell', date: '2025-05-10', asset_name: 'ORIG11', asset_type: 'FII', type: 'SELL', quantity: 100, total_value: 1200 }),
+      makeTx({ id: 'orig-buy', date: '2025-05-10', asset_name: 'ORIG11.SA', asset_type: 'FII', type: 'BUY', quantity: 100, total_value: 1000 }),
+    ];
+
+    const res = computeAnnualIrpfPreview({
+      positions: [],
+      fiPositions: [],
+      treasuryPositions: [],
+      dividends: [],
+      transactions: txs,
+      referenceDate: refDate,
+    });
+
+    const fiiClass = res.byYear[2025].classes.find(c => c.taxClass === 'FIIs / FIAGRO');
+    expect(fiiClass?.salesVolume).toBeCloseTo(1560, 6);
+    expect(fiiClass?.realizedGain).toBeCloseTo(260, 6);
+    expect(fiiClass?.realizedLoss).toBeCloseTo(0, 6);
   });
 
   it('computes per-asset total return vs CDI and average price distance', () => {

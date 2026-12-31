@@ -3,20 +3,32 @@ package portfolio
 import (
 	"context"
 	"log/slog"
-	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
+	"github.com/onigiri/stock-pulse/backend/internal/dividend"
 )
+
+func (s *Service) resolveUSDDividendFX(ctx context.Context, paymentDate, now time.Time) float64 {
+	if !paymentDate.IsZero() && !paymentDate.After(now) && s.marketService != nil {
+		if fx, err := s.marketService.GetHistoricalExchangeRate(ctx, paymentDate); err == nil && fx > calculator.FinancialEpsilon {
+			return fx
+		}
+	}
+	return s.getCurrencyRate(ctx, "USD", "BRL")
+}
 
 // GetPortfolioDividends calcula todos os dividendos (históricos e futuros) com base na posição da carteira na data com-dividendo (cum-dividend date).
 func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID string) ([]CalculatedDividend, error) {
 	// Verifica a existência do portfólio para garantir autorização
-	_, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
+	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
 	if err != nil {
 		return nil, err
+	}
+	baseCurrency := "BRL"
+	if p != nil && p.BaseCurrency != "" {
+		baseCurrency = p.BaseCurrency
 	}
 
 	// Busca todas as transações para calcular as posições no tempo
@@ -32,16 +44,12 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 	}
 
 	var results []CalculatedDividend
+	now := time.Now().UTC()
 
 	// Itera por cada ativo para buscar os proventos e aplicar os eventos societários
 	for ticker, txs := range txsByTicker {
 		// Ordena transações cronologicamente (desempate por ordem de criação no mesmo dia)
-		sort.Slice(txs, func(i, j int) bool {
-			if txs[i].ExecutedAt.Equal(txs[j].ExecutedAt) {
-				return txs[i].CreatedAt.Before(txs[j].CreatedAt)
-			}
-			return txs[i].ExecutedAt.Before(txs[j].ExecutedAt)
-		})
+		SortTransactionsChronological(txs)
 
 		// Moeda base do ativo (default BRL caso vazio)
 		currency := "BRL"
@@ -57,79 +65,23 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 
 		for _, div := range divs {
 			cumDate := div.CumDate
-
-			// Calcula a quantidade na carteira na Data Com / Data Base (cum_date),
-			// ou seja, transações efetuadas até a cum_date inclusive.
-			var quantity float64 = 0
-			cumDateNorm := time.Date(cumDate.Year(), cumDate.Month(), cumDate.Day(), 0, 0, 0, 0, time.UTC)
-			for _, tx := range txs {
-				txDate := time.Date(tx.ExecutedAt.Year(), tx.ExecutedAt.Month(), tx.ExecutedAt.Day(), 0, 0, 0, 0, time.UTC)
-				// Se a transação ocorreu em um dia após a Data Com (cum_date), interrompe a soma
-				if txDate.After(cumDateNorm) {
-					break
-				}
-
-				if tx.Type == "BUY" || tx.Type == "CONVERSION_IN" {
-					quantity += tx.Quantity
-				} else if tx.Type == "SELL" || tx.Type == "CONVERSION_OUT" {
-					quantity -= tx.Quantity
-				} else if tx.Type == "SPLIT" {
-					quantity = quantity * tx.Quantity
-				} else if tx.Type == "REVERSE_SPLIT" {
-					if tx.Quantity > 0 {
-						quantity = math.Floor(quantity / tx.Quantity)
-					}
-				} else if tx.Type == "BONUS" {
-					quantity += tx.Quantity
-				}
-			}
+			quantity := QuantityAtDate(txs, cumDate)
 
 			// Se a quantidade resultante é > 0, o usuário tem direito ao dividendo!
-			if quantity > 0 {
+			if quantity > calculator.FinancialEpsilon {
 				grossAmount := quantity * div.GrossAmount
-				netAmount := grossAmount
 				divCurrency := currency // cópia local para não afetar as próximas iterações
-
-				// Regras de Impostos
-				if divCurrency == "USD" {
-					// EUA: 30% retido na fonte
-					netAmount = grossAmount * calculator.USWithholdingNetFactor
-				} else if divCurrency == "BRL" {
-					if div.Type == "JCP" {
-						// JCP: 15% de imposto retido na fonte
-						netAmount = grossAmount * calculator.B3WithholdingNetFactor
-					} else if strings.HasPrefix(txs[0].AssetType, "ETF") {
-						// Exceção: ETFs na B3 que sofrem tributação de 15% nos dividendos retidos na fonte
-						netAmount = grossAmount * calculator.B3WithholdingNetFactor
-					} else {
-						// Dividendos, Rendimentos (FII), Amortização: 0% de imposto
-						netAmount = grossAmount
-					}
-				}
+				netAmount := dividend.NetAmountFor(grossAmount, div.Type, divCurrency, txs[0].AssetType)
 
 				exchangeRate := 1.0
-				var originalGross float64 = 0
-				var originalNet float64 = 0
+				var originalGross float64
+				var originalNet float64
 
-				// Conversão Cambial (Apenas para USD -> BRL)
-				if divCurrency == "USD" {
+				// Conversão Cambial (Apenas para USD -> BRL quando carteira base for BRL)
+				if divCurrency == "USD" && baseCurrency == "BRL" {
 					originalGross = grossAmount
 					originalNet = netAmount
-
-					now := time.Now()
-					// Regra de Mercado:
-					// 1. Se a Data de Pagamento está definida e já ocorreu no passado: usa o câmbio histórico da PaymentDate
-					if !div.PaymentDate.IsZero() && !div.PaymentDate.After(now) {
-						fx, err := s.marketService.GetHistoricalExchangeRate(ctx, div.PaymentDate)
-						if err == nil && fx > calculator.FinancialEpsilon {
-							exchangeRate = fx
-						} else {
-							exchangeRate = s.getCurrencyRate(ctx, "USD", "BRL")
-						}
-					} else {
-						// 2. Se o dividendo é futuro ou com PaymentDate não informada: usa o câmbio atual (Hoje / Spot) como projeção
-						exchangeRate = s.getCurrencyRate(ctx, "USD", "BRL")
-					}
+					exchangeRate = s.resolveUSDDividendFX(ctx, div.PaymentDate, now)
 
 					// Converte Gross e Net para a moeda base do Portfolio (assumindo BRL)
 					grossAmount = grossAmount * exchangeRate

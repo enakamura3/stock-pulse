@@ -69,6 +69,12 @@ func TestUpdatePositionOnTransaction(t *testing.T) {
 		t.Errorf("Reverse Split invalid failed")
 	}
 
+	// 5c. Reverse Split wiping sub-lot position to zero clears cost and avg price
+	qZeroRev, cZeroRev, aZeroRev := UpdatePositionOnTransaction(5, 50.0, 10.0, "REVERSE_SPLIT", 10.0, 0, 1.0, 0.0)
+	if !FloatIsZero(qZeroRev) || !FloatIsZero(cZeroRev) || !FloatIsZero(aZeroRev) {
+		t.Errorf("Reverse Split sub-lot zero failed: got qty=%.2f, cost=%.2f, avg=%.2f", qZeroRev, cZeroRev, aZeroRev)
+	}
+
 	// 6. BONUS transaction on empty position
 	qB1, cB1, aB1 := UpdatePositionOnTransaction(0, 0, 0, "BONUS", 10, 15.0, 1.0, 0.0)
 	if qB1 != 10 || cB1 != 150.0 || aB1 != 15.0 {

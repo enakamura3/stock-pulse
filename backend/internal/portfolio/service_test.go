@@ -704,6 +704,33 @@ func TestService_GetPortfolioPerformance(t *testing.T) {
 		assert.NoError(t, err)
 		assert.True(t, len(res) > 0)
 	})
+
+	t.Run("Missing Quote Fallback Avoids Double FX and Split", func(t *testing.T) {
+		s, repo, _, _ := setupServiceTest()
+		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "BRL"}, nil)
+		now := time.Now().UTC().Truncate(24 * time.Hour)
+		buyDate := now.AddDate(0, 0, -5)
+		splitDate := now.AddDate(0, 0, -2)
+
+		txs := []Transaction{
+			{AssetID: "a1", Ticker: "AAPL", Type: "BUY", Quantity: 10, UnitPrice: 100, ExchangeRate: 5.0, Currency: "USD", ExecutedAt: buyDate},
+			{AssetID: "a1", Ticker: "AAPL", Type: "SPLIT", Quantity: 2, Currency: "USD", ExecutedAt: splitDate},
+		}
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
+		repo.On("GetAssetByTicker", mock.Anything, "USDBRL=X").Return("usd1", nil)
+		repo.On("GetDailyPrices", mock.Anything, "usd1", mock.Anything, mock.Anything).Return([]DailyPrice{
+			{AssetID: "usd1", PriceDate: buyDate, ClosePrice: 5.5},
+		}, nil)
+		repo.On("GetDailyPrices", mock.Anything, "a1", mock.Anything, mock.Anything).Return([]DailyPrice{}, nil)
+
+		res, err := s.GetPortfolioPerformance(context.Background(), "p1", "u1", "ALL", nil)
+		assert.NoError(t, err)
+		assert.NotEmpty(t, res)
+		assert.InDelta(t, 5000.0, res[0].TotalInvested, 1e-6)
+		assert.InDelta(t, 5000.0, res[0].Value, 1e-6)
+		assert.InDelta(t, 5000.0, res[len(res)-1].TotalInvested, 1e-6)
+		assert.InDelta(t, 5000.0, res[len(res)-1].Value, 1e-6)
+	})
 }
 
 // Backfill Test
@@ -1149,6 +1176,29 @@ func TestService_GetPortfolioDividends(t *testing.T) {
 		divs, err := s.GetPortfolioDividends(context.Background(), "p1", "u1")
 		assert.NoError(t, err)
 		assert.Len(t, divs, 2)
+	})
+
+	t.Run("USD BaseCurrency Portfolio Keeps USD Dividends Unconverted", func(t *testing.T) {
+		s, repo, _, _ := setupServiceTest()
+		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{BaseCurrency: "USD"}, nil)
+
+		now := time.Now().UTC()
+		txs := []Transaction{
+			{AssetID: "a1", Ticker: "AAPL", Type: "BUY", Quantity: 10, ExecutedAt: now.AddDate(0, -1, 0), Currency: "USD", AssetType: "STOCK_US"},
+		}
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
+		repo.On("GetAssetEvents", mock.Anything, "a1").Return([]AssetEvent{
+			{AssetID: "a1", CumDate: now.AddDate(0, 0, -10), PaymentDate: now.AddDate(0, 0, -2), GrossAmount: 2.0, Type: "DIVIDEND"},
+		}, nil)
+
+		divs, err := s.GetPortfolioDividends(context.Background(), "p1", "u1")
+		assert.NoError(t, err)
+		assert.Len(t, divs, 1)
+		assert.Equal(t, "USD", divs[0].Currency)
+		assert.InDelta(t, 20.0, divs[0].GrossAmount, 1e-6)
+		assert.InDelta(t, 14.0, divs[0].NetAmount, 1e-6)
+		assert.InDelta(t, 0.0, divs[0].OriginalGross, 1e-6)
+		assert.InDelta(t, 0.0, divs[0].OriginalNet, 1e-6)
 	})
 }
 

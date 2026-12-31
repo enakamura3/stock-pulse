@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"sort"
 	"strings"
 	"time"
 
@@ -51,12 +50,7 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 	}
 
 	// Ordena cronologicamente do mais antigo para o mais novo (desempate por ordem de criação no mesmo dia)
-	sort.Slice(txs, func(i, j int) bool {
-		if txs[i].ExecutedAt.Equal(txs[j].ExecutedAt) {
-			return txs[i].CreatedAt.Before(txs[j].CreatedAt)
-		}
-		return txs[i].ExecutedAt.Before(txs[j].ExecutedAt)
-	})
+	SortTransactionsChronological(txs)
 
 	// Determina janela temporal da consulta
 	endDate := time.Now()
@@ -140,8 +134,8 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 	// Precomputa fatores acumulados de split/reverse-split futuros: O(T)
 	futureSplitFactors := make(map[string]float64)
 	for _, tx := range txs {
-		if (tx.Type == "SPLIT" || tx.Type == "REVERSE_SPLIT") && tx.Quantity > 0 {
-			if futureSplitFactors[tx.AssetID] == 0 {
+		if (tx.Type == "SPLIT" || tx.Type == "REVERSE_SPLIT") && tx.Quantity > calculator.FinancialEpsilon {
+			if futureSplitFactors[tx.AssetID] <= calculator.FinancialEpsilon {
 				futureSplitFactors[tx.AssetID] = 1.0
 			}
 			if tx.Type == "SPLIT" {
@@ -153,8 +147,7 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 	}
 
 	// Estruturas de controle de posição acumulada
-	runningQuantities := make(map[string]float64)
-	runningCosts := make(map[string]float64)
+	posCalcs := make(map[string]*PositionCalculator)
 	dailyCurrencies := make(map[string]string)
 	dailyTickers := make(map[string]string)
 
@@ -170,39 +163,17 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 			dailyCurrencies[tx.AssetID] = tx.Currency
 			dailyTickers[tx.AssetID] = tx.Ticker
 
-			rate := tx.ExchangeRate
-			if rate <= calculator.FinancialEpsilon {
-				rate = 1.0
+			calc, ok := posCalcs[tx.AssetID]
+			if !ok {
+				calc = &PositionCalculator{}
+				posCalcs[tx.AssetID] = calc
 			}
+			calc.Apply(tx)
 
-			if tx.Type == "BUY" || tx.Type == "BONUS" || tx.Type == "CONVERSION_IN" {
-				runningQuantities[tx.AssetID] += tx.Quantity
-				runningCosts[tx.AssetID] += ((tx.Quantity * tx.UnitPrice) + tx.Fee) * rate
-			} else if tx.Type == "SELL" || tx.Type == "CONVERSION_OUT" {
-				if runningQuantities[tx.AssetID] >= tx.Quantity {
-					runningQuantities[tx.AssetID] -= tx.Quantity
-					// Reduz o custo proporcionalmente
-					runningCosts[tx.AssetID] = runningQuantities[tx.AssetID] * (runningCosts[tx.AssetID] / (runningQuantities[tx.AssetID] + tx.Quantity))
-				} else {
-					runningQuantities[tx.AssetID] = 0
-					runningCosts[tx.AssetID] = 0
-				}
-			} else if tx.Type == "SPLIT" {
-				if runningQuantities[tx.AssetID] > 0 && tx.Quantity > 0 {
-					runningQuantities[tx.AssetID] = runningQuantities[tx.AssetID] * tx.Quantity
-				}
-				// O split agora ocorreu no passado, remove do multiplicador futuro
-				if tx.Quantity > 0 && futureSplitFactors[tx.AssetID] > 0 {
-					futureSplitFactors[tx.AssetID] /= tx.Quantity
-				}
-			} else if tx.Type == "REVERSE_SPLIT" {
-				if runningQuantities[tx.AssetID] > 0 && tx.Quantity > 0 {
-					runningQuantities[tx.AssetID] = math.Floor(runningQuantities[tx.AssetID] / tx.Quantity)
-				}
-				// O grupamento agora ocorreu no passado, remove do multiplicador futuro
-				if tx.Quantity > 0 && futureSplitFactors[tx.AssetID] > 0 {
-					futureSplitFactors[tx.AssetID] *= tx.Quantity
-				}
+			if tx.Type == "SPLIT" && tx.Quantity > calculator.FinancialEpsilon && futureSplitFactors[tx.AssetID] > calculator.FinancialEpsilon {
+				futureSplitFactors[tx.AssetID] /= tx.Quantity
+			} else if tx.Type == "REVERSE_SPLIT" && tx.Quantity > calculator.FinancialEpsilon && futureSplitFactors[tx.AssetID] > calculator.FinancialEpsilon {
+				futureSplitFactors[tx.AssetID] *= tx.Quantity
 			}
 
 			txIdx++
@@ -212,32 +183,34 @@ func (s *Service) GetPortfolioPerformance(ctx context.Context, portfolioID strin
 		var totalMarketValue float64
 		var totalInvested float64
 
-		for assetID, qty := range runningQuantities {
-			if qty > 0 {
+		for assetID, calc := range posCalcs {
+			if calc.IsActive() {
+				qty := calc.Quantity
 				price := getPriceLOCF(assetID, currDate)
-				cost := runningCosts[assetID]
+				cost := calc.TotalCost
 
-				// Se o preço não for encontrado, usa o custo médio de aquisição como fallback temporário
-				if math.Abs(price) < calculator.FinancialEpsilon && qty > 0 {
-					price = cost / qty
-				}
-
-				// Taxa cambial do dia
-				rate := 1.0
-				if dailyCurrencies[assetID] != p.BaseCurrency && p.BaseCurrency == "BRL" && usdBrlID != "" {
-					rate = getPriceLOCF(usdBrlID, currDate)
-					if math.Abs(rate) < calculator.FinancialEpsilon {
-						rate = 5.0 // Fallback seguro
+				// Se o preço não for encontrado, usa o custo acumulado (já na moeda base e pré-split)
+				// como fallback temporário sem reaplicar câmbio nem fator de split futuro.
+				if math.Abs(price) < calculator.FinancialEpsilon {
+					totalMarketValue += cost
+				} else {
+					// Taxa cambial do dia
+					rate := 1.0
+					if dailyCurrencies[assetID] != p.BaseCurrency && p.BaseCurrency == "BRL" && usdBrlID != "" {
+						rate = getPriceLOCF(usdBrlID, currDate)
+						if math.Abs(rate) < calculator.FinancialEpsilon {
+							rate = 5.0 // Fallback seguro
+						}
 					}
-				}
 
-				adjFactor := futureSplitFactors[assetID]
-				if math.Abs(adjFactor) < calculator.FinancialEpsilon {
-					adjFactor = 1.0
-				}
-				adjustedQty := qty * adjFactor
+					adjFactor := futureSplitFactors[assetID]
+					if math.Abs(adjFactor) < calculator.FinancialEpsilon {
+						adjFactor = 1.0
+					}
+					adjustedQty := qty * adjFactor
 
-				totalMarketValue += adjustedQty * price * rate
+					totalMarketValue += adjustedQty * price * rate
+				}
 				totalInvested += cost
 			}
 		}

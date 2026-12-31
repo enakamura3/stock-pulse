@@ -155,6 +155,21 @@ func Validate(events []Event) []Event {
 	return valid
 }
 
+// NetAmountFor calcula o valor líquido de um provento após retenção na fonte
+// (EUA: 30%; BRL JCP ou ETF B3: 15%; demais proventos em BRL: 0%).
+func NetAmountFor(grossAmount float64, divType, currency, assetType string) float64 {
+	upperCurrency := strings.ToUpper(strings.TrimSpace(currency))
+	if upperCurrency == "USD" {
+		return grossAmount * calculator.USWithholdingNetFactor
+	}
+	if upperCurrency == "BRL" {
+		if strings.EqualFold(strings.TrimSpace(divType), "JCP") || strings.HasPrefix(strings.ToUpper(strings.TrimSpace(assetType)), "ETF") {
+			return grossAmount * calculator.B3WithholdingNetFactor
+		}
+	}
+	return grossAmount
+}
+
 // ProcessPipeline executa as 3 primeiras etapas do pipeline sobre os dados entregues por uma fonte:
 // 1. Normalize -> 2. Deduplicate -> 3. Validate.
 func ProcessPipeline(raw []Event, assetType string) []Event {
