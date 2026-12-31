@@ -366,7 +366,7 @@ func TestFundamentusSource_And_Client(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Len(t, evs, 2)
 
-		evsFii, err := src.GetDividends(context.Background(), "HGLG11.SA", "FII")
+		evsFii, err := src.GetDividends(context.Background(), "HGLG11F.SA", "FII")
 		assert.NoError(t, err)
 		assert.Len(t, evsFii, 1)
 	})
@@ -535,6 +535,21 @@ func TestStockAnalysisSource_And_Client(t *testing.T) {
 		})
 		_, err = sErr.GetDividends(context.Background(), "AAPL", "STOCK_US")
 		assert.Error(t, err)
+
+		// Hyphenated US class share falls back to dot notation on 404
+		var requestedPaths []string
+		cErr.httpClient.Transport = RoundTripFunc(func(req *http.Request) *http.Response {
+			requestedPaths = append(requestedPaths, req.URL.Path)
+			if strings.Contains(req.URL.Path, "/stocks/xx-b/") {
+				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}
+			}
+			html := `<table><tbody><tr><td>Aug 10, 2026</td><td>$0.27</td><td>Aug 10, 2026</td><td>Aug 13, 2026</td></tr></tbody></table>`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(html))}
+		})
+		evsDot, err := sErr.GetDividends(context.Background(), "XX-B", "STOCK_US")
+		assert.NoError(t, err)
+		assert.Len(t, evsDot, 1)
+		assert.Equal(t, []string{"/stocks/xx-b/dividend/", "/stocks/xx.b/dividend/"}, requestedPaths)
 
 		cErr.httpClient.Transport = RoundTripFunc(func(req *http.Request) *http.Response {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(&errReader{err: errors.New("read err")})}

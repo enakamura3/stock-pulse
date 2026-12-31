@@ -120,7 +120,7 @@ func TestService_GetFundamentals(t *testing.T) {
 		s, _, _, rmock := setupServiceTest()
 		fund := Fundamentals{DividendYield: 5.5}
 		b, _ := json.Marshal(fund)
-		rmock.ExpectGet("fundamentals:v3:AAPL").SetVal(string(b))
+		rmock.ExpectGet("fundamentals:v4:AAPL").SetVal(string(b))
 
 		res, err := s.GetFundamentals(context.Background(), "AAPL")
 		assert.NoError(t, err)
@@ -139,7 +139,7 @@ func TestService_GetFundamentals(t *testing.T) {
 		}, nil)
 		s.scraper = mockScraper
 
-		rmock.ExpectGet("fundamentals:v3:PETR4").RedisNil()
+		rmock.ExpectGet("fundamentals:v4:PETR4").RedisNil()
 
 		rmock.ExpectGet("quote:PETR4").RedisNil()
 		expectedQuote := &Quote{Ticker: "PETR4", Price: 35.0}
@@ -156,7 +156,7 @@ func TestService_GetFundamentals(t *testing.T) {
 			BazinValue:    (35.0 * (10.0 / 100.0)) / 0.06,
 		}
 		fb, _ := json.Marshal(expectedFund)
-		rmock.ExpectSet("fundamentals:v3:PETR4", fb, 12*time.Hour).SetVal("OK")
+		rmock.ExpectSet("fundamentals:v4:PETR4", fb, 12*time.Hour).SetVal("OK")
 
 		res, err := s.GetFundamentals(context.Background(), "PETR4.SA")
 		assert.NoError(t, err)
@@ -171,7 +171,7 @@ func TestService_GetFundamentals(t *testing.T) {
 		mockScraper.On("GetFundamentals", mock.Anything, "INVALID").Return(nil, errors.New("scraper error"))
 		s.scraper = mockScraper
 
-		rmock.ExpectGet("fundamentals:v3:INVALID").RedisNil()
+		rmock.ExpectGet("fundamentals:v4:INVALID").RedisNil()
 
 		_, err := s.GetFundamentals(context.Background(), "INVALID")
 		assert.Error(t, err)
@@ -185,7 +185,7 @@ func TestService_GetFundamentals(t *testing.T) {
 		}, nil)
 		s.scraper = mockScraper
 
-		rmock.ExpectGet("fundamentals:v3:EMPTY11").RedisNil()
+		rmock.ExpectGet("fundamentals:v4:EMPTY11").RedisNil()
 		rmock.ExpectGet("quote:EMPTY11").RedisNil()
 		expectedQuote := &Quote{Ticker: "EMPTY11", Price: 100.0}
 		mp.On("GetQuote", mock.Anything, "EMPTY11").Return(expectedQuote, nil)

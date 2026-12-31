@@ -6,19 +6,19 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 )
 
 func investidor10CategoriesForB3Ticker(ticker string) []string {
-	clean := StripB3FractionalSuffix(ticker)
-	digits := ""
-	if len(clean) >= 5 {
-		digits = clean[4:]
+	suffix, ok := asset.B3NumericSuffix(ticker)
+	if !ok {
+		return []string{"acoes"}
 	}
-	switch digits {
-	case "32", "33", "34", "35", "39":
+	switch {
+	case suffix >= 31 && suffix <= 39:
 		return []string{"bdrs"}
-	case "11":
+	case suffix == 11:
 		return []string{"fiis", "etfs", "acoes"}
 	default:
 		return []string{"acoes"}

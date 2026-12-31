@@ -21,8 +21,10 @@ type Quote struct {
 	Open          float64 `json:"open,omitempty"`
 	High          float64 `json:"high"`
 	Low           float64 `json:"low"`
-	Volume        int64   `json:"volume"`
-	Currency      string  `json:"currency"`
+	Volume         int64   `json:"volume"`
+	Currency       string  `json:"currency"`
+	InstrumentType string  `json:"instrument_type,omitempty"`
+	Exchange       string  `json:"exchange,omitempty"`
 }
 
 // SearchResult representa um resultado de busca autocomplete de ativo.
@@ -68,6 +70,8 @@ type chartResponse struct {
 		Result []struct {
 			Meta struct {
 				Currency             string  `json:"currency"`
+				ExchangeName         string  `json:"exchangeName"`
+				InstrumentType       string  `json:"instrumentType"`
 				Symbol               string  `json:"symbol"`
 				LongName             string  `json:"longName"`
 				ShortName            string  `json:"shortName"`
@@ -171,8 +175,10 @@ func (y *YahooFinanceProvider) GetQuote(ctx context.Context, ticker string) (*Qu
 		Open:          openPrice,
 		High:          meta.RegularMarketDayHigh,
 		Low:           meta.RegularMarketDayLow,
-		Volume:        meta.RegularMarketVolume,
-		Currency:      meta.Currency,
+		Volume:         meta.RegularMarketVolume,
+		Currency:       meta.Currency,
+		InstrumentType: meta.InstrumentType,
+		Exchange:       meta.ExchangeName,
 	}
 
 	return quote, nil

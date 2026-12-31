@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
@@ -170,7 +171,12 @@ func (s *Service) GetAssetDividends(ctx context.Context, ticker string) ([]Asset
 			if q.Currency != "" {
 				currency = q.Currency
 			}
-			assetType = determineAssetType(resolvedTicker, q.Name, currency)
+			assetType = asset.DetermineType(resolvedTicker, asset.ClassificationInput{
+				Name:           q.Name,
+				Currency:       currency,
+				Exchange:       q.Exchange,
+				InstrumentType: q.InstrumentType,
+			})
 		}
 	}
 	if assetType == "" {
@@ -390,7 +396,15 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 	}
 
 	if assetType == "" {
-		assetType = determineAssetType(resolvedTicker, assetName, assetCurrency)
+		in := asset.ClassificationInput{
+			Name:     assetName,
+			Currency: assetCurrency,
+		}
+		if quote != nil {
+			in.Exchange = quote.Exchange
+			in.InstrumentType = quote.InstrumentType
+		}
+		assetType = asset.DetermineType(resolvedTicker, in)
 	}
 
 	targetKey := market.CanonicalTickerKey(resolvedTicker)

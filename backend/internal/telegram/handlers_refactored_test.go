@@ -1532,7 +1532,7 @@ func TestSortCurrencies(t *testing.T) {
 
 func TestGetMacroCategoryKey(t *testing.T) {
 	assert.Equal(t, "FII", getMacroCategoryKey("FII", "HGLG11"))
-	assert.Equal(t, "FII", getMacroCategoryKey("OTHER", "KNRI11.SA"))
+	assert.Equal(t, "STOCK", getMacroCategoryKey("OTHER", "KNRI11.SA"))
 	assert.Equal(t, "ETF", getMacroCategoryKey("ETF_BR", "BOVA11"))
 	assert.Equal(t, "CRYPTO", getMacroCategoryKey("CRYPTO", "BTC-USD"))
 	assert.Equal(t, "BDR", getMacroCategoryKey("BDR", "AAPL34"))

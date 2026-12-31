@@ -54,6 +54,7 @@ export const ASSET_SECTOR_GROUPS = [
       'ETF — Índice Amplo',
       'ETF — Internacional',
       'ETF — Renda Fixa',
+      'ETF — Renda Fixa Internacional',
       'ETF — Cripto',
       'Cripto',
     ],
@@ -64,9 +65,16 @@ export const CANONICAL_SECTOR_SET = new Set<string>(
   ASSET_SECTOR_GROUPS.flatMap((group) => group.options)
 );
 
+const CRYPTO_PAIR_RE = /^[A-Z0-9]{2,10}-[A-Z]{3,4}$/;
+const ETF_US_FALLBACK_RE = /\b(?:etf|index fund)\b/i;
+const ETF_BR_FALLBACK_RE =
+  /(?:^|[^a-z])etf(?:[^a-z]|$)|(?:^|[^a-z])(?:fdo\.?|fundo)\s+(?:de\s+|inv\.?\s+)?[ií]nd(?:ice|\.)?(?:[^a-z\u00c0-\u00ff]|$)|(?:^|[^a-z])[ií]ndice(?:[^a-z]|$)/i;
+const FIAGRO_FALLBACK_RE = /\bfiagro\b|\bcad(?:eias?)?\s+prod(?:utivas?)?\s+agro\b|\bagro\b/i;
+const FII_FALLBACK_RE = /\bfii\b|\bfi-?infra\b|\bfundo\b|\bfdo\b|\bimob/i;
+
 export function isB3TickerLocal(ticker: string): boolean {
   const clean = (ticker || '').toUpperCase().trim().replace(/\.SA$/, '');
-  return /^[A-Z]{4}\d{1,2}F?$/.test(clean);
+  return /^[A-Z][A-Z0-9]{3}\d{1,2}F?$/.test(clean);
 }
 
 export function determineAssetTypeLocal(ticker: string, name: string, currency: string): string {
@@ -74,59 +82,37 @@ export function determineAssetTypeLocal(ticker: string, name: string, currency: 
   const upperCurrency = (currency || '').toUpperCase().trim();
   const lowerName = (name || '').toLowerCase().trim();
 
-  if (cleanTicker.includes('-') || upperCurrency === 'CRYPTO') {
+  if (upperCurrency === 'CRYPTO' || CRYPTO_PAIR_RE.test(cleanTicker)) {
     return 'CRYPTO';
   }
 
-  const isBR = upperCurrency === 'BRL' || isB3TickerLocal(cleanTicker);
+  const isB3 = isB3TickerLocal(cleanTicker);
+  const isBR = upperCurrency === 'BRL' || isB3;
   if (!isBR) {
-    if (lowerName.includes('etf') || lowerName.includes('trust') || lowerName.includes('fund')) {
+    if (ETF_US_FALLBACK_RE.test(lowerName)) {
       return 'ETF_US';
     }
     return 'STOCK_US';
   }
 
-  // É do Brasil (B3)
-  if (cleanTicker.endsWith('34') || cleanTicker.endsWith('35') || cleanTicker.endsWith('39')) {
+  const lookupTicker = isB3 && cleanTicker.endsWith('F') ? cleanTicker.slice(0, -1) : cleanTicker;
+  const suffix = isB3 ? parseInt(lookupTicker.slice(4), 10) : NaN;
+
+  // Faixa estrutural oficial de BDRs na B3 (31–39)
+  if (suffix >= 31 && suffix <= 39) {
     return 'BDR';
   }
 
-  if (cleanTicker.endsWith('11')) {
-    if (lowerName.includes('fiagro') || lowerName.includes('agro')) {
-      return 'FIAGRO';
-    }
-
-    const isEtf =
-      lowerName.includes('etf') ||
-      lowerName.includes('ishares') ||
-      lowerName.includes('índice') ||
-      lowerName.includes('indice') ||
-      lowerName.includes('sp500') ||
-      lowerName.includes('nasdaq') ||
-      lowerName.includes('bovespa') ||
-      lowerName.includes('hashdex') ||
-      lowerName.includes('trend') ||
-      lowerName.includes('investo');
-    if (isEtf) {
+  if (suffix === 11) {
+    if (ETF_BR_FALLBACK_RE.test(lowerName)) {
       return 'ETF_BR';
     }
-
-    const isFii =
-      lowerName.includes('fii') ||
-      lowerName.includes('fundo') ||
-      lowerName.includes('fdo') ||
-      lowerName.includes('imob') ||
-      lowerName.includes('lajes') ||
-      lowerName.includes('shopping') ||
-      lowerName.includes('logística') ||
-      lowerName.includes('logistica') ||
-      lowerName.includes('tijolo') ||
-      lowerName.includes('recebíveis') ||
-      lowerName.includes('recebiveis');
-    if (isFii) {
+    if (FIAGRO_FALLBACK_RE.test(lowerName)) {
+      return 'FIAGRO';
+    }
+    if (FII_FALLBACK_RE.test(lowerName)) {
       return 'FII';
     }
-
     return 'STOCK_BR';
   }
 

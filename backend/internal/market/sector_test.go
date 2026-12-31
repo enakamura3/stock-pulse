@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
@@ -142,6 +143,7 @@ func (m *mockFIIScraper) GetFundamentals(ctx context.Context, ticker string) (*F
 
 func TestClassifyETFSector(t *testing.T) {
 	assert.Equal(t, "ETF — Cripto", ClassifyETFSector("Nasdaq Crypto Index ETF"))
+	assert.Equal(t, "ETF — Renda Fixa Internacional", ClassifyETFSector("US Treasury Bond ETF"))
 	assert.Equal(t, "ETF — Renda Fixa", ClassifyETFSector("It Now IMA-B Fundo de Índice"))
 	assert.Equal(t, "ETF — Internacional", ClassifyETFSector("iShares S&P 500 FIC"))
 	assert.Equal(t, "ETF — Internacional", ClassifyETFSector("US Equity High Income Index ETF"))
@@ -177,7 +179,7 @@ func TestScraper_FetchEquitySector(t *testing.T) {
 
 	s.investidor10BaseURL = srv.URL
 
-	sec, err := s.FetchEquitySector(context.Background(), "AAPL34.SA", "BDR")
+	sec, err := s.FetchEquitySector(context.Background(), "AAPL34F.SA", "BDR")
 	assert.NoError(t, err)
 	assert.Equal(t, "Tecnologia", sec)
 
@@ -197,6 +199,122 @@ func (m *mockFIIScraper) FetchFIISector(ctx context.Context, ticker string) (str
 func (m *mockFIIScraper) FetchEquitySector(ctx context.Context, ticker, assetType string) (string, error) {
 	args := m.Called(ctx, ticker, assetType)
 	return args.String(0), args.Error(1)
+}
+
+func (m *mockFIIScraper) DetectB3Category(ctx context.Context, ticker string) (string, string, error) {
+	args := m.Called(ctx, ticker)
+	return args.String(0), args.String(1), args.Error(2)
+}
+
+func TestScraper_DetectB3Category(t *testing.T) {
+	s := NewScraper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/etfs/etfx11/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html>ETFX11 Index ETF</html>`))
+		case "/fiis/fiix11/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html>FIIX11 tipo de Fundo de Tijolo e do segmento Logística.</html>`))
+		case "/acoes/unit11/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html>UNIT11 <span class="title">Setor</span><span class="value">Energia Elétrica</span></html>`))
+		case "/etfs/redr11/":
+			http.Redirect(w, r, "/fiis/redr11/", http.StatusFound)
+		case "/fiis/redr11/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html>REDR11 tipo de Fundo de Papel e do segmento Recebíveis.</html>`))
+		case "/etfs/soft11/", "/fiis/soft11/", "/acoes/soft11/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html>pagina generica sem codigo</html>`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	s.investidor10BaseURL = srv.URL
+
+	_, _, err := s.DetectB3Category(context.Background(), "  ")
+	assert.Error(t, err)
+
+	cat, sec, err := s.DetectB3Category(context.Background(), "ETFX11F.SA")
+	assert.NoError(t, err)
+	assert.Equal(t, "etfs", cat)
+	assert.Equal(t, "", sec)
+
+	cat, sec, err = s.DetectB3Category(context.Background(), "FIIX11F")
+	assert.NoError(t, err)
+	assert.Equal(t, "fiis", cat)
+	assert.Equal(t, "FII Tijolo — Logística", sec)
+
+	cat, sec, err = s.DetectB3Category(context.Background(), "UNIT11")
+	assert.NoError(t, err)
+	assert.Equal(t, "acoes", cat)
+	assert.Equal(t, "Utilidades Públicas", sec)
+
+	cat, sec, err = s.DetectB3Category(context.Background(), "REDR11")
+	assert.NoError(t, err)
+	assert.Equal(t, "fiis", cat)
+	assert.Equal(t, "FII Papel — Recebíveis", sec)
+
+	cat, sec, err = s.DetectB3Category(context.Background(), "SOFT11")
+	assert.NoError(t, err)
+	assert.Equal(t, "", cat)
+	assert.Equal(t, "", sec)
+
+	cat, sec, err = s.DetectB3Category(context.Background(), "MISS11")
+	assert.Error(t, err)
+	assert.Equal(t, "", cat)
+	assert.Equal(t, "", sec)
+}
+
+func TestService_ClassifyAsset(t *testing.T) {
+	s, mp, _, rmock := setupServiceTest()
+	ms := new(mockFIIScraper)
+	s.scraper = ms
+
+	// 1. Ambiguous B3 code 11 discovered dynamically via Investidor10 as ETF
+	ms.On("DetectB3Category", mock.Anything, "ETFX11").Return("etfs", "", nil).Once()
+	got, err := s.ClassifyAsset(context.Background(), asset.Asset{
+		ID:       "a1",
+		Ticker:   "ETFX11",
+		Name:     "ETFX11",
+		Currency: "USD",
+	}, &Quote{
+		Name:           "US Treasury Bond Fund",
+		Currency:       "BRL",
+		Exchange:       "SAO",
+		InstrumentType: "EQUITY",
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, asset.TypeETFBR, got.AssetType)
+	assert.Equal(t, asset.SectorETFFixedIncomeInt, got.Sector)
+	assert.Equal(t, "BRL", got.Currency)
+	assert.Equal(t, "US Treasury Bond Fund", got.Name)
+
+	// 2. Non-ETF asset with empty ExternalSector falls back to RefreshAssetSector
+	mp.On("SearchAssets", mock.Anything, "A3BC3").Return([]SearchResult{
+		{Ticker: "A3BC3", Sector: "Financial Services"},
+	}, nil).Once()
+	rmock.ExpectDel("sector:miss:v1:A3BC3").SetVal(1)
+	gotStock, err := s.ClassifyAsset(context.Background(), asset.Asset{
+		ID:       "a2",
+		Ticker:   "A3BC3",
+		Name:     "B3 Example",
+		Currency: "USD",
+	}, &Quote{
+		Currency:       "BRL",
+		Exchange:       "SAO",
+		InstrumentType: "EQUITY",
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, asset.TypeStockBR, gotStock.AssetType)
+	assert.Equal(t, "Financeiro", gotStock.Sector)
+	assert.Equal(t, "BRL", gotStock.Currency)
+
+	ms.AssertExpectations(t)
+	mp.AssertExpectations(t)
+	assert.NoError(t, rmock.ExpectationsWereMet())
 }
 
 func TestService_ResolveAssetSector(t *testing.T) {
@@ -279,7 +397,7 @@ func TestService_ResolveAssetSector(t *testing.T) {
 		mp.On("SearchAssets", mock.Anything, "PETR4").Return([]SearchResult{}, nil).Once()
 		cached := Fundamentals{Ticker: "PETR4", Sector: "Petróleo, Gás e Biocombustíveis"}
 		b, _ := json.Marshal(cached)
-		rmock.ExpectGet("fundamentals:v3:PETR4").SetVal(string(b))
+		rmock.ExpectGet("fundamentals:v4:PETR4").SetVal(string(b))
 
 		sec, err := s.ResolveAssetSector(context.Background(), "PETR4", "STOCK_BR")
 		assert.NoError(t, err)
@@ -295,7 +413,7 @@ func TestService_ResolveAssetSector(t *testing.T) {
 		s.scraper = ms
 		rmock.ExpectGet("sector:miss:v1:FAIL").RedisNil()
 		mp.On("SearchAssets", mock.Anything, "FAIL").Return(([]SearchResult)(nil), errors.New("yahoo fail")).Once()
-		rmock.ExpectGet("fundamentals:v3:FAIL").SetErr(errors.New("miss"))
+		rmock.ExpectGet("fundamentals:v4:FAIL").SetErr(errors.New("miss"))
 		rmock.ExpectSet("sector:miss:v1:FAIL", "1", sectorMissCacheTTL).SetVal("OK")
 
 		sec, err := s.ResolveAssetSector(context.Background(), "FAIL", "STOCK_BR")
@@ -306,7 +424,7 @@ func TestService_ResolveAssetSector(t *testing.T) {
 		ms.On("FetchEquitySector", mock.Anything, "ABCD34", "BDR").Return("Tecnologia", nil).Once()
 		mp.On("SearchAssets", mock.Anything, "ABCD34").Return([]SearchResult{}, nil).Once()
 		emptyFund, _ := json.Marshal(Fundamentals{Ticker: "ABCD34", Sector: ""})
-		rmock.ExpectGet("fundamentals:v3:ABCD34").SetVal(string(emptyFund))
+		rmock.ExpectGet("fundamentals:v4:ABCD34").SetVal(string(emptyFund))
 		rmock.ExpectDel("sector:miss:v1:ABCD34").SetVal(1)
 
 		sec, err = s.RefreshAssetSector(context.Background(), "ABCD34", "ABCD BDR", "BDR")

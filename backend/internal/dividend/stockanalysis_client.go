@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/onigiri/stock-pulse/backend/internal/asset"
 )
 
 // StockAnalysisRawDividend contém os dados crus da tabela HTML do StockAnalysis.
@@ -31,16 +32,26 @@ func NewStockAnalysisClient() *StockAnalysisClient {
 
 // FetchDividends busca a tabela de dividendos do StockAnalysis para ativos americanos (STOCK_US e ETF_US).
 func (c *StockAnalysisClient) FetchDividends(ctx context.Context, ticker string, assetType string) ([]StockAnalysisRawDividend, error) {
-	cleanTicker := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(ticker), ".SA"))
+	cleanTicker := strings.ToLower(asset.CleanTicker(ticker))
 	basePath := "stocks"
 	if strings.HasPrefix(strings.ToUpper(assetType), "ETF") {
 		basePath = "etf"
 	}
-	urlStr := fmt.Sprintf("https://stockanalysis.com/%s/%s/dividend/", basePath, url.PathEscape(cleanTicker))
 
+	urlStr := fmt.Sprintf("https://stockanalysis.com/%s/%s/dividend/", basePath, url.PathEscape(cleanTicker))
+	raw, status, err := c.fetchDividendsFromURL(ctx, urlStr, ticker)
+	if err != nil && status == http.StatusNotFound && strings.Contains(cleanTicker, "-") {
+		dotTicker := strings.ReplaceAll(cleanTicker, "-", ".")
+		fallbackURL := fmt.Sprintf("https://stockanalysis.com/%s/%s/dividend/", basePath, url.PathEscape(dotTicker))
+		raw, _, err = c.fetchDividendsFromURL(ctx, fallbackURL, ticker)
+	}
+	return raw, err
+}
+
+func (c *StockAnalysisClient) fetchDividendsFromURL(ctx context.Context, urlStr, ticker string) ([]StockAnalysisRawDividend, int, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
@@ -48,17 +59,17 @@ func (c *StockAnalysisClient) FetchDividends(ctx context.Context, ticker string,
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("stockanalysis retornou status %d para o ativo %s", resp.StatusCode, ticker)
+		return nil, resp.StatusCode, fmt.Errorf("stockanalysis retornou status %d para o ativo %s", resp.StatusCode, ticker)
 	}
 
 	doc, err := goquery.NewDocumentFromReader(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, resp.StatusCode, err
 	}
 
 	var rawDividends []StockAnalysisRawDividend
@@ -82,5 +93,5 @@ func (c *StockAnalysisClient) FetchDividends(ctx context.Context, ticker string,
 		})
 	})
 
-	return rawDividends, nil
+	return rawDividends, resp.StatusCode, nil
 }
