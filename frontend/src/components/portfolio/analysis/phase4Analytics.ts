@@ -7,6 +7,7 @@ import {
   UnifiedTransaction,
 } from '../types';
 import { isFgcCoveredFixedIncome } from '../fixedIncomeDomain';
+import { applyTxQtyStep } from '../helpers';
 
 const EPS = 1e-6;
 const DAY_MS = 86_400_000;
@@ -820,15 +821,19 @@ export function computeAnnualIrpfPreview(input: {
     }
   }
 
-  // Realized gains/losses from BUY/SELL sorted chronologically
+  // Realized gains/losses from RV transactions sorted chronologically
   const validTxs = transactions
     .map(tx => ({ tx, parts: parseIsoDateParts(tx.date) }))
     .filter((item): item is { tx: UnifiedTransaction; parts: ParsedDateParts } => {
       if (!item.parts) return false;
-      if (item.tx.type !== 'BUY' && item.tx.type !== 'SELL') return false;
       const mod = (item.tx.module || 'RV').toUpperCase();
       if (mod !== 'RV') return false;
-      return Math.abs(item.tx.total_value || 0) > EPS && (item.tx.quantity || 0) > EPS;
+      if ((item.tx.quantity || 0) <= EPS) return false;
+      const t = item.tx.type;
+      if (t === 'BUY' || t === 'SELL') {
+        return Math.abs(item.tx.total_value || 0) > EPS;
+      }
+      return t === 'SPLIT' || t === 'REVERSE_SPLIT' || t === 'BONUS' || t === 'CONVERSION_IN' || t === 'CONVERSION_OUT';
     })
     .sort((a, b) => a.parts.ms - b.parts.ms);
 
@@ -842,9 +847,24 @@ export function computeAnnualIrpfPreview(input: {
     const key = tx.asset_name;
     const state = avgCostState.get(key) ?? { qty: 0, cost: 0 };
 
-    if (tx.type === 'BUY') {
-      state.qty += qty;
+    if (tx.type === 'BUY' || tx.type === 'BONUS' || tx.type === 'CONVERSION_IN') {
+      state.qty = applyTxQtyStep(state.qty, tx);
       state.cost += totalVal;
+      avgCostState.set(key, state);
+      continue;
+    }
+
+    if (tx.type === 'SPLIT' || tx.type === 'REVERSE_SPLIT') {
+      state.qty = applyTxQtyStep(state.qty, tx);
+      avgCostState.set(key, state);
+      continue;
+    }
+
+    if (tx.type === 'CONVERSION_OUT') {
+      const outQty = state.qty > EPS ? Math.min(qty, state.qty) : qty;
+      const avgOut = state.qty > EPS ? state.cost / state.qty : 0;
+      state.qty = Math.max(0, applyTxQtyStep(state.qty, { type: tx.type, quantity: outQty }));
+      state.cost = Math.max(0, state.cost - avgOut * outQty);
       avgCostState.set(key, state);
       continue;
     }
@@ -853,7 +873,7 @@ export function computeAnnualIrpfPreview(input: {
     const sellQty = state.qty > EPS ? Math.min(qty, state.qty) : qty;
     const costSold = avg * sellQty;
     const pnl = totalVal - costSold;
-    state.qty = Math.max(0, state.qty - sellQty);
+    state.qty = Math.max(0, applyTxQtyStep(state.qty, { type: tx.type, quantity: sellQty }));
     state.cost = Math.max(0, state.cost - costSold);
     avgCostState.set(key, state);
 

@@ -607,7 +607,7 @@ export function getLocalDateString(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-function applyTxQtyStep(qty: number, tx: UnifiedTransaction): number {
+export function applyTxQtyStep(qty: number, tx: Pick<UnifiedTransaction, 'type' | 'quantity'>): number {
   const q = tx.quantity || 0;
   if (tx.type === 'BUY' || tx.type === 'BONUS' || tx.type === 'CONVERSION_IN') return qty + q;
   if (tx.type === 'SELL' || tx.type === 'CONVERSION_OUT') return qty - q;

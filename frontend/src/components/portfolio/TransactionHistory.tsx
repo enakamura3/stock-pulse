@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { UnifiedTransaction } from './types';
-import { formatMoney } from './helpers';
+import { formatMoney, applyTxQtyStep } from './helpers';
 import {
   TransactionWithBalance,
   PAGE_SIZE,
@@ -122,19 +122,11 @@ export default function TransactionHistory({
           current.invested -= tx.total_value || 0;
         }
       } else {
-        if (tx.type === 'BUY' || tx.type === 'CONVERSION_IN') {
-          current.qty += tx.quantity || 0;
+        current.qty = applyTxQtyStep(current.qty, tx);
+        if (tx.type === 'BUY' || tx.type === 'BONUS' || tx.type === 'CONVERSION_IN') {
           current.invested += tx.total_value || 0;
         } else if (tx.type === 'SELL' || tx.type === 'CONVERSION_OUT') {
-          current.qty -= tx.quantity || 0;
           current.invested -= tx.total_value || 0;
-        } else if (tx.type === 'SPLIT' && tx.quantity) {
-          current.qty *= tx.quantity;
-        } else if (tx.type === 'REVERSE_SPLIT' && tx.quantity) {
-          current.qty = Math.floor(current.qty / tx.quantity);
-        } else if (tx.type === 'BONUS') {
-          current.qty += tx.quantity || 0;
-          current.invested += tx.total_value || 0;
         }
       }
 

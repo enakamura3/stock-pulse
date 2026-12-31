@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -221,33 +220,33 @@ func (s *Service) GetPortfolioDetails(ctx context.Context, portfolioID, userID s
 	}
 
 	// Ordena transações cronologicamente (mais antiga para mais recente) para calcular preço médio
-	sort.Slice(txs, func(i, j int) bool {
-		if txs[i].ExecutedAt.Equal(txs[j].ExecutedAt) {
-			return txs[i].CreatedAt.Before(txs[j].CreatedAt)
-		}
-		return txs[i].ExecutedAt.Before(txs[j].ExecutedAt)
-	})
+	SortTransactionsChronological(txs)
 
 	// Agrupa e calcula as posições
-	posMap := make(map[string]*Position)
+	type posEntry struct {
+		pos  *Position
+		calc PositionCalculator
+	}
+	posMap := make(map[string]*posEntry)
 	for _, tx := range txs {
-		pos, ok := posMap[tx.AssetID]
+		entry, ok := posMap[tx.AssetID]
 		if !ok {
-			pos = &Position{
-				AssetID:  tx.AssetID,
-				Ticker:   tx.Ticker,
-				Name:     tx.AssetName,
-				Type:     tx.AssetType,
-				Sector:   tx.AssetSector,
-				Currency: tx.Currency,
+			entry = &posEntry{
+				pos: &Position{
+					AssetID:  tx.AssetID,
+					Ticker:   tx.Ticker,
+					Name:     tx.AssetName,
+					Type:     tx.AssetType,
+					Sector:   tx.AssetSector,
+					Currency: tx.Currency,
+				},
 			}
-			posMap[tx.AssetID] = pos
+			posMap[tx.AssetID] = entry
 		}
-
-		pos.Quantity, pos.TotalCost, pos.AveragePrice = calculator.UpdatePositionOnTransaction(
-			pos.Quantity, pos.TotalCost, pos.AveragePrice,
-			tx.Type, tx.Quantity, tx.UnitPrice, tx.ExchangeRate, tx.Fee,
-		)
+		entry.calc.Apply(tx)
+		entry.pos.Quantity = entry.calc.Quantity
+		entry.pos.TotalCost = entry.calc.TotalCost
+		entry.pos.AveragePrice = entry.calc.AvgPrice
 	}
 
 	// Filtra apenas posições ativas (quantidade > 0)
@@ -255,8 +254,9 @@ func (s *Service) GetPortfolioDetails(ctx context.Context, portfolioID, userID s
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 
-	for _, pos := range posMap {
-		if pos.Quantity > calculator.FinancialEpsilon {
+	for _, entry := range posMap {
+		pos := entry.pos
+		if entry.calc.IsActive() {
 			wg.Add(1)
 			go func(pos *Position) {
 				defer wg.Done()
@@ -877,89 +877,14 @@ func (s *Service) validateSellQuantity(ctx context.Context, userID, portfolioID,
 }
 
 func filterAndSortAssetTxs(txs []Transaction, assetID, ticker, excludeTxID string) []Transaction {
-	var relevantTxs []Transaction
-	upperTicker := market.CleanTicker(ticker)
-	for _, t := range txs {
-		match := (assetID != "" && t.AssetID == assetID) || (upperTicker != "" && market.CleanTicker(t.Ticker) == upperTicker)
-		if match {
-			if excludeTxID != "" && t.ID == excludeTxID {
-				continue
-			}
-			relevantTxs = append(relevantTxs, t)
-		}
-	}
-
-	sort.Slice(relevantTxs, func(i, j int) bool {
-		if relevantTxs[i].ExecutedAt.Equal(relevantTxs[j].ExecutedAt) {
-			return relevantTxs[i].CreatedAt.Before(relevantTxs[j].CreatedAt)
-		}
-		return relevantTxs[i].ExecutedAt.Before(relevantTxs[j].ExecutedAt)
-	})
-
-	return relevantTxs
+	return FilterAssetTransactions(txs, assetID, ticker, excludeTxID)
 }
 
 func validateSellQuantityFromTxs(txs []Transaction, assetID, ticker, excludeTxID string, sellQty float64, executedAt time.Time) error {
-	if sellQty <= calculator.FinancialEpsilon {
-		return errors.New("quantidade de venda deve ser maior que zero")
-	}
-
-	relevantTxs := filterAndSortAssetTxs(txs, assetID, ticker, excludeTxID)
-	simulatedTx := Transaction{
-		Type:       "SELL",
-		Quantity:   sellQty,
-		ExecutedAt: executedAt,
-		CreatedAt:  time.Now(),
-	}
-	relevantTxs = append(relevantTxs, simulatedTx)
-
-	sort.Slice(relevantTxs, func(i, j int) bool {
-		if relevantTxs[i].ExecutedAt.Equal(relevantTxs[j].ExecutedAt) {
-			return relevantTxs[i].CreatedAt.Before(relevantTxs[j].CreatedAt)
-		}
-		return relevantTxs[i].ExecutedAt.Before(relevantTxs[j].ExecutedAt)
-	})
-
-	runningQty := 0.0
-	for _, t := range relevantTxs {
-		switch t.Type {
-		case "BUY", "BONUS", "CONVERSION_IN":
-			runningQty += t.Quantity
-		case "SPLIT":
-			if t.Quantity > calculator.FinancialEpsilon {
-				runningQty *= t.Quantity
-			}
-		case "REVERSE_SPLIT":
-			if t.Quantity > calculator.FinancialEpsilon {
-				runningQty = math.Floor(runningQty / t.Quantity)
-			}
-		case "SELL", "CONVERSION_OUT":
-			runningQty -= t.Quantity
-		}
-
-		if runningQty < -calculator.FinancialEpsilon {
-			return errors.New("saldo insuficiente do ativo para realizar a venda")
-		}
-	}
-
-	return nil
+	return ValidateSellFromTransactions(txs, assetID, ticker, excludeTxID, sellQty, executedAt)
 }
 
 func calculateAveragePriceFromTxs(txs []Transaction, assetID, ticker string, upToDate time.Time) float64 {
-	relevantTxs := filterAndSortAssetTxs(txs, assetID, ticker, "")
-	var qty, totalCost, avgPrice float64
-	for _, t := range relevantTxs {
-		if t.ExecutedAt.After(upToDate) {
-			break
-		}
-		qty, totalCost, avgPrice = calculator.UpdatePositionOnTransaction(
-			qty, totalCost, avgPrice,
-			t.Type, t.Quantity, t.UnitPrice, t.ExchangeRate, t.Fee,
-		)
-	}
-	if avgPrice <= calculator.FinancialEpsilon {
-		return 0
-	}
-	return avgPrice
+	return AveragePriceFromTransactions(txs, assetID, ticker, upToDate)
 }
 

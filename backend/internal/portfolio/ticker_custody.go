@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
+	"github.com/onigiri/stock-pulse/backend/internal/dividend"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
@@ -89,18 +89,6 @@ func (s *Service) resolveAssetMetadataFlexible(ctx context.Context, ticker strin
 	return s.repo.GetAssetMetadataByTicker(ctx, clean)
 }
 
-func estimateNetDividendPerShare(gross float64, divType, currency, assetType string) float64 {
-	if strings.EqualFold(currency, "USD") {
-		return gross * calculator.USWithholdingNetFactor
-	}
-	if strings.EqualFold(currency, "BRL") {
-		if strings.EqualFold(divType, "JCP") || strings.HasPrefix(strings.ToUpper(assetType), "ETF") {
-			return gross * calculator.B3WithholdingNetFactor
-		}
-	}
-	return gross
-}
-
 func sortAssetDividendsDesc(items []AssetDividendItem) {
 	sort.SliceStable(items, func(i, j int) bool {
 		di := items[i].PaymentDate
@@ -151,7 +139,7 @@ func (s *Service) GetAssetDividends(ctx context.Context, ticker string) ([]Asset
 				items = append(items, AssetDividendItem{
 					Type:        ev.Type,
 					GrossAmount: ev.GrossAmount,
-					NetAmount:   estimateNetDividendPerShare(ev.GrossAmount, ev.Type, currency, assetType),
+					NetAmount:   dividend.NetAmountFor(ev.GrossAmount, ev.Type, currency, assetType),
 					CumDate:     ev.CumDate,
 					PaymentDate: ev.PaymentDate,
 					Currency:    currency,
@@ -197,7 +185,7 @@ func (s *Service) GetAssetDividends(ctx context.Context, ticker string) ([]Asset
 		items = append(items, AssetDividendItem{
 			Type:        ev.Type,
 			GrossAmount: ev.Amount,
-			NetAmount:   estimateNetDividendPerShare(ev.Amount, ev.Type, currency, assetType),
+			NetAmount:   dividend.NetAmountFor(ev.Amount, ev.Type, currency, assetType),
 			CumDate:     ev.Date,
 			PaymentDate: ev.PaymentDate,
 			Currency:    currency,
@@ -205,15 +193,6 @@ func (s *Service) GetAssetDividends(ctx context.Context, ticker string) ([]Asset
 	}
 	sortAssetDividendsDesc(items)
 	return items, nil
-}
-
-func sortChronologicalTxs(txs []Transaction) {
-	sort.SliceStable(txs, func(i, j int) bool {
-		if txs[i].ExecutedAt.Equal(txs[j].ExecutedAt) {
-			return txs[i].CreatedAt.Before(txs[j].CreatedAt)
-		}
-		return txs[i].ExecutedAt.Before(txs[j].ExecutedAt)
-	})
 }
 
 func (s *Service) fetchLiveQuoteForTicker(ctx context.Context, rawTicker string) *market.Quote {
@@ -247,33 +226,13 @@ func (s *Service) computeTickerDividendsForPortfolio(
 
 	items = make([]TickerDividendItem, 0)
 	for _, div := range assetEvents {
-		cumDateNorm := time.Date(div.CumDate.Year(), div.CumDate.Month(), div.CumDate.Day(), 0, 0, 0, 0, time.UTC)
-		var qty float64
-		for _, tx := range relevantTxs {
-			txDate := time.Date(tx.ExecutedAt.Year(), tx.ExecutedAt.Month(), tx.ExecutedAt.Day(), 0, 0, 0, 0, time.UTC)
-			if txDate.After(cumDateNorm) {
-				break
-			}
-			switch tx.Type {
-			case "BUY", "CONVERSION_IN", "BONUS":
-				qty += tx.Quantity
-			case "SELL", "CONVERSION_OUT":
-				qty -= tx.Quantity
-			case "SPLIT":
-				qty *= tx.Quantity
-			case "REVERSE_SPLIT":
-				if tx.Quantity > calculator.FinancialEpsilon {
-					qty = math.Floor(qty / tx.Quantity)
-				}
-			}
-		}
-
+		qty := QuantityAtDate(relevantTxs, div.CumDate)
 		if qty <= calculator.FinancialEpsilon {
 			continue
 		}
 
 		gross := qty * div.GrossAmount
-		net := estimateNetDividendPerShare(gross, div.Type, assetCurrency, assetType)
+		net := dividend.NetAmountFor(gross, div.Type, assetCurrency, assetType)
 		divCurrency := assetCurrency
 
 		exchangeRate := 1.0
@@ -281,15 +240,7 @@ func (s *Service) computeTickerDividendsForPortfolio(
 		if divCurrency != baseCurrency && divCurrency == "USD" && baseCurrency == "BRL" {
 			originalGross = gross
 			originalNet = net
-			if !div.PaymentDate.IsZero() && !div.PaymentDate.After(now) && s.marketService != nil {
-				if fx, err := s.marketService.GetHistoricalExchangeRate(ctx, div.PaymentDate); err == nil && fx > calculator.FinancialEpsilon {
-					exchangeRate = fx
-				} else {
-					exchangeRate = s.getCurrencyRate(ctx, "USD", "BRL")
-				}
-			} else {
-				exchangeRate = s.getCurrencyRate(ctx, "USD", "BRL")
-			}
+			exchangeRate = s.resolveUSDDividendFX(ctx, div.PaymentDate, now)
 			gross *= exchangeRate
 			net *= exchangeRate
 			divCurrency = baseCurrency
@@ -469,15 +420,13 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 			continue
 		}
 
-		sortChronologicalTxs(txs)
+		SortTransactionsChronological(txs)
 
 		// Calcula posições de todos os ativos da carteira para derivar o peso percentual da RV
 		type miniPos struct {
-			ticker    string
-			currency  string
-			qty       float64
-			totalCost float64
-			avgPrice  float64
+			ticker   string
+			currency string
+			calc     PositionCalculator
 		}
 		allPosMap := make(map[string]*miniPos)
 		var relevantTxs []Transaction
@@ -492,10 +441,7 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 				mp = &miniPos{ticker: tx.Ticker, currency: tx.Currency}
 				allPosMap[key] = mp
 			}
-			mp.qty, mp.totalCost, mp.avgPrice = calculator.UpdatePositionOnTransaction(
-				mp.qty, mp.totalCost, mp.avgPrice,
-				tx.Type, tx.Quantity, tx.UnitPrice, tx.ExchangeRate, tx.Fee,
-			)
+			mp.calc.Apply(tx)
 
 			if market.CanonicalTickerKey(tx.Ticker) == targetKey {
 				relevantTxs = append(relevantTxs, tx)
@@ -506,20 +452,20 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 		var wg sync.WaitGroup
 		var eqMu sync.Mutex
 		for _, mp := range allPosMap {
-			if mp.qty <= calculator.FinancialEpsilon {
+			if !mp.calc.IsActive() {
 				continue
 			}
 			wg.Add(1)
 			go func(pos *miniPos) {
 				defer wg.Done()
 				q := getCachedQuote(pos.ticker)
-				val := pos.totalCost
+				val := pos.calc.TotalCost
 				if q != nil && q.Price > calculator.FinancialEpsilon {
 					rate := 1.0
 					if pos.currency != "" && pos.currency != baseCurr {
 						rate = s.getCurrencyRate(ctx, pos.currency, baseCurr)
 					}
-					val = pos.qty * q.Price * rate
+					val = pos.calc.Quantity * q.Price * rate
 				}
 				eqMu.Lock()
 				totalPortfolioEquity += val
@@ -529,59 +475,29 @@ func (s *Service) GetTickerCustody(ctx context.Context, userID, ticker string) (
 		wg.Wait()
 
 		// Replay detalhado das transações do ticker alvo na carteira p
-		var qty, totalCost, avgPrice, realizedPnL, totalInvestedEver, totalBoughtQty, totalSoldQty float64
-		var buyCount, sellCount int
-		var firstTxAt, lastTxAt *time.Time
+		var posCalc PositionCalculator
 		txItems := make([]TickerTransactionItem, 0, len(relevantTxs))
 
 		for _, tx := range relevantTxs {
-			txTime := tx.ExecutedAt
-			if firstTxAt == nil || txTime.Before(*firstTxAt) {
-				tCopy := txTime
-				firstTxAt = &tCopy
-			}
-			if lastTxAt == nil || txTime.After(*lastTxAt) {
-				tCopy := txTime
-				lastTxAt = &tCopy
-			}
-
-			fx := tx.ExchangeRate
-			if calculator.FloatIsZero(fx) {
-				fx = 1.0
-			}
-
-			switch tx.Type {
-			case "BUY", "CONVERSION_IN":
-				buyCount++
-				totalBoughtQty += tx.Quantity
-				totalInvestedEver += ((tx.Quantity * tx.UnitPrice) + tx.Fee) * fx
-			case "BONUS":
-				totalBoughtQty += tx.Quantity
-				totalInvestedEver += (tx.Quantity * tx.UnitPrice) * fx
-			case "SELL":
-				sellCount++
-				totalSoldQty += tx.Quantity
-				if qty > calculator.FinancialEpsilon {
-					soldPortion := math.Min(tx.Quantity, qty)
-					costBasisSold := totalCost * (soldPortion / qty)
-					netProceeds := ((tx.Quantity * tx.UnitPrice) - tx.Fee) * fx
-					realizedPnL += netProceeds - costBasisSold
-				}
-			case "CONVERSION_OUT":
-				sellCount++
-				totalSoldQty += tx.Quantity
-			}
-
-			qty, totalCost, avgPrice = calculator.UpdatePositionOnTransaction(
-				qty, totalCost, avgPrice,
-				tx.Type, tx.Quantity, tx.UnitPrice, tx.ExchangeRate, tx.Fee,
-			)
+			posCalc.Apply(tx)
 
 			txItems = append(txItems, TickerTransactionItem{
 				Transaction:   tx,
 				PortfolioName: p.Name,
 			})
 		}
+
+		qty := posCalc.Quantity
+		totalCost := posCalc.TotalCost
+		avgPrice := posCalc.AvgPrice
+		realizedPnL := posCalc.RealizedPnL
+		totalInvestedEver := posCalc.TotalInvestedEver
+		totalBoughtQty := posCalc.TotalBoughtQty
+		totalSoldQty := posCalc.TotalSoldQty
+		buyCount := posCalc.BuyCount
+		sellCount := posCalc.SellCount
+		firstTxAt := posCalc.FirstTransactionAt
+		lastTxAt := posCalc.LastTransactionAt
 
 		// Ordena transações mais recentes primeiro para exibição
 		sort.SliceStable(txItems, func(i, j int) bool {

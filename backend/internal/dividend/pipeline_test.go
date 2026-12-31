@@ -583,3 +583,12 @@ func TestGateway_CacheHitCorruptedJSON(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, evs, 1)
 }
+
+func TestNetAmountFor(t *testing.T) {
+	assert.InDelta(t, 70.0, NetAmountFor(100.0, "Dividendo", "USD", "STOCK_US"), 1e-6)
+	assert.InDelta(t, 85.0, NetAmountFor(100.0, "JCP", "BRL", "STOCK_BR"), 1e-6)
+	assert.InDelta(t, 85.0, NetAmountFor(100.0, "Dividendo", "BRL", "ETF_BR"), 1e-6)
+	assert.InDelta(t, 100.0, NetAmountFor(100.0, "Dividendo", "BRL", "STOCK_BR"), 1e-6)
+	assert.InDelta(t, 100.0, NetAmountFor(100.0, "Rendimento", "BRL", "FII"), 1e-6)
+	assert.InDelta(t, 100.0, NetAmountFor(100.0, "Dividendo", "EUR", "STOCK_US"), 1e-6)
+}
