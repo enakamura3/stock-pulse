@@ -138,6 +138,13 @@ func (s *Scraper) fetchInvestidor10Page(ctx context.Context, category, ticker st
 		return "", fmt.Errorf("investidor10 retornou status %d", resp.StatusCode)
 	}
 
+	if resp.Request != nil && resp.Request.URL != nil {
+		expectedPrefix := "/" + strings.ToLower(strings.Trim(category, "/")) + "/"
+		if !strings.HasPrefix(strings.ToLower(resp.Request.URL.Path), expectedPrefix) {
+			return "", fmt.Errorf("investidor10 redirecionou fora da categoria %s para %s", category, resp.Request.URL.Path)
+		}
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err

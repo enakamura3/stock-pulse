@@ -219,6 +219,11 @@ func TestScraper_DetectB3Category(t *testing.T) {
 		case "/acoes/unit11/":
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`<html>UNIT11 <span class="title">Setor</span><span class="value">Energia Elétrica</span></html>`))
+		case "/etfs/redr11/":
+			http.Redirect(w, r, "/fiis/redr11/", http.StatusFound)
+		case "/fiis/redr11/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html>REDR11 tipo de Fundo de Papel e do segmento Recebíveis.</html>`))
 		case "/etfs/soft11/", "/fiis/soft11/", "/acoes/soft11/":
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`<html>pagina generica sem codigo</html>`))
@@ -246,6 +251,11 @@ func TestScraper_DetectB3Category(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "acoes", cat)
 	assert.Equal(t, "Utilidades Públicas", sec)
+
+	cat, sec, err = s.DetectB3Category(context.Background(), "REDR11")
+	assert.NoError(t, err)
+	assert.Equal(t, "fiis", cat)
+	assert.Equal(t, "FII Papel — Recebíveis", sec)
 
 	cat, sec, err = s.DetectB3Category(context.Background(), "SOFT11")
 	assert.NoError(t, err)
