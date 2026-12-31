@@ -1,5 +1,6 @@
 import { Position, FixedIncomePosition, TreasuryPosition, CalculatedDividend } from '../types';
 import { MacroRates } from '../helpers';
+import { estimateAnnualFixedIncomeRate, isTaxFreeFixedIncome } from '../fixedIncomeDomain';
 
 export type ProjectionHorizon = 'short' | 'medium' | 'long';
 export type ProjectionScenario = 'conservative' | 'base' | 'optimistic';
@@ -97,39 +98,12 @@ export interface ProjectionResult {
 }
 
 const WEALTH_TARGETS = [50000, 100000, 250000, 500000, 1000000, 2000000, 5000000, 10000000];
-const TAX_FREE_FI_TYPES = new Set(['LCI', 'LCA', 'CRI', 'CRA']);
 
 function parseIsoDayMs(iso: string | undefined): number | null {
   if (!iso || iso.startsWith('0001')) return null;
   const parts = iso.split('T')[0].split('-').map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) return null;
   return Date.UTC(parts[0], parts[1] - 1, parts[2]);
-}
-
-function estimateAnnualGrossRate(
-  indexer: string,
-  rate: number,
-  cdiAnnual: number,
-  selicAnnual: number,
-  ipcaAnnual: number
-): number {
-  const idx = (indexer || '').toUpperCase();
-  if (idx === 'PREFIXADO' || idx === 'PRE') {
-    return rate / 100;
-  }
-  if (idx === 'CDI' || idx === 'POS') {
-    return (cdiAnnual / 100) * (rate / 100);
-  }
-  if (idx === 'SELIC') {
-    if (rate > 1e-6 && rate < 5) {
-      return (1 + selicAnnual / 100) * (1 + rate / 100) - 1;
-    }
-    return selicAnnual / 100;
-  }
-  if (idx === 'IPCA' || idx === 'IPCA+' || idx === 'HIBRIDO') {
-    return (1 + ipcaAnnual / 100) * (1 + rate / 100) - 1;
-  }
-  return rate / 100;
 }
 
 function formatMonthLabel(month: number): string {
@@ -388,15 +362,14 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
   fiPositions.forEach(p => {
     const val = p.net_value ?? 0;
     const indexer = p.asset?.indexer || p.asset?.debt_type || 'CDI';
-    const grossAnnual = estimateAnnualGrossRate(
+    const grossAnnual = estimateAnnualFixedIncomeRate(
       indexer,
       p.asset?.rate ?? 0,
       assumptions.cdiAnnual,
       macroRates.selicAnnual,
       assumptions.ipcaAnnual
     );
-    const assetType = (p.asset?.type || '').toUpperCase();
-    const isTaxFree = TAX_FREE_FI_TYPES.has(assetType);
+    const isTaxFree = isTaxFreeFixedIncome(p.asset?.type);
     const irFrac = isTaxFree ? 0 : (p.ir_rate && p.ir_rate > 1e-6 ? p.ir_rate / 100 : 0.15);
     const netAnnualPct = Math.max(0, grossAnnual * (1 - irFrac)) * 100;
     weightedRateSum += val * netAnnualPct;
@@ -411,7 +384,7 @@ export function computePortfolioProjections(input: ProjectionEngineInput): Proje
 
   treasuryPositions.forEach(p => {
     const val = p.net_value ?? 0;
-    const grossAnnual = estimateAnnualGrossRate(
+    const grossAnnual = estimateAnnualFixedIncomeRate(
       p.treasury_type,
       p.contracted_rate ?? 0,
       assumptions.cdiAnnual,

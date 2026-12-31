@@ -153,6 +153,7 @@ bad_date;Tesouro Prefixado 2027;COMPRA;1.0;1000.00
 2026-01-20;Tesouro Prefixado 2027;BUY;1.0;1000.00;10.5;PREFIXADO;;
 2026-01-22;Tesouro Prefixado com Juros 2033;BUY;1.0;1000.00
 2026-01-23;Tesouro IPCA+ 2045;COMPRA;1.0;2000.00
+2026-01-23;Tesouro Renda+ 2060;COMPRA;1.0;1500.00
 2026-01-24;Tesouro Titulo Sem Ano;COMPRA;1.0;1000.00
 2026-01-25;Tesouro Selic 2029;RESGATE;0.5;14100.00;0.05;SELIC;2029-01-01;false
 2026-01-26;Failing Asset;BUY;1.0;1000.00
@@ -181,7 +182,7 @@ bad_date;Tesouro Prefixado 2027;COMPRA;1.0;1000.00
 	res, err := svc.BulkAddTreasuryTransactions(ctx, "p1", file)
 	assert.NoError(t, err)
 	assert.NotNil(t, res)
-	assert.Equal(t, 7, res.Success)
+	assert.Equal(t, 8, res.Success)
 	assert.Equal(t, 1, res.Skipped)
 	assert.Len(t, res.Errors, 7)
 

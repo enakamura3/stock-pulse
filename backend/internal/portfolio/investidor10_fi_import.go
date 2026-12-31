@@ -66,14 +66,8 @@ func parseI10Date(raw string) (time.Time, error) {
 }
 
 func parseI10FITxType(rawType string) (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(rawType)) {
-	case "compra":
-		return "SUBSCRIPTION", true
-	case "venda":
-		return "REDEMPTION", true
-	default:
-		return "", false
-	}
+	txType := fixedincome.NormalizeTxType(rawType)
+	return txType, txType != ""
 }
 
 func parseI10RatePct(text string) (float64, bool) {
@@ -119,28 +113,11 @@ func parseInvestidor10FIDescription(desc string) (institution, debtType, indexer
 }
 
 func inferTreasuryType(ticker string) string {
-	upper := strings.ToUpper(ticker)
-	if strings.Contains(upper, "SELIC") || strings.Contains(upper, "LFT") {
-		return "SELIC"
-	}
-	if strings.Contains(upper, "PREFIXADO") || strings.Contains(upper, "LTN") || strings.Contains(upper, "NTN-F") {
-		return "PREFIXADO"
-	}
-	if strings.Contains(upper, "IPCA") || strings.Contains(upper, "NTN-B") || strings.Contains(upper, "RENDA+") || strings.Contains(upper, "EDUCA+") {
-		return "IPCA+"
-	}
-	return "SELIC"
+	return fixedincome.InferTreasuryType(ticker)
 }
 
 func extractYearFromI10Ticker(ticker string) int {
-	for _, word := range strings.Fields(ticker) {
-		if len(word) == 4 {
-			if y, err := strconv.Atoi(word); err == nil && y >= 2000 && y <= 2100 {
-				return y
-			}
-		}
-	}
-	return 0
+	return fixedincome.ExtractYearFromTicker(ticker)
 }
 
 func i10FISortRank(txType string) int {

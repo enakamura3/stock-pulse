@@ -11,34 +11,34 @@ import (
 )
 
 func TestTreasury_HelperFunctions(t *testing.T) {
-	// countTreasuryBusinessDays
+	// CountBusinessDays
 	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) // Thursday (New Year)
 	t2 := time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC) // Thursday
 
 	holidays := map[string]bool{"2026-01-01": true}
-	days := countTreasuryBusinessDays(t1, t2, holidays)
+	days := CountBusinessDays(t1, t2, holidays)
 	// Fri Jan 2, Mon Jan 5, Tue Jan 6, Wed Jan 7, Thu Jan 8 = 5 business days
 	assert.Equal(t, 5, days)
 
-	assert.Equal(t, 0, countTreasuryBusinessDays(t2, t1, holidays))
+	assert.Equal(t, 0, CountBusinessDays(t2, t1, holidays))
 
-	// getTreasuryIOFRate
-	assert.Equal(t, 96.0, getTreasuryIOFRate(-1))
-	assert.Equal(t, 96.0, getTreasuryIOFRate(0))
-	assert.Equal(t, 96.0, getTreasuryIOFRate(1))
-	assert.Equal(t, 93.0, getTreasuryIOFRate(2))
-	assert.Equal(t, 3.0, getTreasuryIOFRate(29))
-	assert.Equal(t, 0.0, getTreasuryIOFRate(30))
-	assert.Equal(t, 0.0, getTreasuryIOFRate(50))
+	// IOFRate
+	assert.Equal(t, 1.0, IOFRate(-1))
+	assert.Equal(t, 1.0, IOFRate(0))
+	assert.Equal(t, 0.96, IOFRate(1))
+	assert.Equal(t, 0.93, IOFRate(2))
+	assert.Equal(t, 0.03, IOFRate(29))
+	assert.Equal(t, 0.0, IOFRate(30))
+	assert.Equal(t, 0.0, IOFRate(50))
 
-	// getTreasuryIRRate
-	assert.Equal(t, 22.5, getTreasuryIRRate(100))
-	assert.Equal(t, 22.5, getTreasuryIRRate(180))
-	assert.Equal(t, 20.0, getTreasuryIRRate(200))
-	assert.Equal(t, 20.0, getTreasuryIRRate(360))
-	assert.Equal(t, 17.5, getTreasuryIRRate(500))
-	assert.Equal(t, 17.5, getTreasuryIRRate(720))
-	assert.Equal(t, 15.0, getTreasuryIRRate(721))
+	// IRRate
+	assert.Equal(t, 0.225, IRRate(100))
+	assert.Equal(t, 0.225, IRRate(180))
+	assert.Equal(t, 0.20, IRRate(200))
+	assert.Equal(t, 0.20, IRRate(360))
+	assert.Equal(t, 0.175, IRRate(500))
+	assert.Equal(t, 0.175, IRRate(720))
+	assert.Equal(t, 0.15, IRRate(721))
 }
 
 func TestTreasury_GetTreasuryPositions(t *testing.T) {

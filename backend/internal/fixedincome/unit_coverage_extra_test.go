@@ -58,6 +58,7 @@ func TestService_CoverageExtra_PositionWithHistory(t *testing.T) {
 	svc := NewService(mockRepo, nil)
 
 	sImpl := svc.(*service)
+	mockRepo.On("GetAnbimaHolidays", ctx).Return(map[string]bool{}, nil).Maybe()
 
 	// 1. GetAssetByID error
 	mockRepo.On("GetAssetByID", ctx, "a_err").Return(nil, errors.New("asset not found")).Once()
@@ -129,6 +130,7 @@ func TestService_CoverageExtra_PerformanceAndYields(t *testing.T) {
 	ctx := context.Background()
 	mockRepo := &MockFullRepo{}
 	svc := NewService(mockRepo, nil)
+	mockRepo.On("GetAnbimaHolidays", ctx).Return(nil, errors.New("holidays err")).Maybe()
 
 	subDate := time.Now().AddDate(0, -5, 0)
 	assetPre := Asset{
@@ -689,6 +691,7 @@ func TestService_CoverageExtra_Deep(t *testing.T) {
 		Date:    time.Now().AddDate(0, -1, 0),
 	}
 	mockRepo.On("GetAssetByID", ctx, "a_neg").Return(&negAsset, nil).Once()
+	mockRepo.On("GetAnbimaHolidays", ctx).Return(map[string]bool{}, nil).Maybe()
 	mockRepo.On("GetTransactionsByAsset", ctx, "a_neg").Return([]Transaction{negTx}, nil).Once()
 	pos, err := svc.GetAssetPosition(ctx, "a_neg")
 	assert.NoError(t, err)

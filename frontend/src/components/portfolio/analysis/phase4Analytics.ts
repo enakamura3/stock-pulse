@@ -6,10 +6,10 @@ import {
   TreasuryPosition,
   UnifiedTransaction,
 } from '../types';
+import { isFgcCoveredFixedIncome } from '../fixedIncomeDomain';
 
 const EPS = 1e-6;
 const DAY_MS = 86_400_000;
-const FGC_COVERED_TYPES = new Set(['CDB', 'LCI', 'LCA', 'RDB', 'LC']);
 const FGC_LIMIT = 250_000;
 const FGC_WARN_THRESHOLD = 200_000;
 const STOCK_MONTHLY_EXEMPTION_LIMIT = 20_000;
@@ -406,7 +406,7 @@ export function computePortfolioHealthScore(input: {
   const byInstitution = new Map<string, number>();
   for (const p of fiPositions) {
     const type = (p.asset?.type || '').toUpperCase();
-    if (!FGC_COVERED_TYPES.has(type)) continue;
+    if (!isFgcCoveredFixedIncome(type)) continue;
     const inst = (p.asset?.institution || 'Emissor').trim();
     byInstitution.set(inst, (byInstitution.get(inst) ?? 0) + (p.net_value || 0));
   }

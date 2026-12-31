@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Position, CalculatedDividend, FixedIncomePosition, TreasuryPosition, UnifiedTransaction } from '../types';
 import { formatMoney } from '../helpers';
+import { IR_REGRESSIVE_STEPS, isTaxFreeFixedIncome } from '../fixedIncomeDomain';
 import { SectionTitle, AnalysisCard, KPIScorecard, ProgressBar, AlertBadge, StatPill, InfoTooltip } from './sharedComponents';
 import { computeAnnualIrpfPreview } from './phase4Analytics';
 
@@ -13,20 +14,7 @@ interface TaxEfficiencySectionProps {
   kpiCurrency: string;
 }
 
-const TAX_FREE_FI_TYPES = new Set(['LCI', 'LCA', 'CRI', 'CRA']);
 const STOCK_MONTHLY_EXEMPTION_LIMIT = 20000;
-
-interface IrStepTransition {
-  threshold: number;
-  fromRate: string;
-  toRate: string;
-}
-
-const IR_STEPS: IrStepTransition[] = [
-  { threshold: 181, fromRate: '22,5%', toRate: '20,0%' },
-  { threshold: 361, fromRate: '20,0%', toRate: '17,5%' },
-  { threshold: 721, fromRate: '17,5%', toRate: '15,0%' },
-];
 
 function computeDaysInPortfolio(startDate?: string, explicitDays?: number): number | null {
   if (typeof explicitDays === 'number' && explicitDays > 0) {
@@ -44,7 +32,7 @@ function computeDaysInPortfolio(startDate?: string, explicitDays?: number): numb
 
 function findUpcomingIrDrop(days: number | null): { daysRemaining: number; fromRate: string; toRate: string } | null {
   if (days === null) return null;
-  for (const step of IR_STEPS) {
+  for (const step of IR_REGRESSIVE_STEPS) {
     if (days < step.threshold) {
       const remaining = step.threshold - days;
       if (remaining <= 45) {
@@ -90,8 +78,8 @@ export default function TaxEfficiencySection({
     const irStepAlerts: { id: string; label: string; daysRemaining: number; fromRate: string; toRate: string }[] = [];
 
     fiPositions.forEach(p => {
-      const type = (p.asset?.type || (p as any).type || '').toUpperCase();
-      if (TAX_FREE_FI_TYPES.has(type)) {
+      const type = p.asset?.type || (p as any).type || '';
+      if (isTaxFreeFixedIncome(type)) {
         isentoFI += p.net_value;
       } else {
         tributavelFI += p.net_value;
