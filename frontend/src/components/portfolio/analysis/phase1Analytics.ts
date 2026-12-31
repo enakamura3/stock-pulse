@@ -6,12 +6,12 @@ import {
   UnifiedTransaction,
 } from '../types';
 import { getAssetCategory, MacroRates } from '../helpers';
+import { isTaxFreeFixedIncome } from '../fixedIncomeDomain';
 import { classifyGeoExposure, isFII } from './constants';
 
 const EPS = 1e-6;
 const DAY_MS = 86400000;
 const YEAR_MS = 365.25 * DAY_MS;
-const TAX_FREE_FI_TYPES = new Set(['LCI', 'LCA', 'CRI', 'CRA']);
 const INFLATION_REAL_RV_TYPES = new Set(['STOCK_BR', 'FII', 'FIAGRO']);
 
 function parseIsoDayMs(iso: string | undefined): number | null {
@@ -284,8 +284,7 @@ export interface MacroStressScenariosResult {
 }
 
 function getFiNetFactor(p: FixedIncomePosition): number {
-  const assetType = (p.asset?.type || '').toUpperCase();
-  if (TAX_FREE_FI_TYPES.has(assetType)) return 1;
+  if (isTaxFreeFixedIncome(p.asset?.type)) return 1;
   const irFrac = p.ir_rate && p.ir_rate > EPS ? p.ir_rate / 100 : 0.15;
   return Math.max(0, 1 - irFrac);
 }

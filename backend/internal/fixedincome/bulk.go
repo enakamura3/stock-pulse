@@ -61,17 +61,6 @@ func parseCSVFloat(s string) (float64, error) {
 	return strconv.ParseFloat(clean, 64)
 }
 
-func normalizeFITxType(raw string) string {
-	switch strings.ToUpper(strings.TrimSpace(raw)) {
-	case "SUBSCRIPTION", "APLICACAO", "APLICAÇÃO", "APORTE", "APORTES", "BUY", "COMPRA":
-		return "SUBSCRIPTION"
-	case "REDEMPTION", "RESGATE", "SELL", "VENDA":
-		return "REDEMPTION"
-	default:
-		return ""
-	}
-}
-
 func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, file multipart.File) (*BulkImportResult, error) {
 	records, err := readCSVRecords(file)
 	if err != nil {
@@ -138,7 +127,7 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 			continue
 		}
 
-		txType := normalizeFITxType(rawTxType)
+		txType := NormalizeTxType(rawTxType)
 		if txType == "" {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: tipo '%s' inválido", lineNum, rawTxType))
 			continue
@@ -214,7 +203,7 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 				}
 				if e.AssetID == targetAsset.ID &&
 					e.Date.Format("2006-01-02") == txDateKey &&
-					normalizeFITxType(e.Type) == txType &&
+					NormalizeTxType(e.Type) == txType &&
 					math.Abs(e.Amount-amount) < 1e-6 {
 					usedExisting[j] = true
 					isDuplicate = true
@@ -275,18 +264,6 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 	return result, nil
 }
 
-func extractYearFromTicker(ticker string) int {
-	words := strings.Fields(ticker)
-	for _, w := range words {
-		if len(w) == 4 {
-			if y, err := strconv.Atoi(w); err == nil && y >= 2000 && y <= 2100 {
-				return y
-			}
-		}
-	}
-	return 0
-}
-
 func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID string, file multipart.File) (*BulkImportResult, error) {
 	records, err := readCSVRecords(file)
 	if err != nil {
@@ -333,13 +310,8 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 		formattedTxDate := txTime.Format("2006-01-02")
 
 		// Normaliza tipo de transação
-		var txType string
-		switch rawType {
-		case "SUBSCRIPTION", "APLICACAO", "APLICAÇÃO", "COMPRA", "BUY":
-			txType = "SUBSCRIPTION"
-		case "REDEMPTION", "RESGATE", "VENDA", "SELL":
-			txType = "REDEMPTION"
-		default:
+		txType := NormalizeTxType(rawType)
+		if txType == "" {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: tipo de transação '%s' inválido", lineNum, rawType))
 			continue
 		}
@@ -389,16 +361,7 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 			treasuryType = strings.ToUpper(strings.TrimSpace(row[6]))
 		}
 		if treasuryType == "" {
-			upperTicker := strings.ToUpper(ticker)
-			if strings.Contains(upperTicker, "SELIC") || strings.Contains(upperTicker, "LFT") {
-				treasuryType = "SELIC"
-			} else if strings.Contains(upperTicker, "PREFIXADO") || strings.Contains(upperTicker, "LTN") || strings.Contains(upperTicker, "NTN-F") {
-				treasuryType = "PREFIXADO"
-			} else if strings.Contains(upperTicker, "IPCA") || strings.Contains(upperTicker, "NTN-B") {
-				treasuryType = "IPCA+"
-			} else {
-				treasuryType = "SELIC"
-			}
+			treasuryType = InferTreasuryType(ticker)
 		}
 
 		maturityDateStr := ""
@@ -412,7 +375,7 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 			}
 		}
 		if maturityDateStr == "" {
-			reYear := extractYearFromTicker(ticker)
+			reYear := ExtractYearFromTicker(ticker)
 			if reYear > 0 {
 				maturityDateStr = fmt.Sprintf("%04d-01-01", reYear)
 			} else {

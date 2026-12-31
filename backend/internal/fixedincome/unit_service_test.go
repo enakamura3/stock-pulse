@@ -135,21 +135,21 @@ func TestService_DeleteTransaction(t *testing.T) {
 
 func TestService_TaxCalculations(t *testing.T) {
 	// IOF tests
-	assert.Equal(t, 100.0, calculateIOF(-5))
-	assert.Equal(t, 1.0, calculateIOF(0))
-	assert.Equal(t, 0.96, calculateIOF(1))
-	assert.Equal(t, 0.03, calculateIOF(29))
-	assert.Equal(t, 0.0, calculateIOF(30))
-	assert.Equal(t, 0.0, calculateIOF(100))
+	assert.Equal(t, 1.0, IOFRate(-5))
+	assert.Equal(t, 1.0, IOFRate(0))
+	assert.Equal(t, 0.96, IOFRate(1))
+	assert.Equal(t, 0.03, IOFRate(29))
+	assert.Equal(t, 0.0, IOFRate(30))
+	assert.Equal(t, 0.0, IOFRate(100))
 
 	// IR tests
-	assert.Equal(t, 0.225, calculateIRRate(100))
-	assert.Equal(t, 0.225, calculateIRRate(180))
-	assert.Equal(t, 0.20, calculateIRRate(181))
-	assert.Equal(t, 0.20, calculateIRRate(360))
-	assert.Equal(t, 0.175, calculateIRRate(361))
-	assert.Equal(t, 0.175, calculateIRRate(720))
-	assert.Equal(t, 0.15, calculateIRRate(721))
+	assert.Equal(t, 0.225, IRRate(100))
+	assert.Equal(t, 0.225, IRRate(180))
+	assert.Equal(t, 0.20, IRRate(181))
+	assert.Equal(t, 0.20, IRRate(360))
+	assert.Equal(t, 0.175, IRRate(361))
+	assert.Equal(t, 0.175, IRRate(720))
+	assert.Equal(t, 0.15, IRRate(721))
 }
 
 func TestService_GetPortfolioPositions(t *testing.T) {
@@ -190,6 +190,7 @@ func TestService_GetPortfolioPositions(t *testing.T) {
 	txLci := Transaction{ID: "t2", AssetID: "a2", Type: "SUBSCRIPTION", Amount: 2000, Date: startDate}
 
 	mockRepo.On("GetAssetsByPortfolio", ctx, "p1").Return([]Asset{assetPre, assetLci}, nil).Once()
+	mockRepo.On("GetAnbimaHolidays", ctx).Return(map[string]bool{}, nil).Maybe()
 	mockRepo.On("GetAssetByID", ctx, "a1").Return(&assetPre, nil)
 	mockRepo.On("GetAssetByID", ctx, "a2").Return(&assetLci, nil)
 	mockRepo.On("GetTransactionsByAsset", ctx, "a1").Return([]Transaction{txPre}, nil)
@@ -250,6 +251,7 @@ func TestService_CalculateMonthlyYields(t *testing.T) {
 
 	// Success empty
 	mockRepo.On("GetAssetsByPortfolio", ctx, "p1").Return([]Asset{}, nil).Once()
+	mockRepo.On("GetAnbimaHolidays", ctx).Return(map[string]bool{}, nil).Maybe()
 	yields, err = svc.CalculateMonthlyYields(ctx, "p1")
 	assert.NoError(t, err)
 	assert.Empty(t, yields)

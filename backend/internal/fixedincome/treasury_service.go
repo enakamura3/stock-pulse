@@ -11,50 +11,6 @@ import (
 	"github.com/onigiri/stock-pulse/backend/internal/calculator"
 )
 
-func countTreasuryBusinessDays(start, end time.Time, holidays map[string]bool) int {
-	start = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
-	if !start.Before(end) {
-		return 0
-	}
-	businessDays := 0
-	curr := start
-	for curr.Before(end) {
-		curr = curr.AddDate(0, 0, 1)
-		if curr.Weekday() != time.Saturday && curr.Weekday() != time.Sunday {
-			dateStr := curr.Format("2006-01-02")
-			if !holidays[dateStr] {
-				businessDays++
-			}
-		}
-	}
-	return businessDays
-}
-
-func getTreasuryIOFRate(days int) float64 {
-	iofRates := []float64{
-		96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3, 0,
-	}
-	if days <= 0 {
-		return 96.0
-	}
-	if days >= 30 {
-		return 0.0
-	}
-	return iofRates[days-1]
-}
-
-func getTreasuryIRRate(days int) float64 {
-	if days <= 180 {
-		return 22.5
-	} else if days <= 360 {
-		return 20.0
-	} else if days <= 720 {
-		return 17.5
-	}
-	return 15.0
-}
-
 func (s *service) loadTreasuryPrices(ctx context.Context, portfolioID string) (map[string][]TreasuryPriceRecord, map[string]map[string]float64) {
 	byAsset := make(map[string][]TreasuryPriceRecord)
 	byTicker := make(map[string]map[string]float64)
@@ -142,7 +98,7 @@ func (s *service) GetTreasuryPositions(ctx context.Context, portfolioID string) 
 		p.TotalInvested = l.RemainingQuantity * l.UnitPrice
 
 		holdingDays := int(today.Sub(l.TransactionDate).Hours() / 24)
-		busDays := countTreasuryBusinessDays(l.TransactionDate, today, holidays)
+		busDays := CountBusinessDays(l.TransactionDate, today, holidays)
 
 		if pu, ok := latestRedemptionPriceOnOrBefore(pricesByAsset[l.AssetID], today); ok {
 			p.GrossValue = l.RemainingQuantity * pu
@@ -187,8 +143,7 @@ func (s *service) GetTreasuryPositions(ctx context.Context, portfolioID string) 
 			p.B3Fee = p.GrossValue * tp.accruedFeeFactor
 		}
 
-		p.IOFTax = tp.grossYield * (getTreasuryIOFRate(tp.holdingDays) / 100.0)
-		p.IRTax = (tp.grossYield - p.IOFTax) * (getTreasuryIRRate(tp.holdingDays) / 100.0)
+		p.IOFTax, p.IRTax = CalculateTaxes(tp.grossYield, tp.holdingDays, false)
 
 		p.Taxes = p.IOFTax + p.IRTax
 		p.NetValue = p.GrossValue - p.Taxes - p.B3Fee
@@ -300,7 +255,7 @@ func (s *service) CreateTreasuryTransaction(ctx context.Context, portfolioID str
 				}
 
 				holdingDays := int(transactionDate.Sub(l.TransactionDate).Hours() / 24)
-				busDays := countTreasuryBusinessDays(l.TransactionDate, transactionDate, holidays)
+				busDays := CountBusinessDays(l.TransactionDate, transactionDate, holidays)
 
 				var valAtRedemption float64
 				if req.TreasuryType == "SELIC" {
@@ -308,7 +263,7 @@ func (s *service) CreateTreasuryTransaction(ctx context.Context, portfolioID str
 					currDate := l.TransactionDate
 					for currDate.Before(transactionDate) {
 						currDate = currDate.AddDate(0, 0, 1)
-						if currDate.Weekday() != time.Saturday && currDate.Weekday() != time.Sunday && !holidays[currDate.Format("2006-01-02")] {
+						if IsBusinessDay(currDate, holidays) {
 							rate := 10.75
 							if rVal, exists := selicRates[currDate.Format("2006-01-02")]; exists {
 								rate = rVal
@@ -348,11 +303,7 @@ func (s *service) CreateTreasuryTransaction(ctx context.Context, portfolioID str
 					b3Fee = valAtRedemption * accruedFeeFactor
 				}
 
-				iofRate := getTreasuryIOFRate(holdingDays)
-				iofTax := grossYield * (iofRate / 100.0)
-
-				irRate := getTreasuryIRRate(holdingDays)
-				irTax := (grossYield - iofTax) * (irRate / 100.0)
+				iofTax, irTax := CalculateTaxes(grossYield, holdingDays, false)
 
 				netYield := grossYield - iofTax - irTax - b3Fee
 				netVal := costBasis + netYield
@@ -723,7 +674,7 @@ func (s *service) rebuildTreasuryFIFO(ctx context.Context, tx pgx.Tx, portfolioI
 			}
 
 			holdingDays := int(redemption.TransactionDate.Sub(l.TransactionDate).Hours() / 24)
-			busDays := countTreasuryBusinessDays(l.TransactionDate, redemption.TransactionDate, holidays)
+			busDays := CountBusinessDays(l.TransactionDate, redemption.TransactionDate, holidays)
 
 			var valAtRedemption float64
 			if treasuryType == "SELIC" {
@@ -731,7 +682,7 @@ func (s *service) rebuildTreasuryFIFO(ctx context.Context, tx pgx.Tx, portfolioI
 				currDate := l.TransactionDate
 				for currDate.Before(redemption.TransactionDate) {
 					currDate = currDate.AddDate(0, 0, 1)
-					if currDate.Weekday() != time.Saturday && currDate.Weekday() != time.Sunday && !holidays[currDate.Format("2006-01-02")] {
+					if IsBusinessDay(currDate, holidays) {
 						rate := 10.75
 						if rVal, exists := selicRates[currDate.Format("2006-01-02")]; exists {
 							rate = rVal
@@ -771,11 +722,7 @@ func (s *service) rebuildTreasuryFIFO(ctx context.Context, tx pgx.Tx, portfolioI
 				b3Fee = valAtRedemption * accruedFeeFactor
 			}
 
-			iofRate := getTreasuryIOFRate(holdingDays)
-			iofTax := grossYield * (iofRate / 100.0)
-
-			irRate := getTreasuryIRRate(holdingDays)
-			irTax := (grossYield - iofTax) * (irRate / 100.0)
+			iofTax, irTax := CalculateTaxes(grossYield, holdingDays, false)
 
 			netYield := grossYield - iofTax - irTax - b3Fee
 			netVal := costBasis + netYield
@@ -846,9 +793,7 @@ func (s *service) GetTreasuryMonthlyYields(ctx context.Context, portfolioID stri
 
 		currDate := startDate
 		for !currDate.After(limitDate) {
-			if currDate.Weekday() != time.Saturday &&
-				currDate.Weekday() != time.Sunday &&
-				!holidays[currDate.Format("2006-01-02")] {
+			if IsBusinessDay(currDate, holidays) {
 
 				var dailyFactor float64
 				if treasuryType == "SELIC" {
@@ -877,7 +822,7 @@ func (s *service) GetTreasuryMonthlyYields(ctx context.Context, portfolioID stri
 			}
 			lastDay := monthlyLastDay[monthStr]
 			daysHeld := int(lastDay.Sub(startDate).Hours() / 24)
-			irRate := calculateIRRate(daysHeld)
+			irRate := IRRate(daysHeld)
 			allYields = append(allYields, MonthlyYield{
 				AssetID:     lot.AssetID,
 				AssetName:   ticker,

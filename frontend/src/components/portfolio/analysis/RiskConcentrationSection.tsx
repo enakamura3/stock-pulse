@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Position, FixedIncomePosition, PerformancePoint, TreasuryPosition } from '../types';
 import { formatMoney } from '../helpers';
+import { isFgcCoveredFixedIncome } from '../fixedIncomeDomain';
 import { isFII, isRendaVariavel } from './constants';
 import { SectionTitle, AnalysisCard, KPIScorecard, AssetRiskDetailRow, AlertBadge } from './sharedComponents';
 import TickerLink, { buildTickerHref } from '@/components/ui/TickerLink';
@@ -14,7 +15,6 @@ interface RiskConcentrationSectionProps {
   kpiCurrency: string;
 }
 
-const FGC_COVERED_TYPES = new Set(['CDB', 'LCI', 'LCA', 'RDB', 'LC']);
 const FGC_LIMIT = 250000;
 const FGC_WARN_THRESHOLD = 200000;
 
@@ -280,7 +280,7 @@ export default function RiskConcentrationSection({
     const byIssuer: Record<string, number> = {};
     fiPositions.forEach(p => {
       const assetType = (p.asset?.type || (p as any).type || '').toUpperCase();
-      if (!FGC_COVERED_TYPES.has(assetType)) return;
+      if (!isFgcCoveredFixedIncome(assetType)) return;
       const issuer = (p.asset?.institution || (p as any).institution || 'Emissor').trim();
       byIssuer[issuer] = (byIssuer[issuer] || 0) + (p.net_value ?? 0);
     });
