@@ -876,10 +876,6 @@ func (s *Service) validateSellQuantity(ctx context.Context, userID, portfolioID,
 	return validateSellQuantityFromTxs(txs, assetID, ticker, excludeTxID, sellQty, executedAt)
 }
 
-func filterAndSortAssetTxs(txs []Transaction, assetID, ticker, excludeTxID string) []Transaction {
-	return FilterAssetTransactions(txs, assetID, ticker, excludeTxID)
-}
-
 func validateSellQuantityFromTxs(txs []Transaction, assetID, ticker, excludeTxID string, sellQty float64, executedAt time.Time) error {
 	return ValidateSellFromTransactions(txs, assetID, ticker, excludeTxID, sellQty, executedAt)
 }
