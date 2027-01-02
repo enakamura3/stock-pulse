@@ -207,7 +207,7 @@ func TestService_Investidor10Import_DynamicGroups_FIAndTreasury(t *testing.T) {
 
 	// 1. When fiService is nil, FI & Treasury are skipped with explicit warnings
 	sNoFI, repoNoFI, _, _ := setupServiceTest()
-	sNoFI.i10BaseURL = i10Srv.URL
+	sNoFI.i10Client = &Investidor10Client{i10BaseURL: i10Srv.URL}
 	repoNoFI.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
 	repoNoFI.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)
 	prevNoFI, err := sNoFI.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
@@ -219,7 +219,7 @@ func TestService_Investidor10Import_DynamicGroups_FIAndTreasury(t *testing.T) {
 	s, repo, ms, _ := setupServiceTest()
 	fiMock := new(mockI10FIService)
 	s.fiService = fiMock
-	s.i10BaseURL = i10Srv.URL
+	s.i10Client = &Investidor10Client{i10BaseURL: i10Srv.URL}
 	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
 	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)
 
@@ -349,8 +349,8 @@ func TestService_FetchInvestidor10Entries_MidPaginationErrors(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			s := &Service{i10BaseURL: srv.URL}
-			_, err := s.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+			client := &Investidor10Client{i10BaseURL: srv.URL}
+			_, err := client.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 			assert.Error(t, err)
 		})
 	}
