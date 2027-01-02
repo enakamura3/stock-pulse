@@ -37,6 +37,10 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 		return nil, err
 	}
 
+	return s.calculateDividendsFromTransactions(ctx, baseCurrency, transactions), nil
+}
+
+func (s *Service) calculateDividendsFromTransactions(ctx context.Context, baseCurrency string, transactions []Transaction) []CalculatedDividend {
 	// Agrupa transações por ativo (Ticker)
 	txsByTicker := make(map[string][]Transaction)
 	for _, tx := range transactions {
@@ -114,5 +118,5 @@ func (s *Service) GetPortfolioDividends(ctx context.Context, portfolioID, userID
 		return results[i].PaymentDate.After(results[j].PaymentDate)
 	})
 
-	return results, nil
+	return results
 }

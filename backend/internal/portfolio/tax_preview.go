@@ -2,7 +2,9 @@ package portfolio
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"sort"
 	"strings"
@@ -15,12 +17,15 @@ import (
 const (
 	stockMonthlyExemptionLimit = 20000.0
 
-	taxClassActionsB3  = "Ações B3"
-	taxClassFIIFiagro  = "FIIs / FIAGRO"
-	taxClassExterior   = "Exterior / BDR / ETF"
+	taxClassActionsB3 = "Ações B3"
+	taxClassFIIFiagro = "FIIs / FIAGRO"
+	taxClassExterior  = "Exterior / BDR / ETF"
 )
 
-var allTaxClasses = []string{taxClassActionsB3, taxClassFIIFiagro, taxClassExterior}
+var (
+	allTaxClasses = []string{taxClassActionsB3, taxClassFIIFiagro, taxClassExterior}
+	brtFixedZone  = time.FixedZone("BRT", -3*3600)
+)
 
 // IrpfClassYearSummary agrega vendas, lucro/prejuízo realizado e prejuízo compensável por classe fiscal em um ano.
 type IrpfClassYearSummary struct {
@@ -87,6 +92,13 @@ func irpfTxSortRank(txType string) int {
 	return 1
 }
 
+func taxAssetKey(tx Transaction) string {
+	if tx.AssetID != "" {
+		return tx.AssetID
+	}
+	return market.CleanTicker(tx.Ticker)
+}
+
 type monthlyClassStat struct {
 	year     int
 	month    int
@@ -103,26 +115,37 @@ type divYearBucket struct {
 	jcpIRWithheld   float64
 }
 
-// GetPortfolioTaxPreview calcula a prévia anual de IRPF da carteira reutilizando o PositionCalculator.
+type taxAssetEntry struct {
+	assetID   string
+	ticker    string
+	name      string
+	assetType string
+	currency  string
+	calc      PositionCalculator
+}
+
+// GetPortfolioTaxPreview calcula a prévia anual de IRPF da carteira reutilizando o PositionCalculator
+// em uma única leitura de carteira/transações e sem efeitos colaterais de enriquecimento de setor/fundamentos.
 func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioID string) (*TaxPreviewResponse, error) {
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(portfolioID) == "" {
 		return nil, fmt.Errorf("usuário e carteira são obrigatórios")
 	}
 
-	_, positions, err := s.GetPortfolioDetails(ctx, portfolioID, userID)
+	p, err := s.repo.GetPortfolioByID(ctx, portfolioID, userID)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("carteira não encontrada ou acesso não autorizado")
+	}
+	baseCurrency := "BRL"
+	if p != nil && p.BaseCurrency != "" {
+		baseCurrency = p.BaseCurrency
 	}
 
-	txs, err := s.GetPortfolioTransactions(ctx, portfolioID, userID)
+	txs, err := s.repo.GetTransactionsByPortfolioID(ctx, portfolioID, userID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("erro ao carregar transações da carteira: %w", err)
 	}
 
-	divs, err := s.GetPortfolioDividends(ctx, portfolioID, userID)
-	if err != nil {
-		return nil, err
-	}
+	divs := s.calculateDividendsFromTransactions(ctx, baseCurrency, txs)
 
 	yearsSet := make(map[int]bool)
 	divByYear := make(map[int]*divYearBucket)
@@ -142,6 +165,7 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 			bucket = &divYearBucket{}
 			divByYear[year] = bucket
 		}
+		assetType := strings.ToUpper(strings.TrimSpace(d.AssetType))
 		if strings.Contains(strings.ToLower(d.Type), "jcp") {
 			bucket.jcpNet += d.NetAmount
 			withheld := (d.NetAmount / 0.85) * 0.15
@@ -149,7 +173,7 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 				withheld = d.GrossAmount - d.NetAmount
 			}
 			bucket.jcpIRWithheld += withheld
-		} else if d.AssetType == "FII" || d.AssetType == "FIAGRO" {
+		} else if assetType == "FII" || assetType == "FIAGRO" {
 			bucket.fiiYields += d.NetAmount
 		} else {
 			bucket.exemptDividends += d.NetAmount
@@ -178,7 +202,7 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 		return validTxs[i].CreatedAt.Before(validTxs[j].CreatedAt)
 	})
 
-	calcs := make(map[string]*PositionCalculator)
+	assets := make(map[string]*taxAssetEntry)
 	monthlyStats := make(map[string]*monthlyClassStat)
 
 	for _, tx := range validTxs {
@@ -186,15 +210,22 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 		month := int(tx.ExecutedAt.Month())
 		yearsSet[year] = true
 
-		key := market.CleanTicker(tx.Ticker)
-		calc, ok := calcs[key]
+		key := taxAssetKey(tx)
+		entry, ok := assets[key]
 		if !ok {
-			calc = &PositionCalculator{}
-			calcs[key] = calc
+			entry = &taxAssetEntry{
+				assetID:   tx.AssetID,
+				ticker:    tx.Ticker,
+				name:      tx.AssetName,
+				assetType: tx.AssetType,
+				currency:  tx.Currency,
+			}
+			assets[key] = entry
 		}
 
-		prevPnL := calc.RealizedPnL
-		calc.Apply(tx)
+		prevQty := entry.calc.Quantity
+		prevPnL := entry.calc.RealizedPnL
+		entry.calc.Apply(tx)
 
 		if tx.Type != "SELL" {
 			continue
@@ -205,7 +236,11 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 			fx = 1.0
 		}
 		saleProceeds := math.Max(0, ((tx.Quantity*tx.UnitPrice)-tx.Fee)*fx)
-		pnl := calc.RealizedPnL - prevPnL
+		// Para vendas órfãs (sem histórico prévio de compra), assume custo zero para manter consistência com sales_volume.
+		pnl := saleProceeds
+		if prevQty > calculator.FinancialEpsilon {
+			pnl = entry.calc.RealizedPnL - prevPnL
+		}
 
 		taxClass := ClassifyTaxAssetClass(tx.AssetType, tx.Currency)
 		statKey := fmt.Sprintf("%s|%04d-%02d", taxClass, year, month)
@@ -228,7 +263,7 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 
 	years := make([]int, 0, len(yearsSet))
 	if len(yearsSet) == 0 {
-		years = append(years, time.Now().UTC().Year())
+		years = append(years, time.Now().In(brtFixedZone).Year())
 	} else {
 		for y := range yearsSet {
 			years = append(years, y)
@@ -300,51 +335,58 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 		}
 	}
 
-	bensEDireitos := make([]IrpfAssetCostBasisItem, 0, len(positions))
-	for _, p := range positions {
-		if p.TotalCost <= calculator.FinancialEpsilon {
+	bensEDireitos := make([]IrpfAssetCostBasisItem, 0, len(assets))
+	for _, entry := range assets {
+		if !entry.calc.IsActive() || entry.calc.TotalCost <= calculator.FinancialEpsilon {
 			continue
 		}
-		idKey := p.AssetID
+		idKey := entry.assetID
 		if idKey == "" {
-			idKey = p.Ticker
+			idKey = entry.ticker
 		}
-		label := p.Name
+		label := entry.name
 		if label == "" {
-			label = p.Ticker
+			label = entry.ticker
 		}
-		currentVal := p.CurrentValue
-		if currentVal <= calculator.FinancialEpsilon {
-			currentVal = p.TotalCost
+		currentVal := entry.calc.TotalCost
+		if quote, errQ := s.marketService.GetQuote(ctx, entry.ticker); errQ == nil && quote != nil && quote.Price > calculator.FinancialEpsilon {
+			rate := 1.0
+			if entry.currency != "" && entry.currency != baseCurrency {
+				rate = s.getCurrencyRate(ctx, entry.currency, baseCurrency)
+			}
+			val, _, _ := calculator.CalculatePositionMetrics(entry.calc.Quantity, quote.Price, entry.calc.TotalCost, rate)
+			currentVal = val
 		}
 		bensEDireitos = append(bensEDireitos, IrpfAssetCostBasisItem{
 			ID:           "rv-" + idKey,
-			Category:     p.Type,
-			Ticker:       p.Ticker,
+			Category:     entry.assetType,
+			Ticker:       entry.ticker,
 			Label:        label,
-			Quantity:     p.Quantity,
-			AvgPrice:     p.AveragePrice,
-			TotalCost:    p.TotalCost,
+			Quantity:     entry.calc.Quantity,
+			AvgPrice:     entry.calc.AvgPrice,
+			TotalCost:    entry.calc.TotalCost,
 			CurrentValue: currentVal,
 		})
 	}
 
 	if s.fiService != nil {
-		if fiPos, err := s.fiService.GetPortfolioPositions(ctx, portfolioID); err == nil {
-			for _, p := range fiPos {
-				if p.TotalInvested <= calculator.FinancialEpsilon {
+		if fiPos, errFI := s.fiService.GetPortfolioPositions(ctx, portfolioID); errFI != nil {
+			slog.WarnContext(ctx, "falha ao buscar posições de renda fixa para prévia de IRPF", slog.String("portfolio_id", portfolioID), slog.Any("error", errFI))
+		} else {
+			for _, fp := range fiPos {
+				if fp.TotalInvested <= calculator.FinancialEpsilon {
 					continue
 				}
-				inst := p.Asset.Institution
+				inst := fp.Asset.Institution
 				if inst == "" {
 					inst = "Renda Fixa"
 				}
-				fiType := p.Asset.Type
+				fiType := fp.Asset.Type
 				if fiType == "" {
 					fiType = "RF"
 				}
 				label := fmt.Sprintf("%s (%s)", inst, fiType)
-				idKey := p.Asset.ID
+				idKey := fp.Asset.ID
 				if idKey == "" {
 					idKey = label
 				}
@@ -354,26 +396,28 @@ func (s *Service) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioI
 					Ticker:       label,
 					Label:        label,
 					Quantity:     1,
-					AvgPrice:     p.TotalInvested,
-					TotalCost:    p.TotalInvested,
-					CurrentValue: p.NetValue,
+					AvgPrice:     fp.TotalInvested,
+					TotalCost:    fp.TotalInvested,
+					CurrentValue: fp.NetValue,
 				})
 			}
 		}
-		if tdPos, err := s.fiService.GetTreasuryPositions(ctx, portfolioID); err == nil {
-			for _, p := range tdPos {
-				if p.TotalInvested <= calculator.FinancialEpsilon {
+		if tdPos, errTD := s.fiService.GetTreasuryPositions(ctx, portfolioID); errTD != nil {
+			slog.WarnContext(ctx, "falha ao buscar posições do tesouro para prévia de IRPF", slog.String("portfolio_id", portfolioID), slog.Any("error", errTD))
+		} else {
+			for _, tp := range tdPos {
+				if tp.TotalInvested <= calculator.FinancialEpsilon {
 					continue
 				}
 				bensEDireitos = append(bensEDireitos, IrpfAssetCostBasisItem{
-					ID:           "td-" + p.TransactionID,
+					ID:           "td-" + tp.TransactionID,
 					Category:     "TESOURO",
-					Ticker:       p.Ticker,
-					Label:        p.Ticker,
-					Quantity:     p.Quantity,
-					AvgPrice:     p.UnitPrice,
-					TotalCost:    p.TotalInvested,
-					CurrentValue: p.NetValue,
+					Ticker:       tp.Ticker,
+					Label:        tp.Ticker,
+					Quantity:     tp.Quantity,
+					AvgPrice:     tp.UnitPrice,
+					TotalCost:    tp.TotalInvested,
+					CurrentValue: tp.NetValue,
 				})
 			}
 		}

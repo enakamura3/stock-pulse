@@ -389,7 +389,9 @@ describe('PortfolioAnalysis', () => {
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/performance?period=ALL', { cache: 'no-store' });
       expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/market-insights', { cache: 'no-store' });
+      expect(apiFetch).toHaveBeenCalledWith('/portfolios/p1/tax-preview', { cache: 'no-store' });
       expect(screen.getByTestId('range-52w-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('irpf-annual-preview')).toBeInTheDocument();
     });
 
     // All-time dividends = 100 + 200 + 50 = R$ 350,00
@@ -502,5 +504,124 @@ describe('PortfolioAnalysis', () => {
     expect(screen.getByTestId('consolidated-period-range')).toHaveTextContent(/Desde o início da carteira/);
     expect(screen.getByTestId('overview-period-return-money')).toHaveClass('text-danger');
     expect(screen.getByText(/Alocação Estratégica/i)).toBeInTheDocument();
+  });
+
+  it('refetches tax-preview when portfolio inputs change and falls back on non-ok or network errors', async () => {
+    let taxCall = 0;
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (url.includes('/tax-preview')) {
+        taxCall += 1;
+        if (taxCall === 1) {
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                years: [2026],
+                by_year: {
+                  '2026': {
+                    year: 2026,
+                    exempt_dividends: 777,
+                    fii_yields: 0,
+                    jcp_net: 0,
+                    jcp_ir_withheld: 0,
+                    rf_accrued_yields: 0,
+                    classes: [],
+                  },
+                },
+                bens_e_direitos: [],
+                total_cost_basis: 0,
+                has_any_data: true,
+              }),
+          });
+        }
+        if (taxCall === 2) {
+          return Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
+        }
+        return Promise.reject(new Error('network error'));
+      }
+      if (url.includes('/market-insights')) {
+        return Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    const baseProps = {
+      portfolioId: 'p1',
+      positions: [] as any[],
+      dividends: [] as any[],
+      fiPositions: [] as any[],
+      treasuryPositions: [] as any[],
+      performanceData: [] as any[],
+      kpiCurrency: 'BRL',
+    };
+
+    const { rerender } = render(<PortfolioAnalysis {...baseProps} transactions={[]} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('irpf-annual-preview')).toHaveTextContent(/777,00/);
+    });
+
+    rerender(
+      <PortfolioAnalysis
+        {...baseProps}
+        transactions={[
+          {
+            id: 'tx-1',
+            portfolio_id: 'p1',
+            module: 'RV',
+            date: '2026-05-10',
+            asset_name: 'PETR4',
+            asset_type: 'STOCK_BR',
+            type: 'BUY',
+            quantity: 10,
+            unit_price: 30,
+            exchange_rate: 1,
+            total_value: 300,
+            currency: 'BRL',
+          },
+        ] as any}
+      />
+    );
+    await waitFor(() => {
+      expect(taxCall).toBe(2);
+    });
+
+    rerender(
+      <PortfolioAnalysis
+        {...baseProps}
+        transactions={[
+          {
+            id: 'tx-1',
+            portfolio_id: 'p1',
+            module: 'RV',
+            date: '2026-05-10',
+            asset_name: 'PETR4',
+            asset_type: 'STOCK_BR',
+            type: 'BUY',
+            quantity: 10,
+            unit_price: 30,
+            exchange_rate: 1,
+            total_value: 300,
+            currency: 'BRL',
+          },
+          {
+            id: 'tx-2',
+            portfolio_id: 'p1',
+            module: 'RV',
+            date: '2026-06-10',
+            asset_name: 'PETR4',
+            asset_type: 'STOCK_BR',
+            type: 'BUY',
+            quantity: 5,
+            unit_price: 32,
+            exchange_rate: 1,
+            total_value: 160,
+            currency: 'BRL',
+          },
+        ] as any}
+      />
+    );
+    await waitFor(() => {
+      expect(taxCall).toBe(3);
+    });
   });
 });

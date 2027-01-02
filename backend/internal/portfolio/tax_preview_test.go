@@ -85,41 +85,32 @@ func TestTaxPreview_Service(t *testing.T) {
 		_, err = s.GetPortfolioTaxPreview(context.Background(), "u1", "p-err1")
 		assert.Error(t, err)
 
-		// Details succeeds, GetPortfolioTransactions fails on second GetTransactionsByPortfolioID
 		repo.On("GetPortfolioByID", mock.Anything, "p-err2", "u1").Return(&Portfolio{ID: "p-err2", BaseCurrency: "BRL"}, nil).Once()
-		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-err2", "u1").Return([]Transaction{}, nil).Once()
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-err2", "u1").Return(nil, errors.New("tx err")).Once()
 		_, err = s.GetPortfolioTaxPreview(context.Background(), "u1", "p-err2")
 		assert.Error(t, err)
-
-		// Details and Transactions succeed, GetPortfolioDividends fails on second GetPortfolioByID
-		repo.On("GetPortfolioByID", mock.Anything, "p-err3", "u1").Return(&Portfolio{ID: "p-err3", BaseCurrency: "BRL"}, nil).Once()
-		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-err3", "u1").Return([]Transaction{}, nil).Twice()
-		repo.On("GetPortfolioByID", mock.Anything, "p-err3", "u1").Return(nil, errors.New("div auth err")).Once()
-		_, err = s.GetPortfolioTaxPreview(context.Background(), "u1", "p-err3")
-		assert.Error(t, err)
 	})
 
-	t.Run("Empty portfolio returns fallback current year", func(t *testing.T) {
+	t.Run("Empty portfolio returns fallback current BRT year", func(t *testing.T) {
 		s, repo, _, _ := setupServiceTest()
-		repo.On("GetPortfolioByID", mock.Anything, "p-empty", "u1").Return(&Portfolio{ID: "p-empty", BaseCurrency: "BRL"}, nil)
-		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-empty", "u1").Return([]Transaction{}, nil)
+		repo.On("GetPortfolioByID", mock.Anything, "p-empty", "u1").Return(&Portfolio{ID: "p-empty", BaseCurrency: ""}, nil).Once()
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-empty", "u1").Return([]Transaction{}, nil).Once()
 
 		res, err := s.GetPortfolioTaxPreview(context.Background(), "u1", "p-empty")
 		assert.NoError(t, err)
 		assert.False(t, res.HasAnyData)
-		assert.Equal(t, []int{time.Now().UTC().Year()}, res.Years)
+		assert.Equal(t, []int{time.Now().In(brtFixedZone).Year()}, res.Years)
 		assert.Empty(t, res.BensEDireitos)
 	})
 
-	t.Run("Full IRPF preview with PositionCalculator, dividends, loss pool carry-forward, and FI/TD", func(t *testing.T) {
+	t.Run("Full IRPF preview with PositionCalculator, orphan sell, FX quote, dividends, loss pool, and FI/TD", func(t *testing.T) {
 		repo := new(MockPortfolioRepo)
 		ms := new(MockMarketService)
 		mp := new(MockMarketProvider)
 		fi := new(MockFixedIncomeService)
 		s := NewService(repo, ms, mp, fi, &dummyUOW{})
 
-		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
+		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil).Once()
 
 		d2024Jan := time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC)
 		d2024Feb := time.Date(2024, 2, 10, 0, 0, 0, 0, time.UTC)
@@ -127,8 +118,8 @@ func TestTaxPreview_Service(t *testing.T) {
 		d2025Jan := time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)
 
 		txs := []Transaction{
-			// Invalid / ignored zero-date transaction
-			{ID: "tx-zero", AssetID: "a1", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 0, UnitPrice: 10, ExecutedAt: time.Time{}},
+			// Invalid / ignored zero-date transaction even with positive quantity
+			{ID: "tx-zero", AssetID: "a1", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 10, ExecutedAt: time.Time{}},
 			// Same-day ordering: SPLIT (rank 0), BUY (rank 1), SELL (rank 2)
 			{ID: "tx-buy-1", AssetID: "a1", Ticker: "PETR4.SA", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 40, TotalCost: 4000, ExchangeRate: 0, ExecutedAt: d2024Jan, CreatedAt: d2024Jan.Add(time.Minute)},
 			{ID: "tx-buy-1b", AssetID: "a1", Ticker: "PETR4.SA", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 40, TotalCost: 4000, ExchangeRate: 1, ExecutedAt: d2024Jan, CreatedAt: d2024Jan.Add(2 * time.Minute)},
@@ -140,19 +131,21 @@ func TestTaxPreview_Service(t *testing.T) {
 			// Taxable gain in 2025-01 (sales = 25000 > 20000, gain = 1000 -> pool 2000 -> 1000)
 			{ID: "tx-buy-3", AssetID: "a1", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 1000, UnitPrice: 24, TotalCost: 24000, ExchangeRate: 1, ExecutedAt: d2025Jan, CreatedAt: d2025Jan},
 			{ID: "tx-sell-tax", AssetID: "a1", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL", Type: "SELL", Quantity: 1000, UnitPrice: 25, TotalCost: 25000, ExchangeRate: 1, ExecutedAt: d2025Jan, CreatedAt: d2025Jan.Add(time.Minute)},
-			// Split and remaining open position with empty AssetID/Name and zero quote
-			{ID: "tx-buy-fii", AssetID: "", Ticker: "ABCD11", AssetName: "", AssetType: "FII", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 100, TotalCost: 1000, ExchangeRate: 1, ExecutedAt: d2024Jan},
-			{ID: "tx-split-fii", AssetID: "", Ticker: "ABCD11", AssetType: "FII", Currency: "BRL", Type: "SPLIT", Quantity: 2, UnitPrice: 0, ExchangeRate: 1, ExecutedAt: d2024Jan},
+			// Orphan sell in 2025-01 (no prior buy -> pnl equals saleProceeds = 200)
+			{ID: "tx-sell-orphan", AssetID: "a-orph", Ticker: "ORPH3", AssetType: "STOCK_BR", Currency: "BRL", Type: "SELL", Quantity: 10, UnitPrice: 20, TotalCost: 200, ExchangeRate: 1, ExecutedAt: d2025Jan},
+			// Split and remaining open position with empty AssetID/Name (quote error fallback to TotalCost)
+			{ID: "tx-buy-fii", AssetID: "", Ticker: "ABCD11", AssetName: "", AssetType: " fii ", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 100, TotalCost: 1000, ExchangeRate: 1, ExecutedAt: d2024Jan},
+			{ID: "tx-split-fii", AssetID: "", Ticker: "ABCD11", AssetType: " fii ", Currency: "BRL", Type: "SPLIT", Quantity: 2, UnitPrice: 0, ExchangeRate: 1, ExecutedAt: d2024Jan},
+			// USD open position to cover live quote + FX conversion in Bens e Direitos
+			{ID: "tx-buy-usd", AssetID: "a-usd", Ticker: "AAPL", AssetName: "Apple", AssetType: "STOCK_US", Currency: "USD", Type: "BUY", Quantity: 2, UnitPrice: 100, TotalCost: 1000, ExchangeRate: 5.0, ExecutedAt: d2024Jan},
 			// Zero-cost open position skipped from Bens e Direitos
 			{ID: "tx-bonus-zero", AssetID: "a-zero-cost", Ticker: "FREE3", AssetType: "STOCK_BR", Currency: "BRL", Type: "BONUS", Quantity: 5, UnitPrice: 0, TotalCost: 0, ExchangeRate: 1, ExecutedAt: d2024Jan},
 		}
-		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil).Once()
 
-		ms.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{Ticker: "PETR4.SA", Price: 30, Currency: "BRL"}, nil)
-		ms.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Ticker: "PETR4", Price: 30, Currency: "BRL"}, nil)
-		ms.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Ticker: "ABCD11", Price: 0, Currency: "BRL"}, nil)
-		ms.On("GetQuote", mock.Anything, "FREE3").Return(&market.Quote{Ticker: "FREE3", Price: 10, Currency: "BRL"}, nil)
-		ms.On("GetFundamentals", mock.Anything, mock.Anything).Return(&market.Fundamentals{}, nil)
+		ms.On("GetQuote", mock.Anything, "ABCD11").Return((*market.Quote)(nil), errors.New("quote err")).Once()
+		ms.On("GetQuote", mock.Anything, "AAPL").Return(&market.Quote{Ticker: "AAPL", Price: 110, Currency: "USD"}, nil).Once()
+		ms.On("GetQuote", mock.Anything, "USDBRL=X").Return(&market.Quote{Ticker: "USDBRL=X", Price: 5.5, Currency: "BRL"}, nil).Once()
 
 		repo.On("GetAssetEvents", mock.Anything, "a1").Return([]AssetEvent{
 			// Ignored: zero amount on valid date
@@ -164,35 +157,69 @@ func TestTaxPreview_Service(t *testing.T) {
 			// JCP with Gross == Net (inferred 15% withholding)
 			{AssetID: "a1", Type: "JCP", GrossAmount: 0.85, NetAmount: 0.85, CumDate: d2024Jan, PaymentDate: d2024Mar},
 		}, nil)
+		repo.On("GetAssetEvents", mock.Anything, "a-orph").Return([]AssetEvent{}, nil)
 		repo.On("GetAssetEvents", mock.Anything, "").Return([]AssetEvent{
 			{AssetID: "", Type: "Rendimento", GrossAmount: 1.0, NetAmount: 1.0, CumDate: d2024Jan, PaymentDate: d2024Feb},
 		}, nil)
+		repo.On("GetAssetEvents", mock.Anything, "a-usd").Return([]AssetEvent{}, nil)
 		repo.On("GetAssetEvents", mock.Anything, "a-zero-cost").Return([]AssetEvent{}, nil)
 
 		fi.On("GetPortfolioPositions", mock.Anything, "p1").Return([]fixedincome.Position{
 			{TotalInvested: 0},
 			{Asset: fixedincome.Asset{}, TotalInvested: 5000, NetValue: 5500},
-		}, nil)
+		}, nil).Once()
 		fi.On("GetTreasuryPositions", mock.Anything, "p1").Return([]fixedincome.TreasuryPosition{
 			{TotalInvested: 0},
 			{TransactionID: "td1", Ticker: "Tesouro Selic 2029", Quantity: 1, UnitPrice: 3000, TotalInvested: 3000, NetValue: 3200},
-		}, nil)
+		}, nil).Once()
 
 		res, err := s.GetPortfolioTaxPreview(context.Background(), "u1", "p1")
 		assert.NoError(t, err)
 		assert.True(t, res.HasAnyData)
 		assert.Equal(t, []int{2025, 2024}, res.Years)
-		assert.Len(t, res.BensEDireitos, 3) // FI (5000), TD (3000), ABCD11 (1000) sorted desc
-		assert.InDelta(t, 9000.0, res.TotalCostBasis, 1e-6)
+		assert.Len(t, res.BensEDireitos, 4) // FI (5000), TD (3000), ABCD11 (1000), AAPL (1000) sorted desc
+		assert.InDelta(t, 10000.0, res.TotalCostBasis, 1e-6)
+
+		var foundUSD bool
+		for _, item := range res.BensEDireitos {
+			if item.Ticker == "AAPL" {
+				foundUSD = true
+				assert.InDelta(t, 1210.0, item.CurrentValue, 1e-6) // 2 * 110 * 5.5
+			}
+		}
+		assert.True(t, foundUSD)
 
 		y2024 := res.ByYear[2024]
 		assert.Greater(t, y2024.ExemptDividends, 0.0)
+		assert.Greater(t, y2024.FIIYields, 0.0)
 		assert.Greater(t, y2024.JCPNet, 0.0)
 		assert.Greater(t, y2024.JCPIRWithheld, 0.0)
 		assert.InDelta(t, 2000.0, y2024.Classes[0].AccumulatedLossEndOfYear, 1e-6)
 
 		y2025 := res.ByYear[2025]
-		assert.InDelta(t, 1000.0, y2025.Classes[0].AccumulatedLossEndOfYear, 1e-6)
-		assert.InDelta(t, 25000.0, y2025.Classes[0].SalesVolume, 1e-6)
+		// 2025-01 taxable gain: 1000 (PETR4) + 200 (ORPH3) = 1200 -> pool 2000 - 1200 = 800
+		assert.InDelta(t, 800.0, y2025.Classes[0].AccumulatedLossEndOfYear, 1e-6)
+		assert.InDelta(t, 25200.0, y2025.Classes[0].SalesVolume, 1e-6)
+
+		repo.AssertNumberOfCalls(t, "GetPortfolioByID", 1)
+		repo.AssertNumberOfCalls(t, "GetTransactionsByPortfolioID", 1)
+	})
+
+	t.Run("FI and Treasury errors are logged without failing response", func(t *testing.T) {
+		repo := new(MockPortfolioRepo)
+		ms := new(MockMarketService)
+		mp := new(MockMarketProvider)
+		fi := new(MockFixedIncomeService)
+		s := NewService(repo, ms, mp, fi, &dummyUOW{})
+
+		repo.On("GetPortfolioByID", mock.Anything, "p-fi-err", "u1").Return(&Portfolio{ID: "p-fi-err", BaseCurrency: "BRL"}, nil).Once()
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-fi-err", "u1").Return([]Transaction{}, nil).Once()
+		fi.On("GetPortfolioPositions", mock.Anything, "p-fi-err").Return(nil, errors.New("fi db err")).Once()
+		fi.On("GetTreasuryPositions", mock.Anything, "p-fi-err").Return(nil, errors.New("td db err")).Once()
+
+		res, err := s.GetPortfolioTaxPreview(context.Background(), "u1", "p-fi-err")
+		assert.NoError(t, err)
+		assert.False(t, res.HasAnyData)
+		assert.Empty(t, res.BensEDireitos)
 	})
 }
