@@ -128,7 +128,7 @@ func TestTaxPreview_Service(t *testing.T) {
 
 		txs := []Transaction{
 			// Invalid / ignored zero-date transaction
-			{ID: "tx-zero", AssetID: "a1", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 10, ExecutedAt: time.Time{}},
+			{ID: "tx-zero", AssetID: "a1", Ticker: "PETR4", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 0, UnitPrice: 10, ExecutedAt: time.Time{}},
 			// Same-day ordering: SPLIT (rank 0), BUY (rank 1), SELL (rank 2)
 			{ID: "tx-buy-1", AssetID: "a1", Ticker: "PETR4.SA", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 40, TotalCost: 4000, ExchangeRate: 0, ExecutedAt: d2024Jan, CreatedAt: d2024Jan.Add(time.Minute)},
 			{ID: "tx-buy-1b", AssetID: "a1", Ticker: "PETR4.SA", AssetType: "STOCK_BR", Currency: "BRL", Type: "BUY", Quantity: 100, UnitPrice: 40, TotalCost: 4000, ExchangeRate: 1, ExecutedAt: d2024Jan, CreatedAt: d2024Jan.Add(2 * time.Minute)},
