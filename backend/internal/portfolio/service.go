@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -104,9 +103,7 @@ type Service struct {
 	uow              database.UnitOfWork
 	dividendProvider DividendProvider
 	rdb              redis.Cmdable
-	i10BaseURL       string
-	yahooBaseURL     string
-	i10HTTPClient    *http.Client
+	i10Client        investidor10Fetcher
 }
 
 // NewService cria uma nova instância de Service.
@@ -118,6 +115,7 @@ func NewService(repo PortfolioRepository, marketService MarketService, marketPro
 		assetEnsurer:   assetcatalog.NewService(repo, marketProvider, nil),
 		fiService:      fiService,
 		uow:            uow,
+		i10Client:      NewInvestidor10Client(),
 	}
 }
 

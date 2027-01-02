@@ -119,21 +119,21 @@ func TestMapInvestidor10Types(t *testing.T) {
 }
 
 func TestService_YahooSplitsAndMatching_EdgeCases(t *testing.T) {
-	sDefault := &Service{}
-	assert.Equal(t, defaultI10BaseURL, sDefault.getInvestidor10BaseURL())
-	assert.Equal(t, defaultYahooBaseURL, sDefault.getYahooBaseURL())
+	cDefault := NewInvestidor10Client()
+	assert.Equal(t, defaultI10BaseURL, cDefault.getInvestidor10BaseURL())
+	assert.Equal(t, defaultYahooBaseURL, cDefault.getYahooBaseURL())
 
 	// Bad URL
-	sBad := &Service{yahooBaseURL: "http://[::1]:badport"}
-	_, err := sBad.fetchYahooSplits(context.Background(), "ABCD11", 0, 100)
+	cBad := &Investidor10Client{yahooBaseURL: "http://[::1]:badport"}
+	_, err := cBad.FetchYahooSplits(context.Background(), "ABCD11", 0, 100)
 	assert.Error(t, err)
 
 	// Network failure
-	sNet := &Service{
-		yahooBaseURL:  "http://127.0.0.1:1",
-		i10HTTPClient: &http.Client{Timeout: 50 * time.Millisecond},
+	cNet := &Investidor10Client{
+		yahooBaseURL: "http://127.0.0.1:1",
+		httpClient:   &http.Client{Timeout: 50 * time.Millisecond},
 	}
-	_, err = sNet.fetchYahooSplits(context.Background(), "ABCD11", 0, 100)
+	_, err = cNet.FetchYahooSplits(context.Background(), "ABCD11", 0, 100)
 	assert.Error(t, err)
 
 	// Non-200 and invalid JSON
@@ -164,16 +164,16 @@ func TestService_YahooSplitsAndMatching_EdgeCases(t *testing.T) {
 	}))
 	defer yahooSrv.Close()
 
-	sYahoo := &Service{yahooBaseURL: yahooSrv.URL}
-	_, err = sYahoo.fetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
+	cYahoo := &Investidor10Client{yahooBaseURL: yahooSrv.URL}
+	_, err = cYahoo.FetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
 	assert.Error(t, err)
 
 	mode = "badjson"
-	_, err = sYahoo.fetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
+	_, err = cYahoo.FetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
 	assert.Error(t, err)
 
 	mode = "ok"
-	splits, err := sYahoo.fetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
+	splits, err := cYahoo.FetchYahooSplits(context.Background(), "ABCD11", 0, 2000000000)
 	require.NoError(t, err)
 	require.Len(t, splits, 2)
 	assert.True(t, splits[0].Date.Before(splits[1].Date))
@@ -237,7 +237,7 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(i10EntriesPage{Data: []i10Entry{}, Total: 0})
 		}))
 		defer srvOk.Close()
-		s.i10BaseURL = srvOk.URL
+		s.i10Client = &Investidor10Client{i10BaseURL: srvOk.URL}
 		repo.On("GetPortfolioByID", mock.Anything, "p-txerr", "u1").Return(&Portfolio{ID: "p-txerr"}, nil).Once()
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-txerr", "u1").Return(nil, errors.New("db down")).Once()
 		_, err = s.PreviewInvestidor10Import(context.Background(), "u1", "p-txerr", Investidor10ImportRequest{URL: testI10URL})
@@ -245,10 +245,8 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 	})
 
 	t.Run("Fetch error branches and SSRF redirect protection", func(t *testing.T) {
-		sBadURL, repo, _, _ := setupServiceTest()
-		repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1"}, nil)
-		sBadURL.i10BaseURL = "http://[::1]:badport"
-		_, err := sBadURL.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		cBadURL := &Investidor10Client{i10BaseURL: "http://[::1]:badport"}
+		_, err := cBadURL.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 
 		// Cross-host redirect blocked (anti-SSRF)
@@ -256,13 +254,12 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			http.Redirect(w, r, "https://evil.example.com/steal", http.StatusFound)
 		}))
 		defer srvCrossRedirect.Close()
-		sCross, _, _, _ := setupServiceTest()
-		sCross.i10BaseURL = srvCrossRedirect.URL
-		_, err = sCross.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		cCross := &Investidor10Client{i10BaseURL: srvCrossRedirect.URL}
+		_, err = cCross.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 
 		// HTTPS -> HTTP scheme downgrade blocked on same host
-		client := sCross.newExternalHTTPClient(nil, defaultI10BaseURL)
+		client := cCross.newExternalHTTPClient(nil, defaultI10BaseURL)
 		origReq, _ := http.NewRequest(http.MethodGet, defaultI10BaseURL+"/wallet/public/123456/entries", nil)
 		downgradeReq, _ := http.NewRequest(http.MethodGet, "http://investidor10.com.br/wallet/public/123456/entries", nil)
 		assert.Error(t, client.CheckRedirect(downgradeReq, []*http.Request{origReq}))
@@ -270,8 +267,10 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		// Network error on init
 		sNet, repoNet, _, _ := setupServiceTest()
 		repoNet.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1"}, nil)
-		sNet.i10BaseURL = "http://127.0.0.1:1"
-		sNet.i10HTTPClient = &http.Client{Timeout: 50 * time.Millisecond}
+		sNet.i10Client = &Investidor10Client{
+			i10BaseURL: "http://127.0.0.1:1",
+			httpClient: &http.Client{Timeout: 50 * time.Millisecond},
+		}
 		_, err = sNet.PreviewInvestidor10Import(context.Background(), "u1", "p1", Investidor10ImportRequest{URL: testI10URL})
 		assert.Error(t, err)
 
@@ -280,9 +279,8 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		}))
 		defer srvInitErr.Close()
-		sInit, _, _, _ := setupServiceTest()
-		sInit.i10BaseURL = srvInitErr.URL
-		_, err = sInit.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		cInit := &Investidor10Client{i10BaseURL: srvInitErr.URL}
+		_, err = cInit.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 
 		// Non-200 on page
@@ -294,9 +292,8 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}))
 		defer srvPageErr.Close()
-		sPageErr, _, _, _ := setupServiceTest()
-		sPageErr.i10BaseURL = srvPageErr.URL
-		_, err = sPageErr.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		cPageErr := &Investidor10Client{i10BaseURL: srvPageErr.URL}
+		_, err = cPageErr.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 
 		// Invalid JSON on page
@@ -308,9 +305,8 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			_, _ = w.Write([]byte(`{invalid`))
 		}))
 		defer srvBadJSON.Close()
-		sBadJSON, _, _, _ := setupServiceTest()
-		sBadJSON.i10BaseURL = srvBadJSON.URL
-		_, err = sBadJSON.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		cBadJSON := &Investidor10Client{i10BaseURL: srvBadJSON.URL}
+		_, err = cBadJSON.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 
 		// Network error on page (close connection during page call)
@@ -325,9 +321,8 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			}
 		}))
 		defer srvPageDrop.Close()
-		sDrop, _, _, _ := setupServiceTest()
-		sDrop.i10BaseURL = srvPageDrop.URL
-		_, err = sDrop.fetchInvestidor10Entries(context.Background(), testI10WalletID, testI10Hash)
+		cDrop := &Investidor10Client{i10BaseURL: srvPageDrop.URL}
+		_, err = cDrop.FetchEntries(context.Background(), testI10WalletID, testI10Hash)
 		assert.Error(t, err)
 	})
 
@@ -409,8 +404,7 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 		defer srv.Close()
 
 		s, repo, ms, _ := setupServiceTest()
-		s.i10BaseURL = srv.URL
-		s.yahooBaseURL = yahooSrv.URL
+		s.i10Client = &Investidor10Client{i10BaseURL: srv.URL, yahooBaseURL: yahooSrv.URL}
 
 		existing := []Transaction{
 			{
@@ -516,7 +510,7 @@ func TestService_Investidor10Import_FlowAndErrors(t *testing.T) {
 			})
 		}))
 		defer smallSrv.Close()
-		s.i10BaseURL = smallSrv.URL
+		s.i10Client = &Investidor10Client{i10BaseURL: smallSrv.URL}
 
 		repo.On("GetAssetMetadataByTicker", mock.Anything, "VALE3").Return(&AssetMetadata{ID: "a-vale", Currency: "BRL", AssetType: "STOCK_BR"}, nil)
 		repo.On("GetAssetByTicker", mock.Anything, "VALE3").Return("a-vale", nil)
@@ -587,8 +581,7 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 
 	// Dedicated service/mocks for import (so async backfill goroutine never races with later mock setup)
 	sImport, repoImport, msImport, _ := setupServiceTest()
-	sImport.i10BaseURL = i10Srv.URL
-	sImport.yahooBaseURL = yahooSrv.URL
+	sImport.i10Client = &Investidor10Client{i10BaseURL: i10Srv.URL, yahooBaseURL: yahooSrv.URL}
 
 	var persisted []Transaction
 	seq := today.Add(12 * time.Hour)
@@ -623,8 +616,7 @@ func TestService_Investidor10Import_SplitReconstructionEndToEnd(t *testing.T) {
 
 	// Dedicated service/mocks for verifying positions, dividends, performance and re-import dedup
 	sVerify, repoVerify, msVerify, _ := setupServiceTest()
-	sVerify.i10BaseURL = i10Srv.URL
-	sVerify.yahooBaseURL = yahooSrv.URL
+	sVerify.i10Client = &Investidor10Client{i10BaseURL: i10Srv.URL, yahooBaseURL: yahooSrv.URL}
 
 	repoVerify.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
 	// Simulate PostgreSQL GetTransactionsByPortfolioID returning ORDER BY executed_at DESC, created_at DESC (fresh slice per call)
@@ -722,8 +714,10 @@ func TestService_Investidor10Import_ExplicitSplitAndReverseSplitEventRows(t *tes
 	defer i10Srv.Close()
 
 	s, repo, _, _ := setupServiceTest()
-	s.i10BaseURL = i10Srv.URL
-	s.yahooBaseURL = "http://127.0.0.1:1" // must never be called when explicit events exist
+	s.i10Client = &Investidor10Client{
+		i10BaseURL:   i10Srv.URL,
+		yahooBaseURL: "http://127.0.0.1:1", // must never be called when explicit events exist
+	}
 
 	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
 	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)
@@ -792,7 +786,7 @@ func TestService_Investidor10Import_Delisted404FallbackAndNegativeCache(t *testi
 	defer i10Srv.Close()
 
 	s, repo, _, mp := setupServiceTest()
-	s.i10BaseURL = i10Srv.URL
+	s.i10Client = &Investidor10Client{i10BaseURL: i10Srv.URL}
 
 	repo.On("GetPortfolioByID", mock.Anything, "p1", "u1").Return(&Portfolio{ID: "p1", BaseCurrency: "BRL"}, nil)
 	repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return([]Transaction{}, nil)

@@ -3,13 +3,9 @@ package portfolio
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/bits"
-	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"sort"
@@ -188,47 +184,6 @@ type mappedI10Entry struct {
 	isDuplicate bool
 }
 
-func (s *Service) getInvestidor10BaseURL() string {
-	if s.i10BaseURL != "" {
-		return strings.TrimRight(s.i10BaseURL, "/")
-	}
-	return defaultI10BaseURL
-}
-
-func (s *Service) getYahooBaseURL() string {
-	if s.yahooBaseURL != "" {
-		return strings.TrimRight(s.yahooBaseURL, "/")
-	}
-	return defaultYahooBaseURL
-}
-
-func (s *Service) newExternalHTTPClient(jar http.CookieJar, baseURL string) *http.Client {
-	allowedScheme := ""
-	allowedHost := ""
-	if parsed, err := url.Parse(baseURL); err == nil {
-		allowedScheme = parsed.Scheme
-		allowedHost = parsed.Host
-	}
-
-	client := &http.Client{
-		Jar:     jar,
-		Timeout: 20 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 || !strings.EqualFold(req.URL.Scheme, allowedScheme) || !strings.EqualFold(req.URL.Host, allowedHost) {
-				return errors.New("redirecionamento externo bloqueado")
-			}
-			return nil
-		},
-	}
-	if s.i10HTTPClient != nil {
-		client.Transport = s.i10HTTPClient.Transport
-		if s.i10HTTPClient.Timeout > 0 {
-			client.Timeout = s.i10HTTPClient.Timeout
-		}
-	}
-	return client
-}
-
 // parseInvestidor10PublicURL valida estritamente a URL (anti-SSRF) e extrai ID e hash da carteira.
 func parseInvestidor10PublicURL(rawURL string) (string, string, error) {
 	trimmed := strings.TrimSpace(rawURL)
@@ -252,181 +207,6 @@ func parseInvestidor10PublicURL(rawURL string) (string, string, error) {
 	}
 
 	return matches[1], hash, nil
-}
-
-func newI10Request(ctx context.Context, targetURL, referer string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", i10DefaultUserAgent)
-	if referer != "" {
-		req.Header.Set("Referer", referer)
-		req.Header.Set("Accept", "application/json")
-	}
-	return req, nil
-}
-
-func (s *Service) fetchInvestidor10Entries(ctx context.Context, walletID, hash string) ([]i10Entry, error) {
-	baseURL := s.getInvestidor10BaseURL()
-	jar, _ := cookiejar.New(nil)
-	client := s.newExternalHTTPClient(jar, baseURL)
-
-	initURL := fmt.Sprintf("%s/wallet/public/%s/entries?h=%s", baseURL, walletID, url.QueryEscape(hash))
-	initReq, err := newI10Request(ctx, initURL, "")
-	if err != nil {
-		return nil, fmt.Errorf("erro ao preparar consulta ao Investidor10: %w", err)
-	}
-
-	initResp, err := client.Do(initReq)
-	if err != nil {
-		return nil, fmt.Errorf("erro ao acessar o link do Investidor10")
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(initResp.Body, i10MaxResponseBytes))
-	initResp.Body.Close()
-	if initResp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("não foi possível acessar o link do Investidor10 (status %d)", initResp.StatusCode)
-	}
-
-	var allEntries []i10Entry
-	succeededGroups := 0
-	var firstErr error
-
-	// Descobre dinamicamente os grupos disponíveis (1..6) sem depender de IDs fixos por categoria.
-	// Cada lançamento é classificado posteriormente pelo seu próprio campo type_investment.
-	for group := 1; group <= i10MaxEntryGroups; group++ {
-		seenIDs := make(map[int64]bool)
-		start := 0
-		groupSucceeded := false
-
-		for pageIdx := 0; pageIdx < i10MaxPages; pageIdx++ {
-			pageURL := fmt.Sprintf(
-				"%s/wallet/api/proxy/wallet-app/entries/%s/%d?length=%d&start=%d&orderBy=date&raw=1",
-				baseURL, walletID, group, i10PageSize, start,
-			)
-			pageReq, _ := newI10Request(ctx, pageURL, initURL)
-			pageResp, err := client.Do(pageReq)
-			if err != nil {
-				errMsg := fmt.Errorf("erro ao buscar página de lançamentos no Investidor10")
-				if start == 0 && !groupSucceeded {
-					if firstErr == nil {
-						firstErr = errMsg
-					}
-					break
-				}
-				return nil, errMsg
-			}
-			if pageResp.StatusCode != http.StatusOK {
-				pageResp.Body.Close()
-				errMsg := fmt.Errorf("falha ao consultar lançamentos do Investidor10 (status %d)", pageResp.StatusCode)
-				if start == 0 && !groupSucceeded {
-					if firstErr == nil {
-						firstErr = errMsg
-					}
-					break
-				}
-				return nil, errMsg
-			}
-
-			var page i10EntriesPage
-			decodeErr := json.NewDecoder(io.LimitReader(pageResp.Body, i10MaxResponseBytes)).Decode(&page)
-			pageResp.Body.Close()
-			if decodeErr != nil {
-				errMsg := fmt.Errorf("resposta inesperada ao ler lançamentos do Investidor10 (%T)", decodeErr)
-				if start == 0 && !groupSucceeded {
-					if firstErr == nil {
-						firstErr = errMsg
-					}
-					break
-				}
-				return nil, errMsg
-			}
-
-			groupSucceeded = true
-			if len(page.Data) == 0 {
-				break
-			}
-
-			for _, entry := range page.Data {
-				if entry.ID > 0 {
-					if seenIDs[entry.ID] {
-						continue
-					}
-					seenIDs[entry.ID] = true
-				}
-				allEntries = append(allEntries, entry)
-			}
-
-			start += len(page.Data)
-			if page.Total > 0 && start >= page.Total {
-				break
-			}
-		}
-
-		if groupSucceeded {
-			succeededGroups++
-		}
-	}
-
-	if succeededGroups == 0 && firstErr != nil {
-		return nil, firstErr
-	}
-
-	return allEntries, nil
-}
-
-func (s *Service) fetchYahooSplits(ctx context.Context, ticker string, period1, period2 int64) ([]yahooSplitEvent, error) {
-	baseURL := s.getYahooBaseURL()
-	client := s.newExternalHTTPClient(nil, baseURL)
-	apiURL := fmt.Sprintf(
-		"%s/v8/finance/chart/%s?interval=1d&period1=%d&period2=%d&events=splits",
-		baseURL, url.PathEscape(market.ToYahooSymbol(ticker)), period1, period2,
-	)
-
-	req, err := newI10Request(ctx, apiURL, "")
-	if err != nil {
-		return nil, err
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("yahoo splits retornou status %d", resp.StatusCode)
-	}
-
-	var parsed yahooSplitsChartResp
-	if err := json.NewDecoder(io.LimitReader(resp.Body, i10MaxResponseBytes)).Decode(&parsed); err != nil {
-		return nil, err
-	}
-
-	var events []yahooSplitEvent
-	for _, res := range parsed.Chart.Result {
-		for _, sp := range res.Events.Splits {
-			if sp.Numerator <= 1e-6 || sp.Denominator <= 1e-6 {
-				continue
-			}
-			ratio := sp.Numerator / sp.Denominator
-			if math.Abs(ratio-1.0) <= 1e-4 {
-				continue
-			}
-			t := time.Unix(sp.Date, 0).UTC()
-			events = append(events, yahooSplitEvent{
-				Date:        time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC),
-				Numerator:   sp.Numerator,
-				Denominator: sp.Denominator,
-			})
-		}
-	}
-
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].Date.Before(events[j].Date)
-	})
-
-	return events, nil
 }
 
 func matchesSplitSubset(entries []parsedI10Entry, subset []yahooSplitEvent) bool {
@@ -732,7 +512,7 @@ func (s *Service) mapAndClassifyInvestidor10Entries(
 				} else {
 					p1 := minDate.AddDate(0, 0, -5).Unix()
 					p2 := time.Now().UTC().AddDate(0, 0, 2).Unix()
-					if yahooSplits, err := s.fetchYahooSplits(ctx, ticker, p1, p2); err == nil {
+					if yahooSplits, err := s.i10Client.FetchYahooSplits(ctx, ticker, p1, p2); err == nil {
 						if matched, ok := matchYahooSplitsToEntries(tTrades, yahooSplits); ok {
 							useRawWithSplits = true
 							synthSplits = matched
@@ -871,7 +651,7 @@ func (s *Service) resolveInvestidor10Import(
 		return nil, err
 	}
 
-	entries, err := s.fetchInvestidor10Entries(ctx, walletID, hash)
+	entries, err := s.i10Client.FetchEntries(ctx, walletID, hash)
 	if err != nil {
 		return nil, err
 	}
