@@ -114,8 +114,10 @@ describe('AnnualSummary Component', () => {
 
     // Deve exibir o valor médio mensal correto
     const formattedAverage = expectedAverage.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    expect(screen.getByText(new RegExp(formattedAverage.replace(',', '\\,')))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`decorridos`))).toBeInTheDocument();
+    const avgCard = screen.getByText('Média Mensal').closest('.card');
+    expect(avgCard).not.toBeNull();
+    expect(avgCard).toHaveTextContent(new RegExp(formattedAverage.replace(',', '\\,')));
+    expect(avgCard).toHaveTextContent(/decorridos/);
   });
 
   it('handles other types of dividends like JCP, Rendimento, Amortização, Renda Fixa', () => {

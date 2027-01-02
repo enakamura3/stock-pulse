@@ -401,20 +401,22 @@ func TestHandlers_Dividends(t *testing.T) {
 		}, nil).Once()
 		svc.On("GetActivePortfolio", mock.Anything, int64(123)).Return("p1", nil).Once()
 
+		currentYear := time.Now().Year()
+		prevYear := currentYear - 1
 		divs := []portfolio.CalculatedDividend{
-			{Ticker: "AAPL", NetAmount: 10.0, PaymentDate: time.Date(2025, 5, 10, 0, 0, 0, 0, time.UTC), Type: "DIVIDENDO", Currency: "USD"},
-			{Ticker: "MSFT", NetAmount: 15.0, PaymentDate: time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC), Type: "JCP", Currency: "BRL"},
+			{Ticker: "AAPL", NetAmount: 10.0, PaymentDate: time.Date(prevYear, 5, 10, 0, 0, 0, 0, time.UTC), Type: "DIVIDENDO", Currency: "USD"},
+			{Ticker: "MSFT", NetAmount: 15.0, PaymentDate: time.Date(currentYear, 6, 10, 0, 0, 0, 0, time.UTC), Type: "JCP", Currency: "BRL"},
 		}
 		pSvc.On("GetPortfolioDividends", mock.Anything, "p1", "00000000-0000-0000-0000-000000000000").Return(divs, nil).Once()
 
 		mCtx.On("Edit", mock.MatchedBy(func(msg string) bool {
 			hasTitle := strings.Contains(msg, "📅 *Proventos por Ano: P1*")
-			has2026 := strings.Contains(msg, "📅 *Ano 2026*\n• *Total:* R$ 15,00") && strings.Contains(msg, "• *Média Mensal:* R$")
-			has2025 := strings.Contains(msg, "📅 *Ano 2025*\n• *Total:* US$ 10,00\n• *Média Mensal:* US$ 0,83/mês")
+			hasCurrent := strings.Contains(msg, fmt.Sprintf("📅 *Ano %d*\n• *Total:* R$ 15,00", currentYear)) && strings.Contains(msg, "• *Média Mensal:* R$")
+			hasPrev := strings.Contains(msg, fmt.Sprintf("📅 *Ano %d*\n• *Total:* US$ 10,00\n• *Média Mensal:* US$ 0,83/mês", prevYear))
 			hasAcumulado := strings.Contains(msg, "💰 *Acumulado Geral:* R$ 15,00 | US$ 10,00")
 			hasTipos := strings.Contains(msg, "• *Tipos:* JCP: R$ 15,00") && strings.Contains(msg, "• *Tipos:* DIV: US$ 10,00")
 			hasTop := strings.Contains(msg, "• *Top Ativos:* MSFT (R$ 15,00)") && strings.Contains(msg, "• *Top Ativos:* AAPL (US$ 10,00)")
-			return hasTitle && has2026 && has2025 && hasAcumulado && hasTipos && hasTop
+			return hasTitle && hasCurrent && hasPrev && hasAcumulado && hasTipos && hasTop
 		}), mock.Anything).Return(nil)
 
 		err := h.HandleDividendsByYear(mCtx)
