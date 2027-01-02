@@ -143,17 +143,20 @@ func TestTaxPreview_Service(t *testing.T) {
 			// Split and remaining open position with empty AssetID/Name and zero quote
 			{ID: "tx-buy-fii", AssetID: "", Ticker: "ABCD11", AssetName: "", AssetType: "FII", Currency: "BRL", Type: "BUY", Quantity: 10, UnitPrice: 100, TotalCost: 1000, ExchangeRate: 1, ExecutedAt: d2024Jan},
 			{ID: "tx-split-fii", AssetID: "", Ticker: "ABCD11", AssetType: "FII", Currency: "BRL", Type: "SPLIT", Quantity: 2, UnitPrice: 0, ExchangeRate: 1, ExecutedAt: d2024Jan},
+			// Zero-cost open position skipped from Bens e Direitos
+			{ID: "tx-bonus-zero", AssetID: "a-zero-cost", Ticker: "FREE3", AssetType: "STOCK_BR", Currency: "BRL", Type: "BONUS", Quantity: 5, UnitPrice: 0, TotalCost: 0, ExchangeRate: 1, ExecutedAt: d2024Jan},
 		}
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p1", "u1").Return(txs, nil)
 
 		ms.On("GetQuote", mock.Anything, "PETR4.SA").Return(&market.Quote{Ticker: "PETR4.SA", Price: 30, Currency: "BRL"}, nil)
 		ms.On("GetQuote", mock.Anything, "PETR4").Return(&market.Quote{Ticker: "PETR4", Price: 30, Currency: "BRL"}, nil)
 		ms.On("GetQuote", mock.Anything, "ABCD11").Return(&market.Quote{Ticker: "ABCD11", Price: 0, Currency: "BRL"}, nil)
+		ms.On("GetQuote", mock.Anything, "FREE3").Return(&market.Quote{Ticker: "FREE3", Price: 10, Currency: "BRL"}, nil)
 		ms.On("GetFundamentals", mock.Anything, mock.Anything).Return(&market.Fundamentals{}, nil)
 
 		repo.On("GetAssetEvents", mock.Anything, "a1").Return([]AssetEvent{
-			// Ignored: zero date
-			{AssetID: "a1", Type: "Dividendo", GrossAmount: 1.0, NetAmount: 1.0},
+			// Ignored: zero amount on valid date
+			{AssetID: "a1", Type: "Dividendo", GrossAmount: 0, NetAmount: 0, CumDate: d2024Jan, PaymentDate: d2024Jan},
 			// Exempt dividend falling back to CumDate
 			{AssetID: "a1", Type: "Dividendo", GrossAmount: 0.5, NetAmount: 0.5, CumDate: d2024Jan, PaymentDate: time.Time{}},
 			// JCP with explicit Gross > Net
@@ -164,6 +167,7 @@ func TestTaxPreview_Service(t *testing.T) {
 		repo.On("GetAssetEvents", mock.Anything, "").Return([]AssetEvent{
 			{AssetID: "", Type: "Rendimento", GrossAmount: 1.0, NetAmount: 1.0, CumDate: d2024Jan, PaymentDate: d2024Feb},
 		}, nil)
+		repo.On("GetAssetEvents", mock.Anything, "a-zero-cost").Return([]AssetEvent{}, nil)
 
 		fi.On("GetPortfolioPositions", mock.Anything, "p1").Return([]fixedincome.Position{
 			{TotalInvested: 0},
