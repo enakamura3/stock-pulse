@@ -5,7 +5,7 @@ import {
   TreasuryPosition,
   UnifiedTransaction,
 } from '../types';
-import { getAssetCategory, MacroRates } from '../helpers';
+import { getAssetCategory, MacroRates, parseIsoDayMs } from '../helpers';
 import { isTaxFreeFixedIncome } from '../fixedIncomeDomain';
 import { classifyGeoExposure, isFII } from './constants';
 
@@ -13,13 +13,6 @@ const EPS = 1e-6;
 const DAY_MS = 86400000;
 const YEAR_MS = 365.25 * DAY_MS;
 const INFLATION_REAL_RV_TYPES = new Set(['STOCK_BR', 'FII', 'FIAGRO']);
-
-function parseIsoDayMs(iso: string | undefined): number | null {
-  if (!iso || iso.startsWith('0001')) return null;
-  const parts = iso.split('T')[0].split('-').map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) return null;
-  return Date.UTC(parts[0], parts[1] - 1, parts[2]);
-}
 
 function getTodayUtcMs(referenceDate?: Date): number {
   const ref = referenceDate ?? new Date();

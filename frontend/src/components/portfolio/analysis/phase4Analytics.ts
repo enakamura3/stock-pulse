@@ -7,7 +7,7 @@ import {
   UnifiedTransaction,
 } from '../types';
 import { isFgcCoveredFixedIncome } from '../fixedIncomeDomain';
-import { applyTxQtyStep } from '../helpers';
+import { applyTxQtyStep, normalizeTickerKey, parseIsoDateParts, ParsedDateParts } from '../helpers';
 
 const EPS = 1e-6;
 const DAY_MS = 86_400_000;
@@ -20,23 +20,6 @@ export const MONTH_LABELS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'A
 
 export type HealthTargetTheme = 'wealth' | 'fire' | 'risk_macro' | 'income_fundamentals';
 export type TaxAssetClass = 'Ações B3' | 'FIIs / FIAGRO' | 'Exterior / BDR / ETF';
-
-interface ParsedDateParts {
-  year: number;
-  month: number; // 0-indexed
-  day: number;
-  ms: number;
-}
-
-function parseIsoDateParts(dateStr?: string): ParsedDateParts | null {
-  if (!dateStr || dateStr.startsWith('0001')) return null;
-  const parts = dateStr.split('T')[0].split('-').map(Number);
-  if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return null;
-  const [year, monthOneBased, day] = parts;
-  if (monthOneBased < 1 || monthOneBased > 12 || day < 1 || day > 31) return null;
-  const month = monthOneBased - 1;
-  return { year, month, day, ms: Date.UTC(year, month, day) };
-}
 
 function getMonthKey(year: number, monthZeroBased: number): string {
   return `${year}-${String(monthZeroBased + 1).padStart(2, '0')}`;
@@ -854,7 +837,7 @@ export function computeAnnualIrpfPreview(input: {
     yearsSet.add(parts.year);
     const qty = tx.quantity || 0;
     const totalVal = Math.abs(tx.total_value || 0);
-    const key = (tx.asset_name || '').trim().toUpperCase().replace(/\.SA$/, '');
+    const key = normalizeTickerKey(tx.asset_name);
     const state = avgCostState.get(key) ?? { qty: 0, cost: 0 };
 
     if (tx.type === 'BUY' || tx.type === 'BONUS' || tx.type === 'CONVERSION_IN') {

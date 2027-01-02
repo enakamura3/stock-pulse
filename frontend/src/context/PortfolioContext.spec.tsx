@@ -1084,6 +1084,17 @@ describe('PortfolioContext', () => {
     });
     expect(context.txAssetType).toBe('STOCK_BR');
 
+    // Test when /quotes includes backend suggested_asset_type and /assets returns 404
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (url.includes('/quotes/')) return Promise.resolve({ ok: true, json: async () => ({ name: 'Generic', currency: 'BRL', suggested_asset_type: 'ETF_BR' }) });
+      if (url.includes('/assets/')) return Promise.resolve({ ok: false });
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+    await act(async () => {
+      await context.handleSelectAsset('ABCD11.SA');
+    });
+    expect(context.txAssetType).toBe('ETF_BR');
+
     // Error handling on loads
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     (apiFetch as any).mockRejectedValue(new Error('Fetch failed'));

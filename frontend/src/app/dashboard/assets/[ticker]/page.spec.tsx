@@ -388,6 +388,7 @@ describe('AssetDetailPage', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'PETR4.SA' })).toBeInTheDocument();
+      expect(screen.getByText('🟢 Em Carteira')).toBeInTheDocument();
     });
 
     // 1. Open alert modal, change price & condition, submit with API error
@@ -835,5 +836,87 @@ describe('AssetDetailPage', () => {
       expect(apiFetch).toHaveBeenCalledWith('/quotes/VALE3.SA', { cache: 'no-store' });
     });
     consoleSpy.mockRestore();
+  });
+
+  it('blocks SELL submission when quantity exceeds portfolio custody balance', async () => {
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (url === '/quotes/PETR4.SA') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            ticker: 'PETR4.SA',
+            name: 'Petrobras PN',
+            price: 40.0,
+            change: 1.0,
+            change_percent: 2.56,
+            high: 40.5,
+            low: 38.9,
+            volume: 1000000,
+            currency: 'BRL',
+            suggested_asset_type: 'STOCK_BR',
+          }),
+        });
+      }
+      if (url.endsWith('/custody')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            resolved_ticker: 'PETR4.SA',
+            asset_name: 'Petrobras PN',
+            asset_type: 'STOCK_BR',
+            currency: 'BRL',
+            consolidated: makePortfolioPos({ portfolio_id: 'CONSOLIDATED', portfolio_name: 'Consolidado', is_default: false }),
+            portfolios: [
+              makePortfolioPos({
+                portfolio_id: 'p1',
+                portfolio_name: 'Principal',
+                is_default: true,
+                status: 'ACTIVE',
+                quantity: 100,
+                transactions: [
+                  {
+                    id: 'tx-buy-1',
+                    portfolio_id: 'p1',
+                    portfolio_name: 'Principal',
+                    asset_id: 'a1',
+                    ticker: 'PETR4.SA',
+                    asset_type: 'STOCK_BR',
+                    currency: 'BRL',
+                    type: 'BUY',
+                    quantity: 100,
+                    unit_price: 30,
+                    total_cost: 3000,
+                    fee: 0,
+                    exchange_rate: 1,
+                    executed_at: '2025-01-10',
+                    created_at: '2025-01-10',
+                  },
+                ],
+              }),
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+
+    render(
+      <ThemeProvider>
+        <AssetDetailPage />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'PETR4.SA' })).toBeInTheDocument();
+      expect(screen.getByText('🟢 Em Carteira')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Lançar Operação/i }));
+    fireEvent.click(screen.getByRole('button', { name: /VENDA/i }));
+    fireEvent.change(screen.getByLabelText(/Quantidade/i), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText(/Preço Unitário/i), { target: { value: '40,00' } });
+    fireEvent.submit(screen.getByText('Lançar').closest('form')!);
+
+    expect(window.alert).toHaveBeenCalledWith('Saldo insuficiente. Você possui apenas 100 cotas.');
   });
 });

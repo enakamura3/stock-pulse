@@ -41,4 +41,5 @@ export interface Quote {
   low: number;
   volume: number;
   currency: string;
+  suggested_asset_type?: string;
 }

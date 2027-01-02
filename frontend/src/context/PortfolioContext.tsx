@@ -15,7 +15,18 @@ import {
   TreasuryPosition,
   TxModalType,
 } from '@/components/portfolio/types';
-import { getAssetCategory, determineAssetTypeLocal, parseCurrency, formatCurrencyInput, formatUnitPriceInput, formatExchangeRateInput, getLocalDateString, getAvailableSellQuantity } from '@/components/portfolio/helpers';
+import {
+  getAssetCategory,
+  normalizeTickerKey,
+  resolveSuggestedAssetType,
+  validateAndBuildStandardTxPayload,
+  parseCurrency,
+  formatCurrencyInput,
+  formatUnitPriceInput,
+  formatExchangeRateInput,
+  getLocalDateString,
+  getAvailableSellQuantity,
+} from '@/components/portfolio/helpers';
 
 export type PortfolioTab = 'ativos' | 'operacoes' | 'proventos' | 'insights' | 'analise' | 'diario' | 'renda-fixa' | 'tesouro';
 const VALID_PORTFOLIO_TABS: readonly PortfolioTab[] = ['ativos', 'renda-fixa', 'tesouro', 'operacoes', 'proventos', 'analise', 'diario', 'insights'];
@@ -453,12 +464,14 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     setTxTicker(ticker); setSearchQuery(ticker); setShowDropdown(false);
     let quoteName = '';
     let currency = 'BRL';
+    let suggestedAssetType = '';
     try {
       const res = await apiFetch(`/quotes/${encodeURIComponent(ticker)}`, { cache: 'no-store' });
       if (res.ok) {
         const quote = await res.json();
         quoteName = quote.name || '';
         currency = quote.currency || 'BRL';
+        suggestedAssetType = quote.suggested_asset_type || '';
         setSelectedAssetCurrency(currency);
         if (currency === 'USD') {
           const rateRes = await apiFetch(`/quotes/USDBRL=X`, { cache: 'no-store' });
@@ -473,9 +486,9 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       const metaRes = await apiFetch(`/assets/${encodeURIComponent(ticker)}`, { cache: 'no-store' });
       if (metaRes.ok) {
         const meta = await metaRes.json();
-        const validTypes = ['STOCK_BR', 'FII', 'FIAGRO', 'ETF_BR', 'BDR', 'STOCK_US', 'ETF_US', 'CRYPTO'];
-        if (meta.asset_type && validTypes.includes(meta.asset_type.toUpperCase())) {
-          setTxAssetType(meta.asset_type.toUpperCase());
+        const resolvedMetaType = resolveSuggestedAssetType(ticker, quoteName, currency, meta.asset_type);
+        if (meta.asset_type && resolvedMetaType === meta.asset_type.toUpperCase().trim()) {
+          setTxAssetType(resolvedMetaType);
           return;
         }
       }
@@ -483,8 +496,8 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       // Ignora erro se ativo ainda não existir no banco
     }
 
-    // Fallback para heurística local com valores pré-estabelecidos
-    setTxAssetType(determineAssetTypeLocal(ticker, quoteName, currency));
+    // Usa sugestão classificada pelo backend ou fallback local
+    setTxAssetType(resolveSuggestedAssetType(ticker, quoteName, currency, suggestedAssetType));
   };
 
   const handleLinkTelegram = async () => {
@@ -574,8 +587,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         return alert('Preencha todos os campos obrigatórios corretamente.');
       }
 
-      const normalize = (t: string) => t.trim().toUpperCase().replace(/\.SA$/, '');
-      if (normalize(convSourceTicker) === normalize(txTicker)) {
+      if (normalizeTickerKey(convSourceTicker) === normalizeTickerKey(txTicker)) {
         return alert('O ativo de origem e de destino devem ser diferentes.');
       }
 
@@ -600,33 +612,24 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         executed_at: txExecutedAt,
       };
     } else {
-      const priceOptional = txType === 'SPLIT' || txType === 'REVERSE_SPLIT';
-      const invalidPrice = txType === 'CONVERSION_OUT'
-        ? (isNaN(parsedPrice) || parsedPrice < 0)
-        : (!priceOptional && (isNaN(parsedPrice) || parsedPrice <= 1e-6));
-
-      if (!txTicker || isNaN(parsedQty) || parsedQty <= 1e-6 || invalidPrice) {
-        return alert('Preencha todos os campos obrigatórios corretamente.');
-      }
-
-      if (txType === 'SELL' || txType === 'CONVERSION_OUT') {
-        const availableQty = getAvailableSellQuantity(txTicker, txExecutedAt, positions, transactions, editingTxId);
-        if (parsedQty - availableQty > 1e-6) {
-          return alert(`Saldo insuficiente. Você possui apenas ${Number(availableQty.toFixed(6))} cotas.`);
-        }
-      }
-
-      const noFee = txType === 'SPLIT' || txType === 'REVERSE_SPLIT' || txType === 'BONUS' || txType === 'CONVERSION_IN' || txType === 'CONVERSION_OUT';
-      bodyPayload = {
+      const availableQty = (txType === 'SELL' || txType === 'CONVERSION_OUT')
+        ? getAvailableSellQuantity(txTicker, txExecutedAt, positions, transactions, editingTxId)
+        : undefined;
+      const validated = validateAndBuildStandardTxPayload({
         ticker: txTicker,
-        asset_type: txAssetType,
+        assetType: txAssetType,
         type: txType,
         quantity: parsedQty,
-        unit_price: priceOptional ? 0 : parsedPrice,
-        fee: (noFee || isNaN(parsedFee) || parsedFee <= 1e-6) ? 0.0 : parsedFee,
-        exchange_rate: isNaN(parsedRate) || parsedRate <= 1e-6 ? 0.0 : parsedRate,
-        executed_at: txExecutedAt,
-      };
+        unitPrice: parsedPrice,
+        fee: parsedFee,
+        exchangeRate: parsedRate,
+        executedAt: txExecutedAt,
+        availableSellQty: availableQty,
+      });
+      if (validated.error || !validated.payload) {
+        return alert(validated.error);
+      }
+      bodyPayload = validated.payload;
     }
 
     setIsAddingTx(true);

@@ -1,5 +1,5 @@
 import { CalculatedDividend, Position } from '../types';
-import { MacroRates } from '../helpers';
+import { MacroRates, parseIsoDayMs } from '../helpers';
 
 const EPS = 1e-6;
 
@@ -44,13 +44,6 @@ export interface EquityRiskPremiumResult {
   eySpreadVsCdiNetPp: number | null;
   dySpreadVsRealRfPp: number;
   verdict: 'attractive' | 'neutral' | 'compressed' | 'no_rv';
-}
-
-function parseIsoDayMs(iso: string | undefined): number | null {
-  if (!iso || iso.startsWith('0001')) return null;
-  const parts = iso.split('T')[0].split('-').map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) return null;
-  return Date.UTC(parts[0], parts[1] - 1, parts[2]);
 }
 
 export function computeEquityRiskPremium(input: {

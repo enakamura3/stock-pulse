@@ -26,6 +26,11 @@ import {
   formatExchangeRateInput,
   parsePastedExchangeRate,
   getAvailableSellQuantity,
+  normalizeTickerKey,
+  resolveSuggestedAssetType,
+  parseIsoDateParts,
+  parseIsoDayMs,
+  validateAndBuildStandardTxPayload,
 } from '../helpers';
 
 describe('Portfolio Helpers', () => {
@@ -812,6 +817,125 @@ describe('Portfolio Helpers', () => {
         { id: 'tx-conv-in', portfolio_id: 'p1', module: 'RV' as const, date: '2025-06-15', asset_name: 'DEST11.SA', asset_type: 'FII', type: 'CONVERSION_IN', quantity: 160, unit_price: 12.5, total_value: 2000, currency: 'BRL' },
       ];
       expect(getAvailableSellQuantity('DEST11.SA', '2025-06-16', [], convTxs)).toBe(120);
+    });
+  });
+
+  describe('normalizeTickerKey and resolveSuggestedAssetType', () => {
+    it('normalizes ticker keys stripping whitespace and .SA suffix', () => {
+      expect(normalizeTickerKey('  petr4.sa ')).toBe('PETR4');
+      expect(normalizeTickerKey('AAPL')).toBe('AAPL');
+      expect(normalizeTickerKey('')).toBe('');
+    });
+
+    it('prefers valid backend suggested_asset_type and falls back to local heuristic', () => {
+      expect(resolveSuggestedAssetType('ABCD11', 'Fundo', 'BRL', 'etf_br')).toBe('ETF_BR');
+      expect(resolveSuggestedAssetType('PETR4', 'Petrobras', 'BRL', 'EQUITY')).toBe('STOCK_BR');
+      expect(resolveSuggestedAssetType('AAPL', 'Apple', 'USD', '')).toBe('STOCK_US');
+    });
+  });
+
+  describe('parseIsoDateParts and parseIsoDayMs', () => {
+    it('parses valid ISO dates and rejects empty, zero-year, or out-of-range dates', () => {
+      expect(parseIsoDateParts('2026-03-15T12:00:00Z')).toEqual({
+        year: 2026,
+        month: 2,
+        day: 15,
+        ms: Date.UTC(2026, 2, 15),
+      });
+      expect(parseIsoDayMs('2026-03-15')).toBe(Date.UTC(2026, 2, 15));
+      expect(parseIsoDateParts(undefined)).toBeNull();
+      expect(parseIsoDateParts('0001-01-01')).toBeNull();
+      expect(parseIsoDateParts('2026-13-01')).toBeNull();
+      expect(parseIsoDateParts('invalid')).toBeNull();
+      expect(parseIsoDayMs('bad')).toBeNull();
+    });
+  });
+
+  describe('validateAndBuildStandardTxPayload', () => {
+    it('validates required fields, conversion price, sell balance, and strips fees on non-fee types', () => {
+      expect(
+        validateAndBuildStandardTxPayload({
+          ticker: '',
+          assetType: 'STOCK_BR',
+          type: 'BUY',
+          quantity: 10,
+          unitPrice: 30,
+          fee: 0,
+          exchangeRate: 1,
+          executedAt: '2026-03-10',
+        }).error
+      ).toContain('obrigatórios');
+
+      expect(
+        validateAndBuildStandardTxPayload({
+          ticker: 'ORIG11',
+          assetType: 'FII',
+          type: 'CONVERSION_OUT',
+          quantity: 10,
+          unitPrice: -1,
+          fee: 5,
+          exchangeRate: 1,
+          executedAt: '2026-03-10',
+        }).error
+      ).toContain('obrigatórios');
+
+      expect(
+        validateAndBuildStandardTxPayload({
+          ticker: 'PETR4',
+          assetType: 'STOCK_BR',
+          type: 'SELL',
+          quantity: 15,
+          unitPrice: 35,
+          fee: 5,
+          exchangeRate: 1,
+          executedAt: '2026-03-10',
+          availableSellQty: 10,
+        }).error
+      ).toContain('Saldo insuficiente');
+
+      expect(
+        validateAndBuildStandardTxPayload({
+          ticker: 'PETR4',
+          assetType: 'STOCK_BR',
+          type: 'SPLIT',
+          quantity: 2,
+          unitPrice: 99,
+          fee: 10,
+          exchangeRate: NaN,
+          executedAt: '2026-03-10',
+        }).payload
+      ).toEqual({
+        ticker: 'PETR4',
+        asset_type: 'STOCK_BR',
+        type: 'SPLIT',
+        quantity: 2,
+        unit_price: 0,
+        fee: 0,
+        exchange_rate: 0,
+        executed_at: '2026-03-10',
+      });
+
+      expect(
+        validateAndBuildStandardTxPayload({
+          ticker: 'AAPL',
+          assetType: 'STOCK_US',
+          type: 'BUY',
+          quantity: 5,
+          unitPrice: 150,
+          fee: 2.5,
+          exchangeRate: 5.2,
+          executedAt: '2026-03-10',
+        }).payload
+      ).toEqual({
+        ticker: 'AAPL',
+        asset_type: 'STOCK_US',
+        type: 'BUY',
+        quantity: 5,
+        unit_price: 150,
+        fee: 2.5,
+        exchange_rate: 5.2,
+        executed_at: '2026-03-10',
+      });
     });
   });
 });
