@@ -547,7 +547,20 @@ describe('PortfolioAnalysis', () => {
 
     const baseProps = {
       portfolioId: 'p1',
-      positions: [] as any[],
+      positions: [
+        {
+          asset_id: 'a1',
+          ticker: 'PETR4',
+          name: 'Petrobras',
+          type: 'STOCK_BR',
+          currency: 'BRL',
+          quantity: 10,
+          average_price: 30,
+          total_cost: 300,
+          current_price: 35,
+          current_value: 350,
+        },
+      ] as any[],
       dividends: [] as any[],
       fiPositions: [] as any[],
       treasuryPositions: [] as any[],
