@@ -85,15 +85,15 @@ func TestTaxPreview_Service(t *testing.T) {
 		_, err = s.GetPortfolioTaxPreview(context.Background(), "u1", "p-err1")
 		assert.Error(t, err)
 
-		// Details succeeds, GetPortfolioTransactions fails on second GetPortfolioByID
+		// Details succeeds, GetPortfolioTransactions fails on second GetTransactionsByPortfolioID
 		repo.On("GetPortfolioByID", mock.Anything, "p-err2", "u1").Return(&Portfolio{ID: "p-err2", BaseCurrency: "BRL"}, nil).Once()
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-err2", "u1").Return([]Transaction{}, nil).Once()
-		repo.On("GetPortfolioByID", mock.Anything, "p-err2", "u1").Return(nil, errors.New("tx auth err")).Once()
+		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-err2", "u1").Return(nil, errors.New("tx err")).Once()
 		_, err = s.GetPortfolioTaxPreview(context.Background(), "u1", "p-err2")
 		assert.Error(t, err)
 
-		// Details and Transactions succeed, GetPortfolioDividends fails on third GetPortfolioByID
-		repo.On("GetPortfolioByID", mock.Anything, "p-err3", "u1").Return(&Portfolio{ID: "p-err3", BaseCurrency: "BRL"}, nil).Twice()
+		// Details and Transactions succeed, GetPortfolioDividends fails on second GetPortfolioByID
+		repo.On("GetPortfolioByID", mock.Anything, "p-err3", "u1").Return(&Portfolio{ID: "p-err3", BaseCurrency: "BRL"}, nil).Once()
 		repo.On("GetTransactionsByPortfolioID", mock.Anything, "p-err3", "u1").Return([]Transaction{}, nil).Twice()
 		repo.On("GetPortfolioByID", mock.Anything, "p-err3", "u1").Return(nil, errors.New("div auth err")).Once()
 		_, err = s.GetPortfolioTaxPreview(context.Background(), "u1", "p-err3")
