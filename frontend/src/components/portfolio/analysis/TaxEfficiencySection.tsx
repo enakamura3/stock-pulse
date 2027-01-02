@@ -3,7 +3,7 @@ import { Position, CalculatedDividend, FixedIncomePosition, TreasuryPosition, Un
 import { formatMoney } from '../helpers';
 import { IR_REGRESSIVE_STEPS, isTaxFreeFixedIncome } from '../fixedIncomeDomain';
 import { SectionTitle, AnalysisCard, KPIScorecard, ProgressBar, AlertBadge, StatPill, InfoTooltip } from './sharedComponents';
-import { computeAnnualIrpfPreview } from './phase4Analytics';
+import { AnnualIrpfPreviewResult, computeAnnualIrpfPreview } from './phase4Analytics';
 
 interface TaxEfficiencySectionProps {
   positions: Position[];
@@ -12,6 +12,7 @@ interface TaxEfficiencySectionProps {
   treasuryPositions: TreasuryPosition[];
   transactions?: UnifiedTransaction[];
   kpiCurrency: string;
+  serverIrpfPreview?: AnnualIrpfPreviewResult | null;
 }
 
 const STOCK_MONTHLY_EXEMPTION_LIMIT = 20000;
@@ -51,6 +52,7 @@ export default function TaxEfficiencySection({
   treasuryPositions,
   transactions = [],
   kpiCurrency,
+  serverIrpfPreview = null,
 }: TaxEfficiencySectionProps) {
   const taxMetrics = useMemo(() => {
     // 1. Classificação fiscal precisa
@@ -184,6 +186,7 @@ export default function TaxEfficiencySection({
 
   const irpfPreview = useMemo(
     () =>
+      serverIrpfPreview ??
       computeAnnualIrpfPreview({
         positions,
         fiPositions,
@@ -191,7 +194,7 @@ export default function TaxEfficiencySection({
         dividends,
         transactions,
       }),
-    [positions, fiPositions, treasuryPositions, dividends, transactions]
+    [serverIrpfPreview, positions, fiPositions, treasuryPositions, dividends, transactions]
   );
 
   const [selectedIrpfYear, setSelectedIrpfYear] = useState<number>(0);

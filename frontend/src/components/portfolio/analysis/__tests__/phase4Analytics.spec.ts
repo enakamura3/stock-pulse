@@ -6,6 +6,7 @@ import {
   computeContributionCadence,
   computeDividendSeasonalityAndGrowth,
   computePortfolioHealthScore,
+  mapTaxPreviewApiResponse,
 } from '../phase4Analytics';
 import {
   CalculatedDividend,
@@ -511,5 +512,61 @@ describe('phase4Analytics', () => {
       cdiAnnual: 10,
     });
     expect(fallback.items[0].daysHeld).toBe(365);
+  });
+
+  it('maps backend tax-preview DTO into AnnualIrpfPreviewResult', () => {
+    const mapped = mapTaxPreviewApiResponse({
+      years: [2026],
+      by_year: {
+        '2026': {
+          year: 2026,
+          exempt_dividends: 100,
+          fii_yields: 50,
+          jcp_net: 85,
+          jcp_ir_withheld: 15,
+          rf_accrued_yields: 0,
+          classes: [
+            {
+              tax_class: 'Ações B3',
+              sales_volume: 1000,
+              realized_gain: 200,
+              realized_loss: 0,
+              net_realized: 200,
+              accumulated_loss_end_of_year: 0,
+            },
+          ],
+        },
+      },
+      bens_e_direitos: [
+        {
+          id: 'rv-a1',
+          category: 'STOCK_BR',
+          ticker: 'PETR4',
+          label: 'Petrobras',
+          quantity: 100,
+          avg_price: 25,
+          total_cost: 2500,
+          current_value: 3000,
+        },
+      ],
+      total_cost_basis: 2500,
+      has_any_data: true,
+    });
+
+    expect(mapped.hasAnyData).toBe(true);
+    expect(mapped.years).toEqual([2026]);
+    expect(mapped.byYear[2026].exemptDividends).toBe(100);
+    expect(mapped.byYear[2026].classes[0].taxClass).toBe('Ações B3');
+    expect(mapped.bensEDireitos[0].totalCost).toBe(2500);
+
+    const empty = mapTaxPreviewApiResponse({
+      years: [],
+      by_year: {},
+      bens_e_direitos: [],
+      total_cost_basis: 0,
+      has_any_data: false,
+    });
+    expect(empty.hasAnyData).toBe(false);
+    expect(empty.bensEDireitos).toEqual([]);
   });
 });

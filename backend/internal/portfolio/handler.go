@@ -40,6 +40,7 @@ type PortfolioService interface {
 	GetTickerCustody(ctx context.Context, userID, ticker string) (*TickerCustodyResponse, error)
 	GetProjectionAssumptions(ctx context.Context, userID, portfolioID, asOfStr string) (*ProjectionAssumptionsResponse, error)
 	GetPortfolioMarketInsights(ctx context.Context, userID, portfolioID string) (*PortfolioMarketInsightsResponse, error)
+	GetPortfolioTaxPreview(ctx context.Context, userID, portfolioID string) (*TaxPreviewResponse, error)
 	ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error)
 	UpdateAssetTypeAdmin(ctx context.Context, assetID, assetType string) error
 	UpdateAssetSectorAdmin(ctx context.Context, assetID, sector string) error
@@ -634,6 +635,28 @@ func (h *Handler) GetMarketInsights(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := h.service.GetPortfolioMarketInsights(ctxOrDefault(r), userID, portfolioID)
+	if err != nil {
+		httputils.RespondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	httputils.RespondWithJSON(w, http.StatusOK, res)
+}
+
+// GetTaxPreview retorna a prévia anual de IRPF calculada no servidor a partir do PositionCalculator.
+func (h *Handler) GetTaxPreview(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	portfolioID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if portfolioID == "" {
+		httputils.RespondWithError(w, http.StatusBadRequest, "ID da carteira é obrigatório")
+		return
+	}
+
+	res, err := h.service.GetPortfolioTaxPreview(ctxOrDefault(r), userID, portfolioID)
 	if err != nil {
 		httputils.RespondWithError(w, http.StatusBadRequest, err.Error())
 		return

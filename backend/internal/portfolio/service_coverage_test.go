@@ -496,6 +496,22 @@ func (m *MockFixedIncomeService) GetIndexRates(ctx context.Context, indexer stri
 	return nil, args.Error(1)
 }
 
+func (m *MockFixedIncomeService) GetPortfolioPositions(ctx context.Context, portfolioID string) ([]fixedincome.Position, error) {
+	args := m.Called(ctx, portfolioID)
+	if args.Get(0) != nil {
+		return args.Get(0).([]fixedincome.Position), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockFixedIncomeService) GetTreasuryPositions(ctx context.Context, portfolioID string) ([]fixedincome.TreasuryPosition, error) {
+	args := m.Called(ctx, portfolioID)
+	if args.Get(0) != nil {
+		return args.Get(0).([]fixedincome.TreasuryPosition), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func TestServiceCoverage_GetPortfolioPerformance_Benchmarks_BRL(t *testing.T) {
 	repo := new(MockPortfolioRepo)
 	ms := new(MockMarketService)
