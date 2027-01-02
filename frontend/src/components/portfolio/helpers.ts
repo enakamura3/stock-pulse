@@ -87,13 +87,18 @@ const ETF_BR_FALLBACK_RE =
 const FIAGRO_FALLBACK_RE = /\bfiagro\b|\bcad(?:eias?)?\s+prod(?:utivas?)?\s+agro\b|\bagro\b/i;
 const FII_FALLBACK_RE = /\bfii\b|\bfi-?infra\b|\bfundo\b|\bfdo\b|\bimob/i;
 
+const VALID_ASSET_TYPE_SET = new Set<string>(ASSET_TYPE_OPTIONS.map((o) => o.value));
+
+export function normalizeTickerKey(ticker: string): string {
+  return (ticker || '').trim().toUpperCase().replace(/\.SA$/, '');
+}
+
 export function isB3TickerLocal(ticker: string): boolean {
-  const clean = (ticker || '').toUpperCase().trim().replace(/\.SA$/, '');
-  return /^[A-Z][A-Z0-9]{3}\d{1,2}F?$/.test(clean);
+  return /^[A-Z][A-Z0-9]{3}\d{1,2}F?$/.test(normalizeTickerKey(ticker));
 }
 
 export function determineAssetTypeLocal(ticker: string, name: string, currency: string): string {
-  const cleanTicker = (ticker || '').toUpperCase().trim().replace(/\.SA$/, '');
+  const cleanTicker = normalizeTickerKey(ticker);
   const upperCurrency = (currency || '').toUpperCase().trim();
   const lowerName = (name || '').toLowerCase().trim();
 
@@ -132,6 +137,108 @@ export function determineAssetTypeLocal(ticker: string, name: string, currency: 
   }
 
   return 'STOCK_BR';
+}
+
+export function resolveSuggestedAssetType(
+  ticker: string,
+  name: string,
+  currency: string,
+  backendSuggestedType?: string
+): string {
+  const suggested = (backendSuggestedType || '').toUpperCase().trim();
+  if (suggested && VALID_ASSET_TYPE_SET.has(suggested)) {
+    return suggested;
+  }
+  return determineAssetTypeLocal(ticker, name, currency);
+}
+
+export interface ParsedDateParts {
+  year: number;
+  month: number; // 0-indexed
+  day: number;
+  ms: number;
+}
+
+export function parseIsoDateParts(dateStr?: string): ParsedDateParts | null {
+  if (!dateStr || dateStr.startsWith('0001')) return null;
+  const parts = dateStr.split('T')[0].split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [year, monthOneBased, day] = parts;
+  if (monthOneBased < 1 || monthOneBased > 12 || day < 1 || day > 31) return null;
+  const month = monthOneBased - 1;
+  return { year, month, day, ms: Date.UTC(year, month, day) };
+}
+
+export function parseIsoDayMs(iso: string | undefined): number | null {
+  const parts = parseIsoDateParts(iso);
+  return parts ? parts.ms : null;
+}
+
+export interface StandardTxValidationResult {
+  error?: string;
+  payload?: {
+    ticker: string;
+    asset_type: string;
+    type: string;
+    quantity: number;
+    unit_price: number;
+    fee: number;
+    exchange_rate: number;
+    executed_at: string;
+  };
+}
+
+export function validateAndBuildStandardTxPayload(input: {
+  ticker: string;
+  assetType: string;
+  type: string;
+  quantity: number;
+  unitPrice: number;
+  fee: number;
+  exchangeRate: number;
+  executedAt: string;
+  availableSellQty?: number;
+}): StandardTxValidationResult {
+  const {
+    ticker,
+    assetType,
+    type,
+    quantity,
+    unitPrice,
+    fee,
+    exchangeRate,
+    executedAt,
+    availableSellQty,
+  } = input;
+
+  const priceOptional = type === 'SPLIT' || type === 'REVERSE_SPLIT';
+  const invalidPrice = type === 'CONVERSION_OUT'
+    ? (Number.isNaN(unitPrice) || unitPrice < 0)
+    : (!priceOptional && (Number.isNaN(unitPrice) || unitPrice <= 1e-6));
+
+  if (!ticker || Number.isNaN(quantity) || quantity <= 1e-6 || invalidPrice) {
+    return { error: 'Preencha todos os campos obrigatórios corretamente.' };
+  }
+
+  if ((type === 'SELL' || type === 'CONVERSION_OUT') && availableSellQty !== undefined) {
+    if (quantity - availableSellQty > 1e-6) {
+      return { error: `Saldo insuficiente. Você possui apenas ${Number(availableSellQty.toFixed(6))} cotas.` };
+    }
+  }
+
+  const noFee = type === 'SPLIT' || type === 'REVERSE_SPLIT' || type === 'BONUS' || type === 'CONVERSION_IN' || type === 'CONVERSION_OUT';
+  return {
+    payload: {
+      ticker,
+      asset_type: assetType,
+      type,
+      quantity,
+      unit_price: priceOptional ? 0 : unitPrice,
+      fee: (noFee || Number.isNaN(fee) || fee <= 1e-6) ? 0.0 : fee,
+      exchange_rate: (Number.isNaN(exchangeRate) || exchangeRate <= 1e-6) ? 0.0 : exchangeRate,
+      executed_at: executedAt,
+    },
+  };
 }
 
 export const getAssetCategory = (dbType: string) => {
@@ -629,16 +736,15 @@ export function getAvailableSellQuantity(
   transactions: UnifiedTransaction[],
   editingTxId: string | null = null
 ): number {
-  const normalize = (t: string) => (t || '').trim().toUpperCase().replace(/\.SA$/, '');
-  const target = normalize(ticker);
+  const target = normalizeTickerKey(ticker);
   if (!target) return 0;
 
   const assetTxs = transactions.filter(
-    (t) => t.module === 'RV' && normalize(t.asset_name) === target
+    (t) => t.module === 'RV' && normalizeTickerKey(t.asset_name) === target
   );
 
   if (assetTxs.length === 0) {
-    const posQty = positions.find((p) => normalize(p.ticker) === target)?.quantity || 0;
+    const posQty = positions.find((p) => normalizeTickerKey(p.ticker) === target)?.quantity || 0;
     return Math.max(0, posQty);
   }
 

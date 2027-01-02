@@ -11,12 +11,15 @@ import TransactionModal from '@/components/portfolio/modals/TransactionModal';
 import { Quote, Watchlist } from '@/components/dashboard/types';
 import { SearchResult, TxModalType, Position } from '@/components/portfolio/types';
 import {
-  determineAssetTypeLocal,
   formatMoney,
   formatUnitPriceInput,
+  getAvailableSellQuantity,
   getLocalDateString,
   isB3TickerLocal,
+  normalizeTickerKey,
   parseCurrency,
+  resolveSuggestedAssetType,
+  validateAndBuildStandardTxPayload,
 } from '@/components/portfolio/helpers';
 import { buildTickerHref } from '@/components/ui/TickerLink';
 import TickerHeroHeader from '@/components/asset/TickerHeroHeader';
@@ -32,10 +35,6 @@ import {
 } from '@/components/asset/types';
 
 const TickerPriceChart = dynamic(() => import('@/components/asset/TickerPriceChart'), { ssr: false });
-
-function normalizeTickerMatchKey(t: string): string {
-  return (t || '').trim().toUpperCase().replace(/\.SA$/, '');
-}
 
 function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
   const { user, logout, isLoading: authLoading } = useAuth();
@@ -301,7 +300,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
           if (payload.type === 'quote' && payload.data) {
             const updatedQuote = payload.data as Quote;
             setQuote((current) => {
-              if (current && normalizeTickerMatchKey(updatedQuote.ticker) === normalizeTickerMatchKey(current.ticker)) {
+              if (current && normalizeTickerKey(updatedQuote.ticker) === normalizeTickerKey(current.ticker)) {
                 const dir =
                   updatedQuote.price > current.price
                     ? 'up'
@@ -396,7 +395,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
 
   const activeWL = watchlists.find((w) => w.id === activeWatchlistId);
   const isFavorited = Boolean(
-    activeWL?.items?.some((item) => normalizeTickerMatchKey(item.ticker) === normalizeTickerMatchKey(resolvedTicker))
+    activeWL?.items?.some((item) => normalizeTickerKey(item.ticker) === normalizeTickerKey(resolvedTicker))
   );
 
   const handleToggleFavorite = async () => {
@@ -404,7 +403,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
       setIsAddingToWatchlist(true);
       try {
         const targetItem = activeWL?.items?.find(
-          (i) => normalizeTickerMatchKey(i.ticker) === normalizeTickerMatchKey(resolvedTicker)
+          (i) => normalizeTickerKey(i.ticker) === normalizeTickerKey(resolvedTicker)
         );
         if (targetItem) {
           const res = await apiFetch(`/watchlists/${activeWatchlistId}/items/${encodeURIComponent(targetItem.ticker)}`, {
@@ -487,6 +486,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
     setShowTxDropdown(false);
     let curr = fallbackCurrency;
     let qName = fallbackName;
+    let suggestedType = '';
 
     try {
       const res = await apiFetch(`/quotes/${encodeURIComponent(ticker)}`, { cache: 'no-store' });
@@ -494,6 +494,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
         const q = await res.json();
         qName = q.name || qName;
         curr = q.currency || curr;
+        suggestedType = q.suggested_asset_type || '';
         if (q.price > 1e-6) {
           setTxUnitPrice(formatUnitPriceInput(q.price));
         }
@@ -503,7 +504,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
     setTxAssetCurrency(curr);
     setTxExchangeRate(curr === 'USD' ? await fetchUsdExchangeRate() : 1.0);
 
-    const guessed = custody?.asset_type || determineAssetTypeLocal(ticker, qName, curr);
+    const guessed = custody?.asset_type || resolveSuggestedAssetType(ticker, qName, curr, suggestedType);
     setTxAssetType(guessed);
   };
 
@@ -526,7 +527,7 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
     setTxTicker(resolvedTicker);
     setTxSearchQuery(resolvedTicker);
     setTxAssetCurrency(curr);
-    setTxAssetType(custody?.asset_type || determineAssetTypeLocal(resolvedTicker, quote?.name || '', curr));
+    setTxAssetType(custody?.asset_type || resolveSuggestedAssetType(resolvedTicker, quote?.name || '', curr, quote?.suggested_asset_type));
     setTxUnitPrice(quote?.price && quote.price > 1e-6 ? formatUnitPriceInput(quote.price) : '');
     setTxExchangeRate(1.0);
     setShowTxModal(true);
@@ -557,28 +558,60 @@ function AssetDetailContent({ routeTicker }: { routeTicker: string }) {
     const parsedFee = parseCurrency(txFee);
     const parsedRate = parseCurrency(txExchangeRate);
 
-    const priceOptional = txType === 'SPLIT' || txType === 'REVERSE_SPLIT';
-    if (!txTicker || Number.isNaN(parsedQty) || parsedQty <= 1e-6 || (!priceOptional && (Number.isNaN(parsedPrice) || parsedPrice <= 1e-6))) {
-      alert('Preencha todos os campos obrigatórios corretamente.');
+    let availableSellQty: number | undefined;
+    if (txType === 'SELL' || txType === 'CONVERSION_OUT') {
+      const pfCustody = custody?.portfolios?.find((p) => p.portfolio_id === portfolioId);
+      if (pfCustody) {
+        const unifiedTxs = pfCustody.transactions.map((t) => ({
+          id: t.id,
+          portfolio_id: t.portfolio_id,
+          module: 'RV' as const,
+          date: t.executed_at,
+          asset_name: t.ticker || resolvedTicker,
+          asset_type: t.asset_type || custody?.asset_type || '',
+          type: t.type,
+          quantity: t.quantity,
+          unit_price: t.unit_price,
+          exchange_rate: t.exchange_rate,
+          total_value: t.total_cost,
+          currency: t.currency || txAssetCurrency,
+        }));
+        const fallbackPositions: Position[] = [{
+          asset_id: '',
+          ticker: resolvedTicker,
+          name: custody?.asset_name || resolvedTicker,
+          type: custody?.asset_type || '',
+          currency: custody?.currency || txAssetCurrency,
+          quantity: pfCustody.quantity,
+          average_price: pfCustody.average_price,
+          total_cost: pfCustody.total_cost,
+        }];
+        availableSellQty = getAvailableSellQuantity(txTicker, txExecutedAt, fallbackPositions, unifiedTxs, null);
+      }
+    }
+
+    const validated = validateAndBuildStandardTxPayload({
+      ticker: txTicker,
+      assetType: txAssetType,
+      type: txType,
+      quantity: parsedQty,
+      unitPrice: parsedPrice,
+      fee: parsedFee,
+      exchangeRate: parsedRate,
+      executedAt: txExecutedAt,
+      availableSellQty,
+    });
+    if (validated.error || !validated.payload) {
+      alert(validated.error);
       return;
     }
 
-    const noFee = txType === 'SPLIT' || txType === 'REVERSE_SPLIT' || txType === 'BONUS';
     setIsAddingTx(true);
     try {
       const res = await apiFetch(`/portfolios/${portfolioId}/transactions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ticker: txTicker,
-          asset_type: txAssetType,
-          type: txType,
-          quantity: parsedQty,
-          unit_price: priceOptional ? 0 : parsedPrice,
-          fee: noFee || Number.isNaN(parsedFee) || parsedFee <= 1e-6 ? 0.0 : parsedFee,
-          exchange_rate: Number.isNaN(parsedRate) || parsedRate <= 1e-6 ? 0.0 : parsedRate,
-          executed_at: txExecutedAt,
-        }),
+        body: JSON.stringify(validated.payload),
         cache: 'no-store',
       });
 

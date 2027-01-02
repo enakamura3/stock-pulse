@@ -1,5 +1,5 @@
 import { Position, FixedIncomePosition, TreasuryPosition, CalculatedDividend } from '../types';
-import { MacroRates } from '../helpers';
+import { MacroRates, parseIsoDayMs } from '../helpers';
 import { estimateAnnualFixedIncomeRate, isTaxFreeFixedIncome } from '../fixedIncomeDomain';
 
 export type ProjectionHorizon = 'short' | 'medium' | 'long';
@@ -98,13 +98,6 @@ export interface ProjectionResult {
 }
 
 const WEALTH_TARGETS = [50000, 100000, 250000, 500000, 1000000, 2000000, 5000000, 10000000];
-
-function parseIsoDayMs(iso: string | undefined): number | null {
-  if (!iso || iso.startsWith('0001')) return null;
-  const parts = iso.split('T')[0].split('-').map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) return null;
-  return Date.UTC(parts[0], parts[1] - 1, parts[2]);
-}
 
 function formatMonthLabel(month: number): string {
   if (month < 12) return `${month}m`;
