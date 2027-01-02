@@ -134,6 +134,14 @@ func (m *MockPortfolioService) GetPortfolioMarketInsights(ctx context.Context, u
 	return nil, args.Error(1)
 }
 
+func (m *MockPortfolioService) GetPortfolioTaxPreview(ctx context.Context, userID, portfolioID string) (*TaxPreviewResponse, error) {
+	args := m.Called(ctx, userID, portfolioID)
+	if args.Get(0) != nil {
+		return args.Get(0).(*TaxPreviewResponse), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 func (m *MockPortfolioService) ListAssetsAdmin(ctx context.Context) ([]AssetMetadata, error) {
 	args := m.Called(ctx)
 	if args.Get(0) != nil {

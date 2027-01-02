@@ -46,7 +46,12 @@ import TaxEfficiencySection from './analysis/TaxEfficiencySection';
 import PortfolioHealthScoreSection from './analysis/PortfolioHealthScoreSection';
 import ContributionCadenceSection from './analysis/ContributionCadenceSection';
 import AssetPerformanceVsCdiSection from './analysis/AssetPerformanceVsCdiSection';
-import { computeContributionCadence, HealthTargetTheme } from './analysis/phase4Analytics';
+import {
+  AnnualIrpfPreviewResult,
+  computeContributionCadence,
+  HealthTargetTheme,
+  mapTaxPreviewApiResponse,
+} from './analysis/phase4Analytics';
 
 interface PortfolioAnalysisProps {
   portfolioId?: string;
@@ -171,6 +176,18 @@ export default function PortfolioAnalysis({
     td: TreasuryPerfPoint[];
     marketInsights: PortfolioMarketInsightsResponse | null;
   } | null>(null);
+  const [fetchedTaxPreview, setFetchedTaxPreview] = useState<{
+    key: string;
+    data: AnnualIrpfPreviewResult;
+  } | null>(null);
+
+  const taxRefreshKey = useMemo(() => {
+    const rvKey = `${transactions.length}:${positions.length}:${positions.reduce((s, p) => s + (p.total_cost || 0), 0).toFixed(2)}`;
+    const fiKey = `${fiPositions.length}:${fiPositions.reduce((s, p) => s + (p.total_invested || 0), 0).toFixed(2)}`;
+    const tdKey = `${treasuryPositions.length}:${treasuryPositions.reduce((s, p) => s + (p.total_invested || 0), 0).toFixed(2)}`;
+    const divKey = `${dividends.length}:${dividends.reduce((s, d) => s + (d.net_amount || 0), 0).toFixed(2)}`;
+    return `${portfolioId || ''}|${rvKey}|${fiKey}|${tdKey}|${divKey}`;
+  }, [portfolioId, transactions, positions, fiPositions, treasuryPositions, dividends]);
 
   useEffect(() => {
     if (!portfolioId) return;
@@ -216,11 +233,31 @@ export default function PortfolioAnalysis({
     };
   }, [portfolioId]);
 
+  useEffect(() => {
+    if (!portfolioId) return;
+    let cancelled = false;
+
+    apiFetch(`/portfolios/${portfolioId}/tax-preview`, { cache: 'no-store' })
+      .then(async res => {
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => null);
+        if (!cancelled && data && !Array.isArray(data) && Array.isArray(data.years)) {
+          setFetchedTaxPreview({ key: taxRefreshKey, data: mapTaxPreviewApiResponse(data) });
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portfolioId, taxRefreshKey]);
+
   const currentFetched = portfolioId && fetchedPerf?.portfolioId === portfolioId ? fetchedPerf : null;
   const baseRvPerformance = currentFetched && currentFetched.rv !== null ? currentFetched.rv : performanceData;
   const activeFiPerf = currentFetched?.fi ?? EMPTY_FI_PERF;
   const activeTdPerf = currentFetched?.td ?? EMPTY_TD_PERF;
   const activeMarketInsights = currentFetched?.marketInsights ?? null;
+  const activeTaxPreview = portfolioId && fetchedTaxPreview?.key === taxRefreshKey ? fetchedTaxPreview.data : null;
 
   const macroRates = useMemo(
     () => inferMacroRatesFromPerformance(baseRvPerformance),
@@ -768,6 +805,7 @@ export default function PortfolioAnalysis({
           treasuryPositions={treasuryPositions}
           transactions={transactions}
           kpiCurrency={currency}
+          serverIrpfPreview={activeTaxPreview}
         />
       )}
     </div>

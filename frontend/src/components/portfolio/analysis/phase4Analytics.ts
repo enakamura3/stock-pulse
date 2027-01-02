@@ -760,6 +760,77 @@ export interface AnnualIrpfPreviewResult {
   hasAnyData: boolean;
 }
 
+export interface TaxPreviewApiResponse {
+  years: number[];
+  by_year: Record<string, {
+    year: number;
+    exempt_dividends: number;
+    fii_yields: number;
+    jcp_net: number;
+    jcp_ir_withheld: number;
+    rf_accrued_yields: number;
+    classes: {
+      tax_class: TaxAssetClass;
+      sales_volume: number;
+      realized_gain: number;
+      realized_loss: number;
+      net_realized: number;
+      accumulated_loss_end_of_year: number;
+    }[];
+  }>;
+  bens_e_direitos: {
+    id: string;
+    category: string;
+    ticker: string;
+    label: string;
+    quantity: number;
+    avg_price: number;
+    total_cost: number;
+    current_value: number;
+  }[];
+  total_cost_basis: number;
+  has_any_data: boolean;
+}
+
+export function mapTaxPreviewApiResponse(dto: TaxPreviewApiResponse): AnnualIrpfPreviewResult {
+  const byYear: Record<number, IrpfYearSummary> = {};
+  Object.entries(dto.by_year || {}).forEach(([k, v]) => {
+    const year = Number(k);
+    byYear[year] = {
+      year: v.year,
+      exemptDividends: v.exempt_dividends,
+      fiiYields: v.fii_yields,
+      jcpNet: v.jcp_net,
+      jcpIrWithheld: v.jcp_ir_withheld,
+      rfAccruedYields: v.rf_accrued_yields,
+      classes: (v.classes || []).map(c => ({
+        taxClass: c.tax_class,
+        salesVolume: c.sales_volume,
+        realizedGain: c.realized_gain,
+        realizedLoss: c.realized_loss,
+        netRealized: c.net_realized,
+        accumulatedLossEndOfYear: c.accumulated_loss_end_of_year,
+      })),
+    };
+  });
+  return {
+    years: dto.years || [],
+    byYear,
+    bensEDireitos: (dto.bens_e_direitos || []).map(item => ({
+      id: item.id,
+      category: item.category,
+      ticker: item.ticker,
+      label: item.label,
+      quantity: item.quantity,
+      avgPrice: item.avg_price,
+      totalCost: item.total_cost,
+      currentValue: item.current_value,
+    })),
+    totalCostBasis: dto.total_cost_basis || 0,
+    hasAnyData: Boolean(dto.has_any_data),
+  };
+}
+
 const ALL_TAX_CLASSES: TaxAssetClass[] = ['Ações B3', 'FIIs / FIAGRO', 'Exterior / BDR / ETF'];
 
 export function computeAnnualIrpfPreview(input: {

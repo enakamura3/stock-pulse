@@ -318,6 +318,7 @@ func main() {
 			r.Get("/portfolios/{id}/dividends", portfolioHandler.GetDividends)
 			r.Get("/portfolios/{id}/projection-assumptions", portfolioHandler.GetProjectionAssumptions)
 			r.Get("/portfolios/{id}/market-insights", portfolioHandler.GetMarketInsights)
+			r.Get("/portfolios/{id}/tax-preview", portfolioHandler.GetTaxPreview)
 			r.Get("/portfolios/{id}/export", portfolioHandler.ExportPortfolio)
 			r.Post("/portfolios/{id}/import", portfolioHandler.ImportPortfolio)
 			r.Post("/portfolios/{id}/import/investidor10/preview", portfolioHandler.PreviewInvestidor10Import)
