@@ -79,6 +79,7 @@ func TestService_GetQuote(t *testing.T) {
 		quote, err := s.GetQuote(context.Background(), "AAPL")
 		assert.NoError(t, err)
 		assert.Equal(t, 150.0, quote.Price)
+		assert.Equal(t, "STOCK_US", quote.SuggestedAssetType)
 		assert.NoError(t, rmock.ExpectationsWereMet())
 	})
 
@@ -106,6 +107,7 @@ func TestService_GetQuote(t *testing.T) {
 		quote, err := s.GetQuote(context.Background(), "aapl")
 		assert.NoError(t, err)
 		assert.Equal(t, 150.0, quote.Price)
+		assert.Equal(t, "STOCK_US", quote.SuggestedAssetType)
 		assert.NoError(t, rmock.ExpectationsWereMet())
 	})
 

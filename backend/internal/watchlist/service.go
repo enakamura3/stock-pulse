@@ -17,8 +17,6 @@ type WatchlistRepository interface {
 	GetWatchlistsByUserID(ctx context.Context, userID string) ([]Watchlist, error)
 	GetWatchlistByID(ctx context.Context, id, userID string) (*Watchlist, error)
 	DeleteWatchlist(ctx context.Context, id, userID string) error
-	GetAssetByTicker(ctx context.Context, ticker string) (string, error)
-	CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error)
 	AddWatchlistItem(ctx context.Context, watchlistID, assetID string) (*Item, error)
 	RemoveWatchlistItem(ctx context.Context, watchlistID, ticker string) error
 	GetWatchlistItems(ctx context.Context, watchlistID string) ([]Item, error)
@@ -30,19 +28,24 @@ type MarketService interface {
 	GetFundamentals(ctx context.Context, ticker string) (*market.Fundamentals, error)
 }
 
+// AssetEnsurer define o contrato para consulta e auto-cadastro de ativos no catálogo global.
+type AssetEnsurer interface {
+	EnsureAsset(ctx context.Context, ticker, requestedAssetType string) (*asset.Asset, error)
+}
+
 // Service implementa as regras de negócio de favoritos e orquestração de cotações.
 type Service struct {
-	repo           WatchlistRepository
-	marketService  MarketService
-	marketProvider market.QuoteProvider
+	repo          WatchlistRepository
+	marketService MarketService
+	assetEnsurer  AssetEnsurer
 }
 
 // NewService cria uma nova instância de Service.
-func NewService(repo WatchlistRepository, marketService MarketService, marketProvider market.QuoteProvider) *Service {
+func NewService(repo WatchlistRepository, marketService MarketService, assetEnsurer AssetEnsurer) *Service {
 	return &Service{
-		repo:           repo,
-		marketService:  marketService,
-		marketProvider: marketProvider,
+		repo:          repo,
+		marketService: marketService,
+		assetEnsurer:  assetEnsurer,
 	}
 }
 
@@ -128,33 +131,12 @@ func (s *Service) AddAssetToWatchlist(ctx context.Context, watchlistID, userID, 
 		return nil, errors.New("lista de favoritos não encontrada ou acesso não autorizado")
 	}
 
-	// Passo 1: Verifica se o ativo já existe no banco de dados local
-	assetID, err := s.repo.GetAssetByTicker(ctx, ticker)
+	ensured, err := s.assetEnsurer.EnsureAsset(ctx, ticker, "")
 	if err != nil {
-		// Passo 2: Se não existir, busca metadados ricos do Yahoo Finance (Auto-Import/Onboarding)
-		slog.InfoContext(ctx, "ativo não existe localmente, buscando metadados no provedor", slog.String("ticker", ticker))
-		quote, err := s.marketProvider.GetQuote(ctx, ticker)
-		if err != nil {
-			return nil, fmt.Errorf("ativo '%s' não foi encontrado ou não é suportado pelo provedor de mercado: %w", ticker, err)
-		}
-
-		// Passo 3: Cria o ativo localmente salvando Ticker, Nome, Tipo e Moeda
-		assetType := asset.DetermineType(ticker, asset.ClassificationInput{
-			Name:           quote.Name,
-			Currency:       quote.Currency,
-			Exchange:       quote.Exchange,
-			InstrumentType: quote.InstrumentType,
-		})
-
-		assetID, err = s.repo.CreateAsset(ctx, ticker, quote.Name, assetType, quote.Currency)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao registrar novo ativo no banco: %w", err)
-		}
-		slog.InfoContext(ctx, "ativo cadastrado com sucesso", slog.String("ticker", ticker), slog.String("asset_id", assetID))
+		return nil, err
 	}
 
-	// Passo 4: Vincula o ativo na Watchlist do usuário
-	return s.repo.AddWatchlistItem(ctx, watchlistID, assetID)
+	return s.repo.AddWatchlistItem(ctx, watchlistID, ensured.ID)
 }
 
 // RemoveAssetFromWatchlist desvincula o ativo da lista de favoritos do usuário.

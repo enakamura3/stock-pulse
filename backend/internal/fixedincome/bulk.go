@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/onigiri/stock-pulse/backend/internal/csvutil"
 )
 
 type BulkImportResult struct {
@@ -20,49 +21,8 @@ type BulkImportResult struct {
 	Errors  []string `json:"errors"`
 }
 
-func readCSVRecords(file multipart.File) ([][]string, error) {
-	reader := csv.NewReader(file)
-	reader.Comma = ';'
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
-	if err != nil {
-		if _, seekErr := file.Seek(0, 0); seekErr == nil {
-			reader = csv.NewReader(file)
-			reader.Comma = ','
-			reader.FieldsPerRecord = -1
-			records, err = reader.ReadAll()
-		}
-		if err != nil {
-			return nil, fmt.Errorf("erro ao ler arquivo CSV: %w", err)
-		}
-	} else if len(records) > 0 && len(records[0]) == 1 && strings.Contains(records[0][0], ",") {
-		if _, seekErr := file.Seek(0, 0); seekErr == nil {
-			reader = csv.NewReader(file)
-			reader.Comma = ','
-			reader.FieldsPerRecord = -1
-			if r2, err2 := reader.ReadAll(); err2 == nil {
-				records = r2
-			}
-		}
-	}
-
-	if len(records) == 0 {
-		return nil, fmt.Errorf("arquivo CSV vazio")
-	}
-	return records, nil
-}
-
-func parseCSVFloat(s string) (float64, error) {
-	clean := strings.TrimSpace(s)
-	clean = strings.ReplaceAll(clean, "R$", "")
-	clean = strings.ReplaceAll(clean, " ", "")
-	clean = strings.ReplaceAll(clean, "%", "")
-	clean = strings.ReplaceAll(clean, ",", ".")
-	return strconv.ParseFloat(clean, 64)
-}
-
 func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, file multipart.File) (*BulkImportResult, error) {
-	records, err := readCSVRecords(file)
+	records, err := csvutil.ReadRecords(file)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +107,7 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 		}
 
 		// Valida valores numéricos
-		amount, err := parseCSVFloat(amountStr)
+		amount, err := csvutil.ParseFloat(amountStr)
 		if err != nil || amount <= 1e-6 {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: valor '%s' inválido", lineNum, amountStr))
 			continue
@@ -155,28 +115,21 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 
 		rate := 0.0
 		if rateStr != "" {
-			if r, err := parseCSVFloat(rateStr); err == nil {
+			if r, err := csvutil.ParseFloat(rateStr); err == nil {
 				rate = r
 			}
 		}
 
 		// Valida datas
-		execTime, err := time.Parse("2006-01-02", dateStr)
+		execTime, err := csvutil.ParseDate(dateStr)
 		if err != nil {
-			execTime, err = time.Parse("02/01/2006", dateStr)
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: data '%s' inválida", lineNum, dateStr))
-				continue
-			}
+			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: data '%s' inválida", lineNum, dateStr))
+			continue
 		}
 
 		var maturityDate time.Time
 		if maturityStr != "" && maturityStr != "--" {
-			matTime, matErr := time.Parse("2006-01-02", maturityStr)
-			if matErr != nil {
-				matTime, matErr = time.Parse("02/01/2006", maturityStr)
-			}
-			if matErr == nil {
+			if matTime, matErr := csvutil.ParseDate(maturityStr); matErr == nil {
 				maturityDate = matTime
 			}
 		}
@@ -265,7 +218,7 @@ func (s *service) BulkAddTransactions(ctx context.Context, portfolioID string, f
 }
 
 func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID string, file multipart.File) (*BulkImportResult, error) {
-	records, err := readCSVRecords(file)
+	records, err := csvutil.ReadRecords(file)
 	if err != nil {
 		return nil, err
 	}
@@ -299,13 +252,10 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 		}
 
 		// Normaliza datas
-		txTime, err := time.Parse("2006-01-02", dateStr)
+		txTime, err := csvutil.ParseDate(dateStr)
 		if err != nil {
-			txTime, err = time.Parse("02/01/2006", dateStr)
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: data '%s' inválida", lineNum, dateStr))
-				continue
-			}
+			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: data '%s' inválida", lineNum, dateStr))
+			continue
 		}
 		formattedTxDate := txTime.Format("2006-01-02")
 
@@ -316,13 +266,13 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 			continue
 		}
 
-		quantity, err := parseCSVFloat(qtyStr)
+		quantity, err := csvutil.ParseFloat(qtyStr)
 		if err != nil || quantity <= 1e-6 {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: quantidade '%s' inválida", lineNum, qtyStr))
 			continue
 		}
 
-		unitPrice, err := parseCSVFloat(priceStr)
+		unitPrice, err := csvutil.ParseFloat(priceStr)
 		if err != nil || unitPrice <= 1e-6 {
 			result.Errors = append(result.Errors, fmt.Sprintf("Linha %d: preço unitário '%s' inválido", lineNum, priceStr))
 			continue
@@ -351,7 +301,7 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 
 		contractedRate := 0.0
 		if len(row) > 5 && row[5] != "" {
-			if r, err := parseCSVFloat(row[5]); err == nil {
+			if r, err := csvutil.ParseFloat(row[5]); err == nil {
 				contractedRate = r
 			}
 		}
@@ -366,11 +316,7 @@ func (s *service) BulkAddTreasuryTransactions(ctx context.Context, portfolioID s
 
 		maturityDateStr := ""
 		if len(row) > 7 && row[7] != "" {
-			matTime, err := time.Parse("2006-01-02", strings.TrimSpace(row[7]))
-			if err != nil {
-				matTime, err = time.Parse("02/01/2006", strings.TrimSpace(row[7]))
-			}
-			if err == nil {
+			if matTime, err := csvutil.ParseDate(row[7]); err == nil {
 				maturityDateStr = matTime.Format("2006-01-02")
 			}
 		}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/onigiri/stock-pulse/backend/internal/csvutil"
 	"github.com/onigiri/stock-pulse/backend/internal/fixedincome"
 )
 
@@ -54,15 +55,7 @@ func normalizeI10FIType(typeInv string) string {
 }
 
 func parseI10Date(raw string) (time.Time, error) {
-	trimmed := strings.TrimSpace(raw)
-	if t, err := time.Parse("02/01/2006", trimmed); err == nil {
-		return t.UTC(), nil
-	}
-	t, err := time.Parse("2006-01-02", trimmed)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return t.UTC(), nil
+	return csvutil.ParseDate(raw)
 }
 
 func parseI10FITxType(rawType string) (string, bool) {

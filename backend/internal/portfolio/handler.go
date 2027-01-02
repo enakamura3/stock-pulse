@@ -143,9 +143,8 @@ func validateTransactionPayload(payload *transactionPayload) (time.Time, float64
 
 // GetPortfolios lista todos os portfólios do usuário (cria "Principal" se vazio).
 func (h *Handler) GetPortfolios(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -160,9 +159,8 @@ func (h *Handler) GetPortfolios(w http.ResponseWriter, r *http.Request) {
 
 // CreatePortfolio cria uma nova carteira para o usuário.
 func (h *Handler) CreatePortfolio(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -187,9 +185,8 @@ func (h *Handler) CreatePortfolio(w http.ResponseWriter, r *http.Request) {
 
 // SetDefaultPortfolio define uma carteira como padrão para o usuário.
 func (h *Handler) SetDefaultPortfolio(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -210,9 +207,8 @@ func (h *Handler) SetDefaultPortfolio(w http.ResponseWriter, r *http.Request) {
 
 // GetPortfolio retorna o consolidado detalhado (posições e lucratividade) de uma carteira.
 func (h *Handler) GetPortfolio(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -236,9 +232,8 @@ func (h *Handler) GetPortfolio(w http.ResponseWriter, r *http.Request) {
 
 // DeletePortfolio apaga uma carteira.
 func (h *Handler) DeletePortfolio(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -259,9 +254,8 @@ func (h *Handler) DeletePortfolio(w http.ResponseWriter, r *http.Request) {
 
 // GetTransactions lista todas as transações cadastradas na carteira.
 func (h *Handler) GetTransactions(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -300,9 +294,8 @@ func parseExecutedAt(dateStr string) (time.Time, error) {
 
 // AddTransaction registra uma nova operação de compra/venda.
 func (h *Handler) AddTransaction(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -354,9 +347,8 @@ func (h *Handler) AddTransaction(w http.ResponseWriter, r *http.Request) {
 
 // ConvertAsset registra atomicamente uma conversão/incorporação societária entre dois ativos.
 func (h *Handler) ConvertAsset(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -423,9 +415,8 @@ func (h *Handler) ConvertAsset(w http.ResponseWriter, r *http.Request) {
 
 // DeleteTransaction remove uma operação financeira cadastrada.
 func (h *Handler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -447,9 +438,8 @@ func (h *Handler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
 
 // GetPerformance retorna a evolução patrimonial diária consolidada (LOCF).
 func (h *Handler) GetPerformance(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -487,9 +477,8 @@ func ctxOrDefault(r *http.Request) context.Context {
 }
 
 func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Usuário não autenticado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -580,9 +569,8 @@ func (h *Handler) GetAssetDividends(w http.ResponseWriter, r *http.Request) {
 
 // GetTickerCustody retorna a posição consolidada e por carteira do usuário autenticado em um ativo específico.
 func (h *Handler) GetTickerCustody(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -604,9 +592,8 @@ func (h *Handler) GetTickerCustody(w http.ResponseWriter, r *http.Request) {
 
 // GetProjectionAssumptions retorna médias históricas de 5 e 10 anos (macro e DY da carteira) para projeções.
 func (h *Handler) GetProjectionAssumptions(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -635,9 +622,8 @@ func (h *Handler) GetProjectionAssumptions(w http.ResponseWriter, r *http.Reques
 
 // GetMarketInsights retorna faixa de 52 semanas e correlação real entre os ativos da carteira.
 func (h *Handler) GetMarketInsights(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -658,9 +644,8 @@ func (h *Handler) GetMarketInsights(w http.ResponseWriter, r *http.Request) {
 
 // BulkImportTransactions processa um arquivo CSV contendo múltiplas transações.
 func (h *Handler) BulkImportTransactions(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -699,9 +684,8 @@ func (h *Handler) BulkImportTransactions(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) parseInvestidor10Request(w http.ResponseWriter, r *http.Request) (string, string, Investidor10ImportRequest, bool) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return "", "", Investidor10ImportRequest{}, false
 	}
 
@@ -767,9 +751,8 @@ func (h *Handler) ImportInvestidor10(w http.ResponseWriter, r *http.Request) {
 
 // GetDividends calcula e retorna o histórico de proventos pagos baseando-se no histórico de transações.
 func (h *Handler) GetDividends(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 

@@ -170,11 +170,26 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	httputils.RespondWithJSON(w, http.StatusOK, map[string]string{"message": "Sessão renovada com sucesso"})
 }
 
+// UserIDFromContext extrai o ID do usuário autenticado do contexto HTTP.
+func UserIDFromContext(ctx context.Context) (string, bool) {
+	userID, ok := ctx.Value(UserIDKey).(string)
+	return userID, ok && userID != ""
+}
+
+// RequireUserID extrai o ID do usuário autenticado ou responde HTTP 401 JSON padrão.
+func RequireUserID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+		return "", false
+	}
+	return userID, true
+}
+
 // Me retorna as informações do usuário autenticado no contexto HTTP.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -251,9 +266,8 @@ type deleteUserPayload struct {
 
 // UpdateProfile atualiza as informações do usuário.
 func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -274,9 +288,8 @@ func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 // UpdatePassword altera a senha do usuário logado.
 func (h *Handler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -307,9 +320,8 @@ func (h *Handler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 
 // DeleteUser exclui a conta do usuário e limpa os cookies.
 func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := RequireUserID(w, r)
+	if !ok {
 		return
 	}
 

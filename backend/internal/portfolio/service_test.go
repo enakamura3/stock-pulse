@@ -273,6 +273,7 @@ func setupServiceTest() (*Service, *MockPortfolioRepo, *MockMarketService, *Mock
 	mp := new(MockMarketProvider)
 	uow := &dummyUOW{}
 	s := NewService(repo, ms, mp, nil, uow)
+	s.WithAssetEnsurer(s.assetEnsurer)
 	return s, repo, ms, mp
 }
 

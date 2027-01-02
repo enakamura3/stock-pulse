@@ -313,33 +313,3 @@ func TestRepository_MarkAlertTriggered(t *testing.T) {
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 }
-
-func TestRepository_GetAssetByTicker(t *testing.T) {
-	mock, repo := setupRepoTest(t)
-	defer mock.Close()
-
-	mock.ExpectQuery("SELECT id FROM asset").
-		WithArgs("AAPL").
-		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow("a1"))
-
-	id, err := repo.GetAssetByTicker(context.Background(), "AAPL")
-	assert.NoError(t, err)
-	assert.Equal(t, "a1", id)
-
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestRepository_CreateAsset(t *testing.T) {
-	mock, repo := setupRepoTest(t)
-	defer mock.Close()
-
-	mock.ExpectQuery("INSERT INTO asset").
-		WithArgs("AAPL", "Apple", "STOCK_US", "USD").
-		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow("a1"))
-
-	id, err := repo.CreateAsset(context.Background(), "AAPL", "Apple", "STOCK_US", "USD")
-	assert.NoError(t, err)
-	assert.Equal(t, "a1", id)
-
-	assert.NoError(t, mock.ExpectationsWereMet())
-}

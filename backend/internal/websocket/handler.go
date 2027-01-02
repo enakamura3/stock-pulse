@@ -34,8 +34,8 @@ func NewHandler(hub *Hub) *Handler {
 
 // ServeWS faz o upgrade de HTTP para WSS de conexões seguras e registra o novo cliente no Hub.
 func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
+	userID, ok := auth.UserIDFromContext(r.Context())
+	if !ok {
 		slog.WarnContext(r.Context(), "tentativa de conexão WebSocket não autorizada")
 		http.Error(w, "Sessão não autorizada ou expirada", http.StatusUnauthorized)
 		return

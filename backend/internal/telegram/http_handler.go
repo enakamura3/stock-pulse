@@ -19,7 +19,7 @@ func NewHTTPHandler(svc Service, botUsername string) *HTTPHandler {
 }
 
 func (h *HTTPHandler) GenerateLinkToken(w http.ResponseWriter, r *http.Request) {
-	userIDStr, ok := r.Context().Value(auth.UserIDKey).(string)
+	userIDStr, ok := auth.UserIDFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -46,7 +46,7 @@ func (h *HTTPHandler) GenerateLinkToken(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *HTTPHandler) GetTelegramStatus(w http.ResponseWriter, r *http.Request) {
-	userIDStr, ok := r.Context().Value(auth.UserIDKey).(string)
+	userIDStr, ok := auth.UserIDFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -71,7 +71,7 @@ func (h *HTTPHandler) GetTelegramStatus(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *HTTPHandler) UnlinkTelegram(w http.ResponseWriter, r *http.Request) {
-	userIDStr, ok := r.Context().Value(auth.UserIDKey).(string)
+	userIDStr, ok := auth.UserIDFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

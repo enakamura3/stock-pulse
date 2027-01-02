@@ -40,9 +40,8 @@ type itemPayload struct {
 
 // GetWatchlists lista todas as watchlists do usuário ativo (Cria 'Favoritos' se vazia).
 func (h *Handler) GetWatchlists(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -57,9 +56,8 @@ func (h *Handler) GetWatchlists(w http.ResponseWriter, r *http.Request) {
 
 // CreateWatchlist cria uma nova lista customizada.
 func (h *Handler) CreateWatchlist(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -80,9 +78,8 @@ func (h *Handler) CreateWatchlist(w http.ResponseWriter, r *http.Request) {
 
 // GetWatchlist exibe uma watchlist e suas cotações intradiárias integradas.
 func (h *Handler) GetWatchlist(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -103,9 +100,8 @@ func (h *Handler) GetWatchlist(w http.ResponseWriter, r *http.Request) {
 
 // DeleteWatchlist apaga uma lista de favoritos.
 func (h *Handler) DeleteWatchlist(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -126,9 +122,8 @@ func (h *Handler) DeleteWatchlist(w http.ResponseWriter, r *http.Request) {
 
 // AddAsset adiciona um ativo à watchlist correspondente.
 func (h *Handler) AddAsset(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 
@@ -155,9 +150,8 @@ func (h *Handler) AddAsset(w http.ResponseWriter, r *http.Request) {
 
 // RemoveAsset desvincula um ativo da watchlist correspondente.
 func (h *Handler) RemoveAsset(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value(auth.UserIDKey).(string)
-	if !ok || userID == "" {
-		httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+	userID, ok := auth.RequireUserID(w, r)
+	if !ok {
 		return
 	}
 

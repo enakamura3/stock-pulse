@@ -25,8 +25,8 @@ if ! echo "$test_output" | awk '
   }
 }
 END {
-  if (count < 17) {
-    print "❌ Expected 17 packages, only verified " count
+  if (count < 19) {
+    print "❌ Expected 19 packages, only verified " count
     exit 1
   }
   if (fail) {

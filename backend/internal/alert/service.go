@@ -4,18 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/onigiri/stock-pulse/backend/internal/asset"
 	"github.com/onigiri/stock-pulse/backend/internal/market"
 )
 
 // AlertRepository define as operações de banco de dados necessárias para alertas.
 type AlertRepository interface {
-	GetAssetByTicker(ctx context.Context, ticker string) (string, error)
-	CreateAsset(ctx context.Context, ticker, name, assetType, currency string) (string, error)
 	CreateAlert(ctx context.Context, a *Alert) error
 	GetAlertsByUserID(ctx context.Context, userID string) ([]*Alert, error)
 	DeleteAlert(ctx context.Context, id string, userID string) error
@@ -24,17 +20,22 @@ type AlertRepository interface {
 	ToggleAlertStatus(ctx context.Context, id string, userID string) (string, error)
 }
 
+// AssetEnsurer define o contrato para consulta e auto-cadastro de ativos no catálogo global.
+type AssetEnsurer interface {
+	EnsureAsset(ctx context.Context, ticker, requestedAssetType string) (*asset.Asset, error)
+}
+
 // Service implementa a lógica de negócios para gerenciamento e criação de alertas de preços.
 type Service struct {
-	repo           AlertRepository
-	marketProvider market.QuoteProvider
+	repo         AlertRepository
+	assetEnsurer AssetEnsurer
 }
 
 // NewService cria uma nova instância de AlertService.
-func NewService(repo AlertRepository, provider market.QuoteProvider) *Service {
+func NewService(repo AlertRepository, assetEnsurer AssetEnsurer) *Service {
 	return &Service{
-		repo:           repo,
-		marketProvider: provider,
+		repo:         repo,
+		assetEnsurer: assetEnsurer,
 	}
 }
 
@@ -53,38 +54,14 @@ func (s *Service) CreateAlert(ctx context.Context, userID, ticker string, target
 		return nil, errors.New("a condição de alerta deve ser 'ABOVE' (acima de) ou 'BELOW' (abaixo de)")
 	}
 
-	// 1. Tenta recuperar o ID do ativo no banco de dados local
-	assetID, err := s.repo.GetAssetByTicker(ctx, ticker)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("erro ao consultar ativo no banco: %w", err)
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		// 2. Se o ativo for inédito, consulta no provedor Yahoo Finance para validar sua existência
-		slog.InfoContext(ctx, "ativo não encontrado localmente, validando no provedor", slog.String("ticker", ticker))
-		quote, err := s.marketProvider.GetQuote(ctx, ticker)
-		if err != nil {
-			return nil, fmt.Errorf("o ativo '%s' não existe ou não é suportado pelo provedor de mercado: %w", ticker, err)
-		}
-
-		// 3. Cadastra o ativo de forma inteligente no banco local
-		assetType := asset.DetermineType(ticker, asset.ClassificationInput{
-			Name:           quote.Name,
-			Currency:       quote.Currency,
-			Exchange:       quote.Exchange,
-			InstrumentType: quote.InstrumentType,
-		})
-
-		assetID, err = s.repo.CreateAsset(ctx, ticker, quote.Name, assetType, quote.Currency)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao registrar o novo ativo no banco de dados: %w", err)
-		}
-		slog.InfoContext(ctx, "novo ativo cadastrado com sucesso", slog.String("ticker", ticker), slog.String("asset_id", assetID))
+	ensured, err := s.assetEnsurer.EnsureAsset(ctx, ticker, "")
+	if err != nil {
+		return nil, err
 	}
 
-	// 4. Cria e salva o alerta como ACTIVE
 	alert := &Alert{
 		UserID:      userID,
-		AssetID:     assetID,
+		AssetID:     ensured.ID,
 		TargetPrice: targetPrice,
 		Condition:   condition,
 		Status:      "ACTIVE",

@@ -473,6 +473,7 @@ func (r *Repository) CreateAsset(ctx context.Context, ticker, name, assetType, c
 	query := `
 		INSERT INTO asset (ticker, name, asset_type, currency, created_at, updated_at)
 		VALUES (UPPER($1), $2, $3, $4, NOW(), NOW())
+		ON CONFLICT (ticker) DO UPDATE SET updated_at = NOW()
 		RETURNING id
 	`
 	var id string

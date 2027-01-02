@@ -28,9 +28,8 @@ func NewHandler(service Service, repo Repository) *Handler {
 
 func (h *Handler) portfolioAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := r.Context().Value(auth.UserIDKey).(string)
-		if !ok || userID == "" {
-			httputils.RespondWithError(w, http.StatusUnauthorized, "Não autorizado")
+		userID, ok := auth.RequireUserID(w, r)
+		if !ok {
 			return
 		}
 		portfolioID := chi.URLParam(r, "portfolioID")
